@@ -10,29 +10,29 @@
 
 ```ts
 // 面板
-context.ui.registerPanel(definition: {
+redux.ui.registerPanel(definition: {
   id: string;
   tree: SandboxUiNode;
   onEvent?(event: SandboxUiEvent): void;
 }): { update(tree, options?): void; dispose(): void };
 
 // 侧栏
-context.ui.registerSidebar(definition:
+redux.ui.registerSidebar(definition:
   | { id: string; panelId: string; icon: { name: string; label: string; domId?: string }; order?: number }
   | { kind: "divider"; id: string; order?: number }
 ): () => void;
 
 // 工具栏
-context.api.toolbar.register(entry: ToolbarEntry): Promise<() => void>;
-context.api.toolbar.unregister(id: string): Promise<boolean>;
+redux.toolbar.register(entry: ToolbarEntry): Promise<() => void>;
+redux.toolbar.unregister(id: string): Promise<boolean>;
 
 // 右键菜单
-context.api.contextMenu.register(entry: ContextMenuItem): Promise<() => void>;
-context.api.contextMenu.update(entry: ContextMenuItem): Promise<boolean>;
-context.api.contextMenu.unregister(id: string): Promise<boolean>;
+redux.contextMenu.register(entry: ContextMenuItem): Promise<() => void>;
+redux.contextMenu.update(entry: ContextMenuItem): Promise<boolean>;
+redux.contextMenu.unregister(id: string): Promise<boolean>;
 
 // 覆盖层
-context.ui.registerOverlay(definition: {
+redux.ui.registerOverlay(definition: {
   id: string;
   tree: SandboxUiNode;
   scope?: "stage" | "window";
@@ -100,8 +100,8 @@ function tree() {
 }
 
 export default {
-  activate(context) {
-    panel = context.ui.registerPanel({
+  activate(redux) {
+    panel = redux.ui.registerPanel({
       id: "main",
       tree: tree(),
       onEvent(event) {
@@ -112,7 +112,7 @@ export default {
       },
     });
 
-    const sidebar = context.ui.registerSidebar({
+    const sidebar = redux.ui.registerSidebar({
       id: "open-main",
       panelId: "main",
       icon: { name: "sliders", label: "我的工具" },
@@ -148,12 +148,12 @@ const openTools = {
   presentation: "iconText",
   async run() {
     panel.update(tree());
-    await context.api.sidebar.open("open-main");
+    await redux.sidebar.open("open-main");
   },
 };
 
-// activate 可以是 async：所有 context.api 方法都返回 Promise。
-const dispose = await context.api.toolbar.register(openTools);
+// activate 可以是 async：所有 redux 方法都返回 Promise。
+const dispose = await redux.toolbar.register(openTools);
 context.addCleanup(dispose);
 ```
 
@@ -162,7 +162,7 @@ context.addCleanup(dispose);
 ### 右键菜单
 
 ```js
-const dispose = await context.api.contextMenu.register({
+const dispose = await redux.contextMenu.register({
   id: "inspect-selection",
   order: 900,
   contexts: ["notes", "events"],
@@ -170,7 +170,7 @@ const dispose = await context.api.contextMenu.register({
   icon: "info",
   separatorBefore: true,
   run(target) {
-    context.ui.notice(`surface=${target?.surface ?? "unknown"}`, {
+    redux.ui.notice(`surface=${target?.surface ?? "unknown"}`, {
       level: "info",
     });
   },
@@ -183,7 +183,7 @@ context.addCleanup(dispose);
 ### 覆盖层
 
 ```js
-const overlay = context.ui.registerOverlay({
+const overlay = redux.ui.registerOverlay({
   id: "selection-hud",
   scope: "window",
   order: 30,
@@ -216,6 +216,8 @@ context.addCleanup(() => {
 
 先注册面板，再注册侧栏和工具栏；清理顺序与注册顺序相反。`order` 只影响同一宿主区域内的相对顺序，建议留出间隔。
 
+`redux.layout` 单独管理命名的外壳布局，与单个面板贡献分开。声明 `ui.layout` 后，可以用可选的 `arrangement`（toolbar / 侧栏的 `slots` 引用已注册条目 id，`hidden` 隐藏条目）和有界的 `scales`（`toolbar`、`statusbar`、`inspector`、`sidebar`、`progress`）注册预设，再通过 `redux.layout.apply(id)` 写入与交互式布局编辑器相同的那份已保存布局。`presets()` 列出已注册预设，`active()` 返回上次应用的 id。包注册的预设 id 会加上 `extension.<owner>.<id>` 命名空间；`apply` 接受调用方自己的本地 id。纯数据的主题可以在 `layoutPreset` 字段中引用已注册的预设。`layout` 的 API 方法页列出每个方法的权限、返回值和错误处理。
+
 ## 权限与上限
 
 | 入口     | 能力             | 说明                           |
@@ -223,6 +225,7 @@ context.addCleanup(() => {
 | 面板     | `ui.panel`       | 注册一个或多个面板             |
 | 侧栏     | `ui.sidebar`     | 图标入口或分隔线               |
 | 工具栏   | `ui.toolbar`     | 动作、控件、字段、分隔线、占位 |
+| 布局预设 | `ui.layout`      | 注册并应用排序与区域缩放预设   |
 | 右键菜单 | `ui.contextMenu` | 行注册、更新、删除             |
 | 覆盖层   | `ui.overlay`     | 舞台或窗口层                   |
 
@@ -246,4 +249,5 @@ context.addCleanup(() => {
 
 - [声明式 UI](ui-reference.md)：节点、属性、事件和预算。
 - [设计系统](design-system.md)：按钮、列表、卡片、通知和图标。
-- 左侧 **API** 树：`ui.panel`、`ui.sidebar`、`ui.toolbar`、`ui.contextMenu` 的方法页；异步约定见[API 约定](api-reference.md)。
+- 布局预设：`redux.layout.presets`、`register`、`apply`、`active` 的方法页。
+- 左侧 **API** 树：`ui.panel`、`ui.sidebar`、`ui.toolbar`、`ui.contextMenu` 的方法页；每个方法页都包含自己的权限、返回值和错误处理。

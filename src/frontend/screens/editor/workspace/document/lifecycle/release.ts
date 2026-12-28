@@ -22,7 +22,7 @@ export interface DocumentReleaseOptions {
   clearSpectrum(): void;
   hitSounds: Pick<HitSounds, "stop" | "onlyCurrentLine">;
   images: Pick<ProjectImages, "clear">;
-  clearLibraryProject(): void;
+  clearDocumentRecord(): void;
   /** Roll back local counters that belonged to an unsaved outgoing session. */
   discardLocalStats(): void;
   /** Release a stream worker or source owned by the outgoing document. */
@@ -46,6 +46,6 @@ export function createDocumentRelease(options: DocumentReleaseOptions): () => vo
     options.images.clear();
     options.disposeChartDocument();
     options.discardLocalStats();
-    options.clearLibraryProject();
+    options.clearDocumentRecord();
   };
 }

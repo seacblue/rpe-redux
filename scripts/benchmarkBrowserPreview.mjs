@@ -223,7 +223,7 @@ async function waitForRedux(client) {
   while (Date.now() < deadline) {
     const state = await evaluate(
       client,
-      "({redux:typeof window.redux, document:typeof window.redux==='object' && window.redux.document ? window.redux.document.state() : null})",
+      "(async()=>({redux:typeof window.redux, document:typeof window.redux==='object' && window.redux.document ? (await window.redux.document.state()).value : null}))()",
     );
     if (state.redux === "object") {
       return state;
@@ -237,18 +237,19 @@ async function waitForRedux(client) {
 async function waitForDocumentRuntime(client) {
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
-    const availability = await evaluate(client, "window.redux.document.availability()");
-    if (availability?.status === "available") {
-      return availability;
+    const result = await evaluate(client, "window.redux.document.state()");
+    const state = result?.ok ? result.value : null;
+    if (state && typeof state.status === "string") {
+      return state;
     }
     await sleep(100);
   }
   const diagnostics = await evaluate(
     client,
-    `(()=>({availability:window.redux.document.availability(),body:(document.body?.innerText??'').slice(0,1000),app:document.querySelector('.redux-app-shell')?.getAttribute('data-at-home')??null,startup:document.querySelector('[role=alert]')?.innerText??null}))()`,
+    `(async()=>({state:await window.redux.document.state(),body:(document.body?.innerText??'').slice(0,1000),app:document.querySelector('.redux-app-shell')?.getAttribute('data-at-home')??null,startup:document.querySelector('[role=alert]')?.innerText??null}))()`,
   );
   throw new Error(
-    `window.redux document runtime did not become available: ${JSON.stringify(diagnostics)}`,
+    `window.redux document state did not become available: ${JSON.stringify(diagnostics)}`,
   );
 }
 
@@ -275,8 +276,9 @@ async function loadChart(client, port, index, path) {
   }
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
-    const state = await evaluate(client, "window.redux.document.state()", 120_000);
-    if (state.status === "open") {
+    const result = await evaluate(client, "window.redux.document.state()", 120_000);
+    const state = result?.ok ? result.value : null;
+    if (state?.status === "open") {
       lastChartOpenMs = performance.now() - started;
       return state;
     }
@@ -288,7 +290,7 @@ async function loadChart(client, port, index, path) {
 async function setLayout(client, timelineVisible) {
   await evaluate(
     client,
-    `(()=>{const v=window.redux.values.byId;v.set('preview-show-notes',${timelineVisible});v.set('preview-show-events',${timelineVisible});v.set('preview-enabled',true);${lineLabels === null ? "" : `v.set('line-numbers',${lineLabels});v.set('line-arrows',${lineLabels});`}window.dispatchEvent(new Event('resize'));return v.snapshot();})()`,
+    `(()=>{const v=(id)=>window.redux.values.getHandle(id);v('preview-show-notes').set(${timelineVisible});v('preview-show-events').set(${timelineVisible});v('preview-enabled').set(true);${lineLabels === null ? "" : `v('line-numbers').set(${lineLabels});v('line-arrows').set(${lineLabels});`}window.dispatchEvent(new Event('resize'));return true;})()`,
   );
   await sleep(250);
 }
@@ -297,7 +299,7 @@ async function setLayout(client, timelineVisible) {
 async function prepareMultiLine(client) {
   const result = await evaluate(
     client,
-    `(()=>{const lines=window.redux.chart.lines();const count=lines?.value?.length??0;const selectedCount=${multiLineCount > 0 ? Math.trunc(multiLineCount) : "count"};if(count<2)return {count,active:false};window.redux.values.byId.set('editor.lineSelection',Array.from({length:Math.min(count,selectedCount)},(_,index)=>index));window.__REDUX_EDITOR_TEST__?.setMultiLineMerge(${splitMultiLine ? "false" : "true"});return {count,active:true,selectedCount:Math.min(count,selectedCount),split:${splitMultiLine}};})()`,
+    `(()=>{const lines=window.redux.chart.read("lines");const count=lines?.ok?lines.value.length:0;const selectedCount=${multiLineCount > 0 ? Math.trunc(multiLineCount) : "count"};if(count<2)return {count,active:false};window.redux.values.getHandle('editor.lineSelection').set(Array.from({length:Math.min(count,selectedCount)},(_,index)=>index));window.__REDUX_EDITOR_TEST__?.setMultiLineMerge(${splitMultiLine ? "false" : "true"});return {count,active:true,selectedCount:Math.min(count,selectedCount),split:${splitMultiLine}};})()`,
   );
   if (!result.active) {
     throw new Error(`Multi-line selection needs at least two lines: ${result.count}`);
@@ -308,20 +310,20 @@ async function prepareMultiLine(client) {
 async function startProbe(client) {
   return evaluate(
     client,
-    `(()=>{window.__reduxRenderProfile=true;window.__reduxDetailedRenderProfile=${cpuProfileEnabled};window.__benchFrames=[];window.__benchFrameTasks=[];window.__benchPreviews=[];window.__benchRaf=[];window.__benchLongTasks=[];window.__benchCallbackTasks=[];window.__benchEvents=[];window.__benchSessionRenders=[];window.__benchSessionNotifies=[];window.__benchTransactions=[];window.__benchTimelineCache=[];window.__benchPointerPhases=[];window.__benchDocumentLoad=[];window.__reduxFrameTimingProbe=s=>window.__benchFrames.push(s);window.__reduxFrameTaskTimingProbe=s=>window.__benchFrameTasks.push(s);window.__reduxPreviewTimingProbe=s=>window.__benchPreviews.push(s);window.__reduxSessionRenderTimingProbe=s=>window.__benchSessionRenders.push(s);window.__reduxSessionNotifyTimingProbe=s=>window.__benchSessionNotifies.push(s);window.__reduxTransactionTimingProbe=s=>window.__benchTransactions.push(s);window.__reduxTimelineCacheTimingProbe=s=>window.__benchTimelineCache.push(s);window.__reduxDocumentLoadTimingProbe=s=>window.__benchDocumentLoad.push(s);window.__reduxTimelinePointerTimingProbe=(stage,durationMs)=>window.__benchPointerPhases.push({stage,durationMs});if(${callbackProfile}){const track=(kind,callback)=>function(...args){const started=performance.now();try{return callback.apply(this,args);}finally{const duration=performance.now()-started;if(duration>=8)window.__benchCallbackTasks.push({kind,name:callback.name||'anonymous',duration,startTime:started});}};window.__benchOriginalRaf=window.requestAnimationFrame;window.__benchOriginalTimeout=window.setTimeout;window.__benchOriginalInterval=window.setInterval;window.requestAnimationFrame=callback=>window.__benchOriginalRaf.call(window,track('raf',callback));window.setTimeout=(callback,delay,...args)=>window.__benchOriginalTimeout.call(window,typeof callback==='function'?track('timeout',callback):callback,delay,...args);window.setInterval=(callback,delay,...args)=>window.__benchOriginalInterval.call(window,typeof callback==='function'?track('interval',callback):callback,delay,...args);}if(typeof PerformanceObserver==='function'){window.__benchLongTaskObserver=new PerformanceObserver(list=>{for(const entry of list.getEntries())window.__benchLongTasks.push({duration:entry.duration,name:entry.name,startTime:entry.startTime,attribution:(entry.attribution??[]).map(item=>({name:item.name,containerType:item.containerType,containerId:item.containerId,containerName:item.containerName}))});});try{window.__benchLongTaskObserver.observe({type:'longtask'});}catch{}window.__benchEventObserver=new PerformanceObserver(list=>{for(const entry of list.getEntries())window.__benchEvents.push({name:entry.name,duration:entry.duration,startTime:entry.startTime,interactionId:entry.interactionId||0});});try{window.__benchEventObserver.observe({type:'event',durationThreshold:8,buffered:true});}catch{}}let previous=null;const tick=ts=>{if(window.__benchRafStop)return;if(previous!==null)window.__benchRaf.push(ts-previous);previous=ts;window.requestAnimationFrame(tick)};window.requestAnimationFrame(tick);window.redux.playback.startMeasurement();return true;})()`,
+    `(()=>{window.__reduxRenderProfile=true;window.__reduxDetailedRenderProfile=${cpuProfileEnabled};window.__benchFrames=[];window.__benchFrameTasks=[];window.__benchPreviews=[];window.__benchRaf=[];window.__benchLongTasks=[];window.__benchCallbackTasks=[];window.__benchEvents=[];window.__benchSessionRenders=[];window.__benchSessionNotifies=[];window.__benchTransactions=[];window.__benchTimelineCache=[];window.__benchPointerPhases=[];window.__benchDocumentLoad=[];window.__reduxFrameTimingProbe=s=>window.__benchFrames.push(s);window.__reduxFrameTaskTimingProbe=s=>window.__benchFrameTasks.push(s);window.__reduxPreviewTimingProbe=s=>window.__benchPreviews.push(s);window.__reduxSessionRenderTimingProbe=s=>window.__benchSessionRenders.push(s);window.__reduxSessionNotifyTimingProbe=s=>window.__benchSessionNotifies.push(s);window.__reduxTransactionTimingProbe=s=>window.__benchTransactions.push(s);window.__reduxTimelineCacheTimingProbe=s=>window.__benchTimelineCache.push(s);window.__reduxDocumentLoadTimingProbe=s=>window.__benchDocumentLoad.push(s);window.__reduxTimelinePointerTimingProbe=(stage,durationMs)=>window.__benchPointerPhases.push({stage,durationMs});if(${callbackProfile}){const track=(kind,callback)=>function(...args){const started=performance.now();try{return callback.apply(this,args);}finally{const duration=performance.now()-started;if(duration>=8)window.__benchCallbackTasks.push({kind,name:callback.name||'anonymous',duration,startTime:started});}};window.__benchOriginalRaf=window.requestAnimationFrame;window.__benchOriginalTimeout=window.setTimeout;window.__benchOriginalInterval=window.setInterval;window.requestAnimationFrame=callback=>window.__benchOriginalRaf.call(window,track('raf',callback));window.setTimeout=(callback,delay,...args)=>window.__benchOriginalTimeout.call(window,typeof callback==='function'?track('timeout',callback):callback,delay,...args);window.setInterval=(callback,delay,...args)=>window.__benchOriginalInterval.call(window,typeof callback==='function'?track('interval',callback):callback,delay,...args);}if(typeof PerformanceObserver==='function'){window.__benchLongTaskObserver=new PerformanceObserver(list=>{for(const entry of list.getEntries())window.__benchLongTasks.push({duration:entry.duration,name:entry.name,startTime:entry.startTime,attribution:(entry.attribution??[]).map(item=>({name:item.name,containerType:item.containerType,containerId:item.containerId,containerName:item.containerName}))});});try{window.__benchLongTaskObserver.observe({type:'longtask'});}catch{}window.__benchEventObserver=new PerformanceObserver(list=>{for(const entry of list.getEntries())window.__benchEvents.push({name:entry.name,duration:entry.duration,startTime:entry.startTime,interactionId:entry.interactionId||0});});try{window.__benchEventObserver.observe({type:'event',durationThreshold:8,buffered:true});}catch{}}let previous=null;const tick=ts=>{if(window.__benchRafStop)return;if(previous!==null)window.__benchRaf.push(ts-previous);previous=ts;window.requestAnimationFrame(tick)};window.requestAnimationFrame(tick);return true;})()`,
   );
 }
 
 async function stopProbe(client) {
   return evaluate(
     client,
-    `(()=>{window.__benchRafStop=true;window.__reduxFrameTimingProbe=null;window.__reduxFrameTaskTimingProbe=null;window.__reduxPreviewTimingProbe=null;window.__reduxSessionRenderTimingProbe=null;window.__reduxSessionNotifyTimingProbe=null;window.__reduxTransactionTimingProbe=null;window.__reduxTimelineCacheTimingProbe=null;window.__reduxDocumentLoadTimingProbe=null;window.__reduxTimelinePointerTimingProbe=null;window.__benchLongTaskObserver?.disconnect();window.__benchEventObserver?.disconnect();const frames=window.__benchFrames.splice(0);const frameTasks=window.__benchFrameTasks.splice(0);const previews=window.__benchPreviews.splice(0);const raf=window.__benchRaf.splice(0);const longTasks=window.__benchLongTasks.splice(0);const callbackTasks=window.__benchCallbackTasks.splice(0);const events=window.__benchEvents.splice(0);const sessionRenders=window.__benchSessionRenders.splice(0);const sessionNotifies=window.__benchSessionNotifies.splice(0);const transactions=window.__benchTransactions.splice(0);const timelineCache=window.__benchTimelineCache.splice(0);const pointerPhases=window.__benchPointerPhases.splice(0);const documentLoad=window.__benchDocumentLoad.splice(0);const crudTimes=window.__benchCrudTimes??null;window.__benchCrudTimes=null;if(window.__benchOriginalRaf){window.requestAnimationFrame=window.__benchOriginalRaf;window.setTimeout=window.__benchOriginalTimeout;window.setInterval=window.__benchOriginalInterval;window.__benchOriginalRaf=null;window.__benchOriginalTimeout=null;window.__benchOriginalInterval=null;}const metrics=window.redux.playback.stopMeasurement();return {raf,frames,frameTasks,previews,longTasks,callbackTasks,events,sessionRenders,sessionNotifies,transactions,timelineCache,pointerPhases,documentLoad,crudTimes,metrics,gpu:(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return null;const ext=gl.getExtension('WEBGL_debug_renderer_info');return {version:gl.getParameter(gl.VERSION),renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),webgl2:Boolean(gl.getParameter(gl.VERSION).includes('WebGL 2'))};})()};})()`,
+    `(()=>{window.__benchRafStop=true;window.__reduxFrameTimingProbe=null;window.__reduxFrameTaskTimingProbe=null;window.__reduxPreviewTimingProbe=null;window.__reduxSessionRenderTimingProbe=null;window.__reduxSessionNotifyTimingProbe=null;window.__reduxTransactionTimingProbe=null;window.__reduxTimelineCacheTimingProbe=null;window.__reduxDocumentLoadTimingProbe=null;window.__reduxTimelinePointerTimingProbe=null;window.__benchLongTaskObserver?.disconnect();window.__benchEventObserver?.disconnect();const frames=window.__benchFrames.splice(0);const frameTasks=window.__benchFrameTasks.splice(0);const previews=window.__benchPreviews.splice(0);const raf=window.__benchRaf.splice(0);const longTasks=window.__benchLongTasks.splice(0);const callbackTasks=window.__benchCallbackTasks.splice(0);const events=window.__benchEvents.splice(0);const sessionRenders=window.__benchSessionRenders.splice(0);const sessionNotifies=window.__benchSessionNotifies.splice(0);const transactions=window.__benchTransactions.splice(0);const timelineCache=window.__benchTimelineCache.splice(0);const pointerPhases=window.__benchPointerPhases.splice(0);const documentLoad=window.__benchDocumentLoad.splice(0);const crudTimes=window.__benchCrudTimes??null;window.__benchCrudTimes=null;if(window.__benchOriginalRaf){window.requestAnimationFrame=window.__benchOriginalRaf;window.setTimeout=window.__benchOriginalTimeout;window.setInterval=window.__benchOriginalInterval;window.__benchOriginalRaf=null;window.__benchOriginalTimeout=null;window.__benchOriginalInterval=null;}return {raf,frames,frameTasks,previews,longTasks,callbackTasks,events,sessionRenders,sessionNotifies,transactions,timelineCache,pointerPhases,documentLoad,crudTimes,gpu:(()=>{const c=document.createElement('canvas');const gl=c.getContext('webgl2')||c.getContext('webgl');if(!gl)return null;const ext=gl.getExtension('WEBGL_debug_renderer_info');return {version:gl.getParameter(gl.VERSION),renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),webgl2:Boolean(gl.getParameter(gl.VERSION).includes('WebGL 2'))};})()};})()`,
   );
 }
 
 async function startPlayback(client, durationSeconds) {
   if (Number.isFinite(startSeconds) && startSeconds > 0) {
-    await evaluate(client, `(()=>{window.redux.playback.seek(${startSeconds});return true;})()`);
+    await evaluate(client, `(()=>{window.redux.playback.play(${startSeconds});return true;})()`);
   }
   const result = await evaluate(client, "(()=>{window.redux.playback.play();return true;})()");
   const playing = await evaluate(client, "window.redux.playback.state()");
@@ -330,7 +332,7 @@ async function startPlayback(client, durationSeconds) {
   }
   await evaluate(
     client,
-    `(async()=>{window.__benchManualStop=false;let t=${Number.isFinite(startSeconds) ? Math.max(0, startSeconds) : 0};window.__benchManualTimer=setInterval(()=>{if(window.__benchManualStop){clearInterval(window.__benchManualTimer);return;}t+=0.016;if(t>${Math.max(0.1, durationSeconds)})t=0;window.redux.playback.seek(t);},16);})()`,
+    `(async()=>{window.__benchManualStop=false;let t=${Number.isFinite(startSeconds) ? Math.max(0, startSeconds) : 0};window.__benchManualTimer=setInterval(()=>{if(window.__benchManualStop){clearInterval(window.__benchManualTimer);return;}t+=0.016;if(t>${Math.max(0.1, durationSeconds)})t=0;window.redux.playback.play(t);},16);})()`,
   );
   return { result, mode: "manual-seek-fallback" };
 }
@@ -345,7 +347,7 @@ async function stopPlayback(client) {
 async function startCrudAndSelection(client) {
   return evaluate(
     client,
-    `(()=>{const api=window.redux;const first=api.chart.read('notes',{limit:1}).value?.items?.[0];const line=first?.lineIndex??0;let toggle=false;let inserted=null;const canvas=document.getElementById('notes');window.__benchCrudTimes={selection:[],update:[],insertDelete:[],pointerDown:[],pointerMove:[],pointerUp:[],cleanup:[]};const timed=(key,fn)=>{const start=performance.now();try{return fn();}finally{window.__benchCrudTimes[key].push(performance.now()-start);}};const drag=()=>{if(${nativeMarquee}||!canvas||window.__benchDrag)return;const rect=canvas.getBoundingClientRect();const common={bubbles:true,pointerId:7,pointerType:'mouse',isPrimary:true,button:0,buttons:1,shiftKey:true};const start={...common,clientX:rect.left+rect.width*.15,clientY:rect.top+rect.height*.25};const end={...common,clientX:rect.left+rect.width*.8,clientY:rect.top+rect.height*.75};const moveCount=${marqueeStress ? 16 : 1};const moveDelay=${marqueeStress ? 8 : 45};window.__benchDrag=true;timed('pointerDown',()=>canvas.dispatchEvent(new PointerEvent('pointerdown',start)));let step=0;const move=()=>{step+=1;const progress=step/moveCount;const point={...common,clientX:start.clientX+(end.clientX-start.clientX)*progress,clientY:start.clientY+(end.clientY-start.clientY)*progress};timed('pointerMove',()=>canvas.dispatchEvent(new PointerEvent('pointermove',point)));if(step<moveCount){setTimeout(move,moveDelay);return;}setTimeout(()=>{timed('pointerUp',()=>canvas.dispatchEvent(new PointerEvent('pointerup',{...end,buttons:0,shiftKey:true})));window.__benchDrag=false;},90);};setTimeout(move,${marqueeStress ? 8 : 45});};window.__benchCrudStop=false;window.__benchCrudTimer=setInterval(()=>{if(window.__benchCrudStop){clearInterval(window.__benchCrudTimer);return;}toggle=!toggle;drag();timed('selection',()=>{try{api.selection.notes.range({lineIndex:line,from:{beat:0,positionX:-1},to:{beat:64,positionX:1},mode:toggle?'replace':'add'});}catch{}});timed('update',()=>{try{if(first)api.transaction.apply({label:'benchmark update',notes:{update:[{id:first.id,patch:{positionX:(first.note.positionX??0)+(toggle?.001:-.001)}}]}});}catch{}});if(!${crudVisualOnly})timed('insertDelete',()=>{try{if(inserted){api.transaction.apply({label:'benchmark delete',notes:{delete:[inserted]}});inserted=null;}else if(first){const note=first.note;const result=api.transaction.apply({label:'benchmark insert',notes:{insert:[{lineIndex:line,note:{type:note.type,startTime:note.startTime,endTime:note.endTime,positionX:(note.positionX??0)+.002}}]}});inserted=result.affectedObjectIds?.at(-1)??null;}}catch{}});},160);return {line,hasNote:Boolean(first),canvas:Boolean(canvas),marqueeStress:${marqueeStress},nativeMarquee:${nativeMarquee},visualOnly:${crudVisualOnly}};})()`,
+    `(()=>{const api=window.redux;const first=api.chart.read('notes',{limit:1}).value?.items?.[0];const line=first?.lineIndex??0;let toggle=false;let inserted=null;const canvas=document.getElementById('notes');window.__benchCrudTimes={selection:[],update:[],insertDelete:[],pointerDown:[],pointerMove:[],pointerUp:[],cleanup:[]};const timed=(key,fn)=>{const start=performance.now();try{return fn();}finally{window.__benchCrudTimes[key].push(performance.now()-start);}};const drag=()=>{if(${nativeMarquee}||!canvas||window.__benchDrag)return;const rect=canvas.getBoundingClientRect();const common={bubbles:true,pointerId:7,pointerType:'mouse',isPrimary:true,button:0,buttons:1,shiftKey:true};const start={...common,clientX:rect.left+rect.width*.15,clientY:rect.top+rect.height*.25};const end={...common,clientX:rect.left+rect.width*.8,clientY:rect.top+rect.height*.75};const moveCount=${marqueeStress ? 16 : 1};const moveDelay=${marqueeStress ? 8 : 45};window.__benchDrag=true;timed('pointerDown',()=>canvas.dispatchEvent(new PointerEvent('pointerdown',start)));let step=0;const move=()=>{step+=1;const progress=step/moveCount;const point={...common,clientX:start.clientX+(end.clientX-start.clientX)*progress,clientY:start.clientY+(end.clientY-start.clientY)*progress};timed('pointerMove',()=>canvas.dispatchEvent(new PointerEvent('pointermove',point)));if(step<moveCount){setTimeout(move,moveDelay);return;}setTimeout(()=>{timed('pointerUp',()=>canvas.dispatchEvent(new PointerEvent('pointerup',{...end,buttons:0,shiftKey:true})));window.__benchDrag=false;},90);};setTimeout(move,${marqueeStress ? 8 : 45});};window.__benchCrudStop=false;window.__benchCrudTimer=setInterval(()=>{if(window.__benchCrudStop){clearInterval(window.__benchCrudTimer);return;}toggle=!toggle;drag();timed('selection',()=>{try{api.selection.notes.range({lineIndex:line,from:{beat:0,positionX:-1},to:{beat:64,positionX:1},mode:toggle?'replace':'add'});}catch{}});timed('update',()=>{try{if(first)api.transaction.write.apply({request:{label:'benchmark update',notes:{update:[{id:first.id,patch:{positionX:(first.note.positionX??0)+(toggle?.001:-.001)}}]}});}catch{}});if(!${crudVisualOnly})timed('insertDelete',()=>{try{if(inserted){api.transaction.write.apply({request:{label:'benchmark delete',notes:{delete:[inserted]}});inserted=null;}else if(first){const note=first.note;const result=api.transaction.write.apply({request:{label:'benchmark insert',notes:{insert:[{lineIndex:line,note:{type:note.type,startTime:note.startTime,endTime:note.endTime,positionX:(note.positionX??0)+.002}}]}});inserted=result.affectedObjectIds?.at(-1)??null;}}catch{}});},160);return {line,hasNote:Boolean(first),canvas:Boolean(canvas),marqueeStress:${marqueeStress},nativeMarquee:${nativeMarquee},visualOnly:${crudVisualOnly}};})()`,
   );
 }
 
@@ -419,8 +421,8 @@ async function runScenario(client, port, path, chartIndex, scenario) {
     console.error("benchmark: metrics/chart");
   }
   const metricsBefore = await performanceMetrics(client);
-  const metadata = await evaluate(client, "window.redux.chart.metadata()");
-  const duration = Number(metadata?.ok ? (metadata.value?.duration ?? 30) : 30);
+  const metadata = await evaluate(client, 'window.redux.chart.read("metadata")');
+  const duration = Number(metadata?.ok ? (metadata.value?.[0]?.duration ?? 30) : 30);
   if (cpuProfileEnabled) {
     await client.command("Profiler.enable");
   }
@@ -609,7 +611,6 @@ async function runScenario(client, port, path, chartIndex, scenario) {
     },
     gpu: captured.gpu,
     cpuProfile: summarizeCpuProfile(cpuProfile),
-    playbackMetrics: captured.metrics,
     probe,
   };
 }
@@ -734,7 +735,6 @@ async function main() {
         if (verbose) {
           console.error(`benchmark: finished ${scenario.name}`);
         }
-        delete result.playbackMetrics;
         delete result.probe;
         console.log(
           JSON.stringify(

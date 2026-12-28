@@ -18,6 +18,7 @@ import {
   easingPreviewValue,
   easingPreviewValueDomain,
   easingPreviewX,
+  easingValueWindow,
   easingProgressX,
 } from "../../../design/components/easing/easingCanvas.ts";
 
@@ -71,6 +72,17 @@ test("the curve's output sets the height", () => {
   assert.equal(easingOutputY(0), EASING_PLOT.bottom);
   assert.equal(easingOutputY(1), EASING_PLOT.top);
   assert.equal(easingOutputY(0.5), (EASING_PLOT.top + EASING_PLOT.bottom) / 2);
+});
+
+test("the vertical window keeps the unit range and expands only for overshoot", () => {
+  assert.deepEqual(easingValueWindow([0.2, 0.8]), { minimum: 0, maximum: 1 });
+  assert.deepEqual(easingValueWindow([-0.4, 1.7]), { minimum: -0.4, maximum: 1.7 });
+
+  const window = easingValueWindow([-0.4, 1.7]);
+  assert.equal(easingOutputY(window.maximum, EASING_PLOT, window), EASING_PLOT.top);
+  assert.equal(easingOutputY(window.minimum, EASING_PLOT, window), EASING_PLOT.bottom);
+  assert.ok(easingOutputY(1, EASING_PLOT, window) > EASING_PLOT.top);
+  assert.ok(easingOutputY(0, EASING_PLOT, window) < EASING_PLOT.bottom);
 });
 
 test("the value axis only labels the ends", () => {

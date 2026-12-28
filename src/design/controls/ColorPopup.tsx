@@ -11,7 +11,7 @@ import { closeControlPopup, handleControlPopupEscape } from "./controlActions.ts
 import { writeInputValue } from "./nativeValue.ts";
 import type { ColorPopupState } from "./controlActions.ts";
 import { clamp01 } from "../../core/utils/numbers.ts";
-import { placeControlPopup } from "./controlPopupPlacement.ts";
+import { CONTROL_POPUP_EDGE, placeControlPopup } from "./controlPopupPlacement.ts";
 import {
   cssColor,
   displayHexColor,
@@ -94,7 +94,13 @@ function commitColor(element: HTMLInputElement, value: string, alpha: number, al
  * and dispatches `input`/`change`, exactly as the OS dialog does, so existing
  * listeners need no knowledge of this panel.
  */
-export function ColorPopup({ state }: { state: ColorPopupState }) {
+export function ColorPopup({
+  state,
+  motionState = "open",
+}: {
+  state: ColorPopupState;
+  motionState?: "open" | "closing";
+}) {
   const { t } = useTranslation();
   const { element, anchor } = state;
   const allowAlpha = element.dataset.colorAlphaEnabled === "true";
@@ -190,13 +196,18 @@ export function ColorPopup({ state }: { state: ColorPopupState }) {
     );
   };
 
-  const width = 392;
-  const height = allowAlpha ? 370 : 312;
   const viewport = { width: window.innerWidth, height: window.innerHeight };
+  const dialog = anchor.modal ?? null;
+  // A dialog clips its descendants; keep the picker inside the dialog's client
+  // width while retaining the authored size on wider sheets and in the viewport.
+  const availableWidth = Math.min(viewport.width, dialog?.width ?? viewport.width);
+  const width = Math.max(280, Math.min(392, availableWidth - CONTROL_POPUP_EDGE * 2));
+  const height = allowAlpha ? 370 : 312;
   const { style } = placeControlPopup({
     anchor,
     panelWidth: width,
     panelHeight: height,
+    dialog,
     viewport,
     flipAboveInset: 0,
   });
@@ -204,7 +215,7 @@ export function ColorPopup({ state }: { state: ColorPopupState }) {
   const squareBackground = toHex(hsvToRgb({ h: hsv.h, s: 1, v: 1 }));
 
   return (
-    <div className="redux-control-popup redux-color-popup" style={style}>
+    <div className="redux-control-popup redux-color-popup" data-state={motionState} style={style}>
       <div className="redux-color-head">
         <span>{t("design.colorPicker.title")}</span>
         <span className="redux-color-current-hex">

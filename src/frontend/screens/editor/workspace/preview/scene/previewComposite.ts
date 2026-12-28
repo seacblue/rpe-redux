@@ -4,6 +4,7 @@
  * region visibility belong here; individual passes own their drawing.
  */
 import { ShaderRuntime } from "../../../../../../core/global/chart/shader/shader.ts";
+import { runtimeShaders } from "../../../../../../core/edit/preview/runtimeShaders.ts";
 import { clamp01 } from "../../../../../../core/utils/numbers.ts";
 import type { PreviewGuideSurface } from "../drawing/previewGuides.ts";
 import type { PreviewDisplayAdapter } from "../surface/previewDisplay.ts";
@@ -29,6 +30,8 @@ export interface PreviewCompositeSurface extends PreviewGuideSurface {
   shaderRuntime: ShaderRuntime;
   display: PreviewDisplayAdapter;
   shaderCanvas: HTMLCanvasElement | null;
+  shaderMaskCanvas: HTMLCanvasElement | null;
+  shaderNoteFieldMaskCanvas: HTMLCanvasElement | null;
   overlayCanvas: HTMLCanvasElement | null;
   applyShaders: boolean;
   noiseComposited: boolean;
@@ -72,7 +75,13 @@ export function drawComposite(
   // Guides are cheap and identify the selected line; never put them behind the
   // adaptive quality gate. A missing number reads as a rendering failure, while
   // a slightly slower frame is invisible. Background blur follows the same rule.
-  const shaderEffects = surface.applyShaders ? frame.shaderEffects : [];
+  const shaderEffects = surface.applyShaders
+    ? [
+        ...runtimeShaders.active("before-chart"),
+        ...frame.shaderEffects,
+        ...runtimeShaders.active("after-chart"),
+      ]
+    : [];
   const globalShader = shaderEffects.some((effect) => effect.global);
   if (!shaderEffects.length && !gameUiOverlay) {
     guideStats = overlayDevice.render({ surface, frame, target: context });
@@ -82,13 +91,25 @@ export function drawComposite(
   }
   context.restore();
   let shaderRendered = false;
+  let globalGameUiComposited = false;
   if (shaderEffects.length) {
+    let globalOverlayCanvas: HTMLCanvasElement | null = null;
+    if (globalShader && gameUiOverlay && surface.overlayCanvas) {
+      // Paint only the game HUD into `overlayCanvas` so global shader passes
+      // composite it above notes without distorting editor line-number guides.
+      overlayDevice.renderCanvas(surface, frame, surface.overlayCanvas, {
+        drawGameUI: true,
+        drawGuides: false,
+      });
+      globalOverlayCanvas = surface.overlayCanvas;
+    }
     shaderRendered = surface.shaderCompositeDevice.render({
       sourceCanvas: surface.canvas,
       targetCanvas: surface.shaderCanvas,
       passes: shaderEffects,
       seconds,
       sourceFor: (effect: PreviewShaderEffect) =>
+        (effect.runtimePassId ? runtimeShaders.source(effect.runtimePassId) : null) ??
         surface.shaderRuntime.source(effect.shader, effect.sourceName),
       viewport,
       sourceRevision: frame.shaderSourceRevision,
@@ -96,7 +117,15 @@ export function drawComposite(
       inputLayer: shaderInput,
       textureLimit: surface.shaderTextureLimit ?? null,
       frameSize: { width: frame.width, height: frame.height },
+      maskCanvas: surface.shaderMaskCanvas,
+      noteFieldMaskCanvas: surface.shaderNoteFieldMaskCanvas,
+      globalOverlayCanvas,
+      ...(frame.runtimeShaderFrame ? { runtime: frame.runtimeShaderFrame } : {}),
     });
+    globalGameUiComposited =
+      shaderRendered &&
+      Boolean(globalOverlayCanvas) &&
+      Boolean(surface.shaderCompositeDevice.globalOverlayComposited);
     if (surface.shaderCanvas) {
       surface.display.setShaderVisible(shaderRendered);
     }
@@ -136,7 +165,17 @@ export function drawComposite(
       clip: viewport,
     });
   }
-  if (gameUiOverlay && surface.overlayCanvas) {
+  if (globalGameUiComposited && surface.overlayCanvas) {
+    if (surface.lineNumbers || surface.lineArrows) {
+      guideStats = overlayDevice.renderCanvas(surface, frame, surface.overlayCanvas, {
+        drawGameUI: false,
+        drawGuides: true,
+      });
+      surface.display.setOverlayVisible(true);
+    } else {
+      surface.display.setOverlayVisible(false);
+    }
+  } else if (gameUiOverlay && surface.overlayCanvas) {
     guideStats = overlayDevice.renderCanvas(surface, frame, surface.overlayCanvas);
     surface.display.setOverlayVisible(true);
   } else if (shaderRendered && !globalShader && surface.overlayCanvas) {

@@ -29,6 +29,7 @@ import {
   optionsForPreset,
 } from "./trajectoryPanelControls.ts";
 import { t } from "../../../../../i18n/index.ts";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 
 /** A built-in or custom trajectory preset. */
 export type TrajectoryPreset = CurvePreset | ValidatedCurvePreset;
@@ -56,7 +57,6 @@ export interface TrajectoryPresetsViewProps {
   openCategoryRevision: number;
   onTogglePreset: (preset: TrajectoryPreset | null) => void;
   onPresetDraft: (draft: PresetPreviewDraft) => void;
-  onPresetError: (error: unknown) => void;
   onFillPreset: (options: EditableTrajectoryOptions) => void;
   onDeletePreset: (preset: ValidatedCurvePreset) => void;
   onEditCustom: (preset: ValidatedCurvePreset) => void;
@@ -98,6 +98,7 @@ function PresetField({
   minimum,
   maximum,
   step,
+  controlKey,
   onValue,
   randomize,
 }: {
@@ -107,6 +108,7 @@ function PresetField({
   minimum?: number;
   maximum?: number;
   step?: number;
+  controlKey?: string;
   onValue: (value: unknown) => void;
   randomize?: () => void;
 }) {
@@ -137,6 +139,7 @@ function PresetField({
       layout="inline"
       density="compact"
       label={label}
+      data-control={controlKey}
       control={(id) =>
         randomize ? (
           <span className="trajectory-seed">
@@ -164,7 +167,6 @@ function PresetEditor({
   preset,
   isCustom,
   onDraft,
-  onError,
   onFill,
   onEditCustom,
   onDeletePreset,
@@ -172,7 +174,6 @@ function PresetEditor({
   preset: TrajectoryPreset;
   isCustom: boolean;
   onDraft: (draft: PresetPreviewDraft) => void;
-  onError: (error: unknown) => void;
   onFill: (options: EditableTrajectoryOptions) => void;
   onEditCustom: (preset: ValidatedCurvePreset) => void;
   onDeletePreset: (preset: ValidatedCurvePreset) => void;
@@ -184,6 +185,7 @@ function PresetEditor({
   const [common, setCommon] = useState<Record<string, unknown>>(() => ({ ...base }));
   const [status, setStatus] = useState(t("editorPanels.trajectory.draftPreview"));
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fillButtonRef = useRef<HTMLButtonElement>(null);
   const result = useMemo(() => {
     try {
       const options = {
@@ -203,11 +205,9 @@ function PresetEditor({
       drawPath(canvas, result.points);
       if (result.options && result.points) {
         onDraft({ preset, options: result.options, points: result.points, canvas });
-      } else if (result.error) {
-        onError(result.error);
       }
     }
-  }, [onDraft, onError, preset, result]);
+  }, [onDraft, preset, result]);
 
   const changeParameter = (key: string, value: unknown) => {
     setParameters((current) => ({ ...current, [key]: value }));
@@ -217,8 +217,23 @@ function PresetEditor({
     setCommon((current) => ({ ...current, [key]: value }));
     setStatus(t("editorPanels.trajectory.draftPreview"));
   };
-  const fill = () => {
+  const fill = (anchor: HTMLButtonElement) => {
     if (!result.options) {
+      const message = result.error
+        ? errorMessage(result.error)
+        : t("editorPanels.trajectory.invalidParameters");
+      const editor = anchor.closest<HTMLElement>(".trajectory-preset-editor");
+      const normalized = message.toLocaleLowerCase();
+      const matchingRow = Array.from(
+        editor?.querySelectorAll<HTMLElement>("[data-control]") ?? [],
+      ).find((row) => normalized.includes((row.dataset.control ?? "").toLocaleLowerCase()));
+      const control =
+        matchingRow?.querySelector<HTMLElement>(":is(input, select, textarea)") ??
+        editor?.querySelector<HTMLElement>(
+          "input[type='number']:invalid, input[type='text']:invalid, select:invalid",
+        ) ??
+        null;
+      reportValidationIssues(anchor, [{ control, message }]);
       return;
     }
     onFill(result.options);
@@ -256,6 +271,7 @@ function PresetEditor({
             minimum={entry.min}
             maximum={entry.max}
             step={entry.step ?? 1}
+            controlKey={entry.key}
             onValue={(value) => changeParameter(entry.key, value)}
           />
         ))}
@@ -270,6 +286,7 @@ function PresetEditor({
             minimum={minimum}
             maximum={maximum}
             step={step}
+            controlKey={key}
             randomize={
               key === "seed"
                 ? () => {
@@ -291,10 +308,14 @@ function PresetEditor({
         role="img"
         aria-label={t("editorPanels.trajectory.previewLabel")}
       />
-      <p className={`hint${result.error ? " error" : ""}`}>
-        {result.error ? errorMessage(result.error) : status}
-      </p>
-      <Button type="button" variant="outlined" disabled={!result.options} onClick={fill}>
+      {!result.error && <p className="hint">{status}</p>}
+      <Button
+        ref={fillButtonRef}
+        type="button"
+        variant="outlined"
+        data-validation-state={!result.options ? "incomplete" : undefined}
+        onClick={(event) => fill(event.currentTarget)}
+      >
         {t("editorPanels.trajectory.fillParameters")}
       </Button>
     </div>
@@ -309,14 +330,12 @@ export function TrajectoryPresetsView({
   customMessage,
   customHasError,
   customCopyVisible,
-  customActionsDisabled,
   customOpen,
   customScrollRevision,
   openCategory,
   openCategoryRevision,
   onTogglePreset,
   onPresetDraft,
-  onPresetError,
   onFillPreset,
   onDeletePreset,
   onEditCustom,
@@ -335,6 +354,7 @@ export function TrajectoryPresetsView({
   const categoryRefs = useRef(new Map<string, HTMLDetailsElement>());
   const customCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const customSourceRef = useRef<HTMLTextAreaElement>(null);
   const customPoints = useMemo(() => {
     try {
       return sampleCurveTrajectory(optionsForPreset(JSON.parse(customSource)), 257);
@@ -343,6 +363,21 @@ export function TrajectoryPresetsView({
     }
   }, [customSource]);
   const presets: TrajectoryPreset[] = useMemo(() => [...CURVE_PRESETS, ...custom], [custom]);
+
+  /** Run a custom-preset action only after its JSON form is valid. */
+  const runCustomAction = (anchor: HTMLButtonElement, action: () => void) => {
+    if (
+      reportValidationIssues(anchor, [
+        {
+          control: customSourceRef.current,
+          message: customHasError ? customMessage : "",
+        },
+      ])
+    ) {
+      return;
+    }
+    action();
+  };
 
   useEffect(() => {
     const canvas = customCanvasRef.current;
@@ -446,7 +481,6 @@ export function TrajectoryPresetsView({
                         key={key}
                         preset={preset}
                         onDraft={onPresetDraft}
-                        onError={onPresetError}
                         onFill={onFillPreset}
                         isCustom={isCustom}
                         onEditCustom={onEditCustom}
@@ -480,6 +514,7 @@ export function TrajectoryPresetsView({
           control={(id) => (
             <Textarea
               id={id}
+              ref={customSourceRef}
               className="trajectory-preset-source"
               aria-invalid={customHasError || undefined}
               value={customSource}
@@ -488,9 +523,11 @@ export function TrajectoryPresetsView({
             />
           )}
         />
-        <p className={`hint${customHasError ? " error" : ""}`} role="status">
-          {customMessage}
-        </p>
+        {!customHasError && (
+          <p className="hint" role="status">
+            {customMessage}
+          </p>
+        )}
         <canvas
           ref={customCanvasRef}
           width={500}
@@ -505,8 +542,8 @@ export function TrajectoryPresetsView({
               <Button
                 type="button"
                 variant="outlined"
-                disabled={customActionsDisabled}
-                onClick={onCopyCustom}
+                data-validation-state={customHasError ? "incomplete" : undefined}
+                onClick={(event) => runCustomAction(event.currentTarget, onCopyCustom)}
               >
                 {t("editorPanels.trajectory.saveAsNew")}
               </Button>
@@ -514,8 +551,8 @@ export function TrajectoryPresetsView({
             <Button
               type="button"
               variant="outlined"
-              disabled={customActionsDisabled}
-              onClick={onExportCustom}
+              data-validation-state={customHasError ? "incomplete" : undefined}
+              onClick={(event) => runCustomAction(event.currentTarget, onExportCustom)}
             >
               {t("editorPanels.trajectory.exportPreset")}
             </Button>
@@ -532,8 +569,8 @@ export function TrajectoryPresetsView({
             <Button
               type="button"
               variant="solid"
-              disabled={customActionsDisabled}
-              onClick={onSaveCustom}
+              data-validation-state={customHasError ? "incomplete" : undefined}
+              onClick={(event) => runCustomAction(event.currentTarget, onSaveCustom)}
             >
               {customEditingName
                 ? t("editorPanels.trajectory.saveChanges")

@@ -51,8 +51,8 @@ export default {
   "workspace.document.error.noDocument": "No document is open.",
   "workspace.document.error.readOnly": "This chart is read-only.",
   "workspace.document.error.saveFailed": "The document was not saved.",
-  "workspace.document.error.libraryRevisionConflict":
-    "The library project changed in another edit, so this save was not applied.",
+  "workspace.document.error.documentRevisionConflict":
+    "The project project changed in another edit, so this save was not applied.",
   "workspace.document.saving": "Saving chart…",
   "workspace.document.error.saveBaselineUnavailable":
     "The document's disk baseline could not be read, so the save was not applied.",
@@ -105,7 +105,8 @@ export default {
   /** The dialog's "neither apply nor delete, just get me out" button. */
   "workspace.dialogs.dismiss": "Cancel",
   "workspace.timeline.historyTooltip": "{label}, {count} affected objects",
-  "workspace.scripts.source": "Provided by {source}",
+  "workspace.scripts.searchPlaceholder": "Search scripts",
+  "workspace.scripts.noMatch": "No matching scripts",
   "workspace.scripts.run": "Run",
   "workspace.scripts.parameters.title": "Run {script} with parameters",
   "workspace.scripts.parameters.fields": "Fields: {value}",
@@ -120,6 +121,9 @@ export default {
   "workspace.scripts.parameters.judgeLine.mode.exact": "Exact",
   "workspace.scripts.parameters.judgeLine.mode.range": "Range",
   "workspace.scripts.parameters.judgeLine.mode.global": "Global",
+  "workspace.scripts.parameters.judgeLine.mode.idle": "Free judge line",
+  "workspace.scripts.parameters.judgeLine.mode.idleHint":
+    "Automatically allocate the required free judge lines; create them at run time when none are free.",
   "workspace.scripts.parameters.judgeLine.mode.exactHint":
     "Use exactly the lines written here, in this order.",
   "workspace.scripts.parameters.judgeLine.mode.rangeHint":
@@ -130,55 +134,14 @@ export default {
     "Line list or folder name, e.g. 1,3:5 or Chorus",
   "workspace.scripts.parameters.judgeLine.globalHint":
     "Randomly pick {count} line(s) from every judge line in the chart when the script runs.",
-  "workspace.scripts.recipe.distributeNotes": "Distribute notes",
-  "workspace.scripts.recipe.distributeNotesDescription":
-    "Place selected notes between two X positions.",
-  "workspace.scripts.recipe.staggerEvents": "Stagger events",
-  "workspace.scripts.recipe.staggerEventsDescription": "Offset the selected event values.",
-  "workspace.scripts.recipe.fadeNotes": "Fade notes",
-  "workspace.scripts.recipe.fadeNotesDescription": "Scale the alpha of selected notes.",
-  "workspace.scripts.recipe.sequenceNotes": "Sequence note X",
-  "workspace.scripts.recipe.sequenceNotesDescription":
-    "Write a repeating X sequence in time order for stairs, waves, and repeated patterns.",
-  "workspace.scripts.recipe.randomizeNotes": "Add controlled jitter",
-  "workspace.scripts.recipe.randomizeNotesDescription":
-    "Add a bounded random X offset to the selected notes; preview the result before applying.",
-  "workspace.scripts.recipe.cycleNotesThroughLines": "Cycle notes through lines",
-  "workspace.scripts.recipe.cycleNotesThroughLinesDescription":
-    "Write line indices in time order, such as 0,1,2, for quick multi-line patterns.",
-  "workspace.scripts.recipe.speedCurveNotes": "Generate a note-speed curve",
-  "workspace.scripts.recipe.speedCurveNotesDescription":
-    "Generate a per-note speed curve; zero-speed Holds may differ between players.",
-  "workspace.scripts.recipe.createLineFolder": "Create a line folder",
-  "workspace.scripts.recipe.createLineFolderDescription":
-    "Create a named folder and move the chosen judge lines into it in one undoable edit.",
-  "workspace.scripts.studio.title": "Script studio",
-  "workspace.scripts.studio.subtitle":
-    "Select objects, preview the change, then apply one undoable operation.",
-  "workspace.scripts.studio.searchPlaceholder": "Search scripts",
-  "workspace.scripts.studio.filter.label": "Filter scripts by source",
-  "workspace.scripts.studio.filter.emptyTitle": "Every source is filtered out",
-  "workspace.scripts.studio.filter.empty":
-    "Enable a source in the filter above to see its scripts again.",
-  "workspace.scripts.studio.recipes": "Common chart actions",
-  "workspace.scripts.studio.extensions": "Extension scripts",
-  "workspace.scripts.studio.noMatch": "No matching scripts",
-  "workspace.scripts.studio.preview.title": "Review before applying",
-  "workspace.scripts.studio.preview.description":
-    "This is a detached structural preview; nothing is written until you confirm.",
-  "workspace.scripts.studio.preview.affected": "Affected objects",
-  "workspace.scripts.studio.preview.changed": "Actual changes",
-  "workspace.scripts.studio.preview.fingerprint": "Plan fingerprint",
-  "workspace.scripts.studio.preview.apply": "Apply changes",
-  "workspace.scripts.studio.preview.cancel": "Cancel preview",
-  "workspace.scripts.studio.preview.emptySelection":
-    "Nothing is selected. Select notes or events first.",
-  "workspace.scripts.studio.preview.error": "Could not create preview: {reason}",
-  "workspace.scripts.studio.preview.stale":
-    "The chart changed after preview. Create a new preview.",
-  "workspace.scripts.studio.preview.applied": "Applied; {count} objects affected",
-  "workspace.scripts.studio.preview.unchanged": "The preview would not change anything",
-  "workspace.scripts.studio.preview.planId": "Plan {value}",
+  "workspace.scripts.parameters.resetDefaults": "Reset to defaults",
+  "workspace.scripts.parameters.numberInvalid": "Enter a valid number.",
+  "workspace.scripts.parameters.numberOutOfRange": "Value must be between {min} and {max}.",
+  "workspace.scripts.parameters.numberMinError": "Value must be at least {min}.",
+  "workspace.scripts.parameters.numberMaxError": "Value must be at most {max}.",
+  "workspace.scripts.parameters.judgeLine.syntaxError":
+    "Invalid judge-line syntax or unknown folder name.",
+  "workspace.scripts.parameters.judgeLine.emptyOption": "Choose a judge line",
   "workspace.history.title": "Edit history",
   "workspace.history.emptyTitle": "No edit history yet",
   "workspace.history.empty": "Undo history appears after your first edit.",
@@ -191,7 +154,10 @@ export default {
   "workspace.history.undoConflict": "Cannot undo because these paths changed: {paths}",
   "workspace.history.undoRejected": "The undo could not be applied.",
   "workspace.history.redoUnavailable": "Redo is unavailable while editing a room.",
-  "workspace.history.codeCell": "Code cell",
+  "workspace.history.mcp": "MCP",
+  "workspace.history.revertAiOnly": "Roll back this AI edit only",
+  "workspace.history.revertAiLabel": "Roll back AI edit: {label}",
+  "workspace.history.compensated": "Rolled back",
   "workspace.history.discarded": "Snapshot discarded",
   "workspace.welcome.settings": "Settings",
   "workspace.welcome.more": "More",
@@ -213,6 +179,9 @@ export default {
   "workspace.welcome.import.title": "Import chart",
   "workspace.welcome.import.chartTask": "Import chart {name}",
   "workspace.welcome.importing": "Importing {name}…",
+  "workspace.welcome.import.unsupported":
+    "This file type is not supported for chart import: {name}. Supported types are RPE JSON, PEZ/ZIP, PhiEdit PEC, and official JSON.",
+  "workspace.welcome.import.selectedFile": "the selected file",
   "workspace.welcome.rpe.title": "Migrate from RPE",
   "workspace.welcome.rpe.pickFolder": "Choose an RPE installation folder",
   "workspace.welcome.rpe.chartCount": "{count} chart(s)",
@@ -255,40 +224,40 @@ export default {
   "workspace.welcome.importReport.more": "{count} more differences are not shown.",
   "workspace.welcome.importReport.moreGroups": "{count} more chart reports are not shown.",
 
-  "workspace.welcome.library.empty": "No charts here yet",
-  "workspace.welcome.library.emptyDescription": "Create or open a chart to find it here.",
-  "workspace.welcome.library.unavailable": "The chart library is unavailable",
-  "workspace.welcome.library.retry": "Try again",
-  "workspace.welcome.library.stale":
+  "workspace.welcome.project.empty": "No charts here yet",
+  "workspace.welcome.project.emptyDescription": "Create or open a chart to find it here.",
+  "workspace.welcome.project.unavailable": "The chart project is unavailable",
+  "workspace.welcome.project.retry": "Try again",
+  "workspace.welcome.project.stale":
     "Showing the last loaded charts. The refresh failed: {message}",
-  "workspace.welcome.library.field.charter": "Charter",
-  "workspace.welcome.library.field.composer": "Composer",
-  "workspace.welcome.library.field.level": "Difficulty",
-  "workspace.welcome.library.detail.select": "Select a chart to view details",
-  "workspace.welcome.library.open": "Open",
-  "workspace.welcome.library.restoreBackup": "Restore from backup…",
-  "workspace.welcome.library.export": "Export chart",
-  "workspace.welcome.library.rename": "Rename",
-  "workspace.welcome.library.delete": "Delete",
-  "workspace.welcome.library.cardMenu": "Chart actions",
-  "workspace.welcome.library.new": "NEW",
-  "workspace.welcome.library.action.new": "New chart",
-  "workspace.welcome.library.action.import": "Import a chart",
-  "workspace.welcome.library.sort.label": "Sort charts",
-  "workspace.welcome.library.sort.updated": "Last modified",
-  "workspace.welcome.library.sort.created": "Date created",
-  "workspace.welcome.library.sort.name": "Name",
-  "workspace.welcome.library.sort.composer": "Composer",
-  "workspace.welcome.library.sort.charter": "Charter",
-  "workspace.welcome.library.sort.newest": "Newest first",
-  "workspace.welcome.library.sort.oldest": "Oldest first",
-  "workspace.welcome.library.sort.az": "A > Z",
-  "workspace.welcome.library.sort.za": "Z > A",
-  "workspace.welcome.library.filter.label": "Filter by group",
-  "workspace.welcome.library.filter.empty": "No groups",
-  "workspace.welcome.library.view.label": "Chart view",
-  "workspace.welcome.library.view.list": "List",
-  "workspace.welcome.library.view.grid": "Grid",
+  "workspace.welcome.project.field.charter": "Charter",
+  "workspace.welcome.project.field.composer": "Composer",
+  "workspace.welcome.project.field.level": "Difficulty",
+  "workspace.welcome.project.detail.select": "Select a chart to view details",
+  "workspace.welcome.project.open": "Open",
+  "workspace.welcome.project.restoreBackup": "Restore from backup…",
+  "workspace.welcome.project.export": "Export chart",
+  "workspace.welcome.project.rename": "Rename",
+  "workspace.welcome.project.delete": "Delete",
+  "workspace.welcome.project.cardMenu": "Chart actions",
+  "workspace.welcome.project.new": "NEW",
+  "workspace.welcome.project.action.new": "New chart",
+  "workspace.welcome.project.action.import": "Import a chart",
+  "workspace.welcome.project.sort.label": "Sort charts",
+  "workspace.welcome.project.sort.updated": "Last modified",
+  "workspace.welcome.project.sort.created": "Date created",
+  "workspace.welcome.project.sort.name": "Name",
+  "workspace.welcome.project.sort.composer": "Composer",
+  "workspace.welcome.project.sort.charter": "Charter",
+  "workspace.welcome.project.sort.newest": "Newest first",
+  "workspace.welcome.project.sort.oldest": "Oldest first",
+  "workspace.welcome.project.sort.az": "A > Z",
+  "workspace.welcome.project.sort.za": "Z > A",
+  "workspace.welcome.project.filter.label": "Filter by group",
+  "workspace.welcome.project.filter.empty": "No groups",
+  "workspace.welcome.project.view.label": "Chart view",
+  "workspace.welcome.project.view.list": "List",
+  "workspace.welcome.project.view.grid": "Grid",
   "workspace.welcome.search.placeholder": "Search charts",
   "workspace.welcome.search.empty": "No charts found. Try a different search.",
 
@@ -337,6 +306,18 @@ export default {
   "workspace.collaboration.hideSecret": "Hide",
   "workspace.collaboration.password": "Room password",
   "workspace.collaboration.invalidServerUrl": "Enter a ws:// or wss:// server address.",
+  "workspace.collaboration.validation.serverRequired": "Enter the room server address.",
+  "workspace.collaboration.validation.serverInvalid":
+    "Enter a valid server address (IP or domain).",
+  "workspace.collaboration.validation.portInvalid": "The server port must be between 1 and 65535.",
+  "workspace.collaboration.validation.lanPortInvalid":
+    "The LAN port must be between 1024 and 65535.",
+  "workspace.collaboration.validation.passwordLength":
+    "The room password must contain 8 to 64 characters.",
+  "workspace.collaboration.validation.joinPasswordLength":
+    "Enter a room password with at least 4 characters.",
+  "workspace.collaboration.validation.inviteRequired": "Enter a room invitation link.",
+  "workspace.collaboration.validation.inviteInvalid": "Enter a valid rperedux:// invitation link.",
   "workspace.collaboration.hostFailed": "Could not create the room: {detail}",
   "workspace.collaboration.tunnelUnavailable":
     "This build was created without the Cloudflare Tunnel client, so the room is hosted over the local network instead.",
@@ -412,7 +393,7 @@ export default {
   "workspace.collaboration.clearRecovery": "Discard copy",
   "workspace.collaboration.invalidSnapshot": "The room snapshot is invalid: {detail}",
   "workspace.collaboration.roomChartSaveBlocked":
-    "Room charts are not saved to the local library and are deleted when you leave. Export the chart to keep a copy.",
+    "Room charts are not saved to the local project and are deleted when you leave. Export the chart to keep a copy.",
   "workspace.collaboration.joined": "Joined the collaboration room.",
   "workspace.collaboration.memberLeft": "{name} left the room.",
   "workspace.collaboration.waitingApproval":
@@ -454,7 +435,7 @@ export default {
   "workspace.collaboration.roleChangedReason": "Your room access is now {role}: {reason}",
   "workspace.collaboration.replaceDirtyTitle": "Join the room and replace this document?",
   "workspace.collaboration.replaceDirtyBody":
-    "This chart has unsaved changes. It is written to the local recovery store before the temporary room chart replaces this document. The room chart is never saved to the local library and is deleted when you leave the room.",
+    "This chart has unsaved changes. It is written to the local recovery store before the temporary room chart replaces this document. The room chart is never saved to the local project and is deleted when you leave the room.",
   "workspace.collaboration.recoveryWriteFailed":
     "The local recovery copy could not be saved, so the room was not joined. Save or export this chart, then try again.",
   "workspace.collaboration.continue": "Continue",
@@ -505,7 +486,7 @@ export default {
   "guide.section.overview.summary":
     "RPE Redux is organised around one loop: prepare a chart, place content on the timeline, shape it in the stage, then check and export the result.",
   "guide.section.overview.tip1":
-    "The home screen manages chart files and the library; the editor window owns one open chart at a time.",
+    "The home screen manages chart files and the project; the editor window owns one open chart at a time.",
   "guide.section.overview.tip2":
     "The toolbar controls what is visible and how time is divided. The timeline is for precise selection; the stage is for visual placement.",
   "guide.section.overview.tip3":
@@ -521,13 +502,13 @@ export default {
     "Fields commit through the owning feature. Invalid values stay visible with an explanation instead of silently changing the chart.",
   "guide.section.inspector.tip4":
     "The Inspector and the sidebar are two views of the same registered destinations, so a panel opened from either place behaves the same.",
-  "guide.section.home.title": "Home and chart library",
+  "guide.section.home.title": "Home and chart project",
   "guide.section.home.summary":
-    "Create a blank chart, import an existing RPE chart, reopen recent work, and manage the local library from the home screen.",
+    "Create a blank chart, import an existing RPE chart, reopen recent work, and manage the local project from the home screen.",
   "guide.section.home.tip1":
     "New chart creates a blank document. Import accepts an RPE folder or another supported chart file, and the home screen also accepts dropped files.",
   "guide.section.home.tip2":
-    "Open a library card to continue editing; the library keeps the chart identity while the editor owns unsaved changes.",
+    "Open a project card to continue editing; the project keeps the chart identity while the editor owns unsaved changes.",
   "guide.section.home.tip3":
     "Save often. Export is for a finished chart or a hand-off copy; it is separate from saving the working document.",
   "guide.section.toolbar.title": "Toolbar and transport",
@@ -567,7 +548,7 @@ export default {
   "guide.section.metadata.summary":
     "Chart information is the first Inspector destination for a document: identity, authoring metadata, difficulty, timing, and media references.",
   "guide.section.metadata.tip1":
-    "Fill in title, composer, charter, difficulty, and timing early so exports and library cards remain recognisable.",
+    "Fill in title, composer, charter, difficulty, and timing early so exports and project cards remain recognisable.",
   "guide.section.metadata.tip2":
     "Changing metadata is a normal chart edit and is saved with the document; it does not alter note timing by itself.",
   "guide.section.metadata.tip3":
@@ -610,7 +591,7 @@ export default {
     "Use auto timing detection as a starting point, then listen and verify against the actual audio before placing dense patterns.",
   "guide.section.timing.tip3":
     "A timing change moves the interpretation of beats, not the authored beat numbers. Save a checkpoint before making a large change.",
-  "guide.section.assets.title": "Asset library",
+  "guide.section.assets.title": "Asset project",
   "guide.section.assets.summary":
     "The Assets drawer keeps chart images, audio, skins, and other resources organised and exposes properties for the selected asset.",
   "guide.section.assets.tip1":
@@ -684,7 +665,7 @@ export default {
     "Use settings to manage Extensions and permissions; the panel is the execution surface, not the package manager.",
   "guide.section.ai.title": "AI activity",
   "guide.section.ai.summary":
-    "AI activity shows requests sent through the local code-cell bridge and makes the editor-side audit trail visible.",
+    "AI activity shows requests sent through the local MCP bridge and makes the editor-side audit trail visible.",
   "guide.section.ai.tip1":
     "The panel is available only when the related AI access setting is enabled and a client has made a request.",
   "guide.section.ai.tip2":
@@ -739,10 +720,10 @@ export default {
 
   "tutorial.metadata.identity.title": "Fill in chart identity",
   "tutorial.metadata.identity.body":
-    "Start with the title, composer, charter, and difficulty. These values appear in the library, exports, and collaboration details; changing them does not rewrite notes.",
+    "Start with the title, composer, charter, and difficulty. These values appear in the project, exports, and collaboration details; changing them does not rewrite notes.",
   "tutorial.metadata.timing.title": "Complete the production credits",
   "tutorial.metadata.timing.body":
-    "Fill in the composer, charter, illustrator, and difficulty. These values appear in the library, exports, and collaboration details; changing them does not rewrite notes.",
+    "Fill in the composer, charter, illustrator, and difficulty. These values appear in the project, exports, and collaboration details; changing them does not rewrite notes.",
   "tutorial.metadata.resources.title": "Check media references",
   "tutorial.metadata.resources.body":
     "Confirm that the song and background files belong to this chart. Recheck paths and the preview after importing or moving a file instead of mistaking a missing resource for a note or line issue.",
@@ -771,15 +752,15 @@ export default {
   "tutorial.lines.check.title": "Check the stage",
   "tutorial.lines.check.body":
     "After a line edit, inspect position, masking, and texture on the stage, then play a short range to ensure notes still land in the intended area. Keep a history checkpoint before broad edits.",
-  "tutorial.assets.browse.title": "Browse the asset library",
+  "tutorial.assets.browse.title": "Browse the asset project",
   "tutorial.assets.browse.body":
-    "The list contains this chart's asset entries and the properties face edits the selected entry. The library manages file references; it does not rewrite notes or judge lines for you.",
+    "The list contains this chart's asset entries and the properties face edits the selected entry. The project manages file references; it does not rewrite notes or judge lines for you.",
   "tutorial.assets.inspect.title": "Inspect an asset entry",
   "tutorial.assets.inspect.body":
     "Select an entry and inspect its type, path, and chart references. Audio, backgrounds, and textures have different roles, so do not infer usage from the filename alone.",
   "tutorial.assets.import.title": "Import with stable paths",
   "tutorial.assets.import.body":
-    "Use the library import action and prefer stable chart-local relative resources. Before sharing or exporting, confirm that another machine can resolve the same files.",
+    "Use the project import action and prefer stable chart-local relative resources. Before sharing or exporting, confirm that another machine can resolve the same files.",
   "tutorial.assets.verify.title": "Verify the real reference",
   "tutorial.assets.verify.body":
     "After importing, check chart information and the stage to confirm that the audio, cover, or texture is actually used. Fix the asset entry and path before changing chart data.",
@@ -787,20 +768,35 @@ export default {
   "onboarding.title": "Quick-start guide",
   "onboarding.kicker": "Quick start",
   "onboarding.progress": "{current} / {total}",
-  "onboarding.choice.title": "How should we introduce the editor?",
-  "onboarding.choice.note":
-    "You can replay this walkthrough later from Settings > Help > Show the onboarding guide.",
-  "onboarding.choice.rpe.title": "I already use RPE",
-  "onboarding.choice.rpe.description":
-    "Import an existing chart, then learn where this editor differs from RPE.",
-  "onboarding.choice.new.title": "I have never charted before",
-  "onboarding.choice.new.description":
-    "Create a chart and learn the basic workflow: metadata, the sidebar, views, notes, and parameters.",
-  "onboarding.choice.none.title": "No guide",
-  "onboarding.choice.none.description": "Go straight to the home screen.",
+  "onboarding.firstRun.title": "Set up your usual preferences",
+  "onboarding.preferences.title": "Quick setup",
+  "onboarding.preferences.basicTitle": "Basic parameters",
+  "onboarding.preferences.description":
+    "Choose the defaults you use most often. You can change them later in Settings.",
+  "onboarding.preferences.noteSize": "Note size",
+  "onboarding.preferences.musicVolume": "Music volume",
+  "onboarding.preferences.effectsVolume": "Effects volume",
+  "onboarding.preferences.previewRatio": "Preview aspect ratio",
+  "onboarding.preferences.complete": "Save preferences",
+  "onboarding.preferences.step": "Step {current} of {total}",
+  "onboarding.preferences.next": "Next",
+  "onboarding.preferences.back": "Back",
+  "onboarding.preferences.finish": "Get started",
+  "onboarding.theme.title": "Usual theme",
+  "onboarding.theme.description": "You can change this later in Settings > Appearance.",
+  "onboarding.theme.classicDescription": "The default dark interface with blue accents.",
+  "onboarding.theme.rpeDescription":
+    "The RPE classic look with gold accents and the classic layout.",
+  "onboarding.gridColors.title": "Grid colors",
+  "onboarding.gridColors.description":
+    "You can change this later in Settings > Editor > Beat lines.",
+  "onboarding.gridColors.classicName": "Classic",
+  "onboarding.gridColors.classicDescription": "Each subdivision uses a different color.",
+  "onboarding.gridColors.rpeName": "RPE Classic",
+  "onboarding.gridColors.rpeDescription": "Create with the approach you know best.",
   "onboarding.start.rpe.title": "Import your RPE chart",
   "onboarding.start.rpe.body":
-    "Choose Import from the highlighted More menu at any time. The dialog accepts an RPE folder or another supported chart file, and the home screen also accepts dropped folders and files. Imported charts land in the library; open one and the guide continues automatically.",
+    "Choose Import from the highlighted More menu at any time. The dialog accepts an RPE folder or another supported chart file, and the home screen also accepts dropped folders and files. Imported charts land in the project; open one and the guide continues automatically.",
   "onboarding.start.new.title": "Create a new chart",
   "onboarding.start.new.body":
     "Click the highlighted New chart button. The guide continues automatically after the blank chart opens.",
@@ -814,8 +810,8 @@ export default {
   "onboarding.sidebar.multiLine": "Edit several judge lines side by side.",
   "onboarding.sidebar.curve": "Draw and edit curve notes.",
   "onboarding.sidebar.trajectory": "Curve trajectory tools and preview.",
-  "onboarding.sidebar.scripts": "Run Extension scripts and actions.",
-  "onboarding.sidebar.codeCell": "Inspect the requests AI clients sent to the editor.",
+  "onboarding.sidebar.scripts": "Manage standalone scripts and their shortcuts.",
+  "onboarding.sidebar.mcp": "Inspect the requests AI clients sent to the editor.",
   "onboarding.sidebar.collaboration": "Collaboration room and member controls.",
   "onboarding.sidebar.recording": "Recording and export controls.",
   "onboarding.sidebar.generic": "Open this page.",
@@ -840,4 +836,64 @@ export default {
   "onboarding.action.next": "Next",
   "onboarding.action.skip": "Skip guide",
   "onboarding.action.finish": "Start editing",
+  "workspace.ai.title": "AI sessions",
+  "workspace.ai.emptyTitle": "No AI requests yet",
+  "workspace.ai.empty":
+    "Enable MCP access, then ask your external AI client to create a chart proposal. Requests and AI history operations appear here grouped by session.",
+  "workspace.ai.emptyReviewTitle": "No AI proposals awaiting review",
+  "workspace.ai.emptyReview":
+    "New proposals appear here until you accept or reject them; settled proposals leave this list.",
+  "workspace.ai.emptyEditsTitle": "No AI edits yet",
+  "workspace.ai.emptyEdits":
+    "Accepted AI proposals and undoable AI edits appear here grouped by session.",
+  "workspace.ai.viewSwitch": "AI session view",
+  "workspace.ai.reviewCount": "{count} awaiting review",
+  "workspace.ai.editCount": "{count} edits",
+  "workspace.ai.unassignedSession": "Unassigned AI session",
+  "workspace.ai.folderCounts": "{requests} reviews · {operations} edits",
+  "workspace.ai.pendingTitle": "Pending review",
+  "workspace.ai.requestsTitle": "Review history",
+  "workspace.ai.operationsTitle": "Edit history",
+  "workspace.ai.undoSession": "Undo all AI edits in this session",
+  "workspace.ai.undoneSession": "AI session edits undone",
+  "workspace.ai.undoOne": "Undo AI edit",
+  "workspace.ai.requestMeta": "{time} · {count} affected objects",
+  "workspace.ai.operationMeta": "{time} · {count} objects",
+  "workspace.ai.affectedLines": "Lines {lines} · {count} total",
+  "workspace.ai.affectedLinesNone": "0 lines affected",
+  "workspace.ai.locate": "Jump to change",
+  "workspace.ai.status.pending": "Pending review",
+  "workspace.ai.status.accepted": "Accepted",
+  "workspace.ai.status.partial": "Partially accepted",
+  "workspace.ai.status.rejected": "Rejected",
+  "workspace.ai.status.superseded": "Superseded",
+  "workspace.ai.stack.undo": "Applied",
+  "workspace.ai.stack.redo": "Undone",
+  "workspace.ai.stack.discarded": "Discarded",
+  "workspace.ai.section.metadata": "Metadata",
+  "workspace.ai.section.timing": "Timing",
+  "workspace.ai.section.lines": "Lines",
+  "workspace.ai.section.lineGroups": "Line groups",
+  "workspace.ai.section.notes": "Notes",
+  "workspace.ai.section.events": "Events",
+  "workspace.ai.section.shaderEvents": "Shader events",
+  "workspace.ai.section.effects": "Effects",
+  "workspace.ai.section.blockAreas": "Block areas",
+  "workspace.ai.section.markers": "Markers",
+  "workspace.ai.section.curveNotes": "Curve notes",
+  "workspace.ai.diff.notes": "Notes",
+  "workspace.ai.diff.events": "Events",
+  "workspace.ai.diff.lines": "Lines",
+  "workspace.ai.diff.shaderEvents": "Shader events",
+  "workspace.ai.diff.metadata": "{count} metadata fields",
+  "workspace.ai.diff.timing": "Timing changed",
+  "workspace.ai.diff.lineGroups": "Line groups changed",
+  "workspace.ai.diff.beatRange": "Beats {start}–{end}",
+  "workspace.ai.diff.noChanges": "No note, event, or line changes",
+  "workspace.ai.review.scope": "Accept scope",
+  "workspace.ai.review.accept": "Accept",
+  "workspace.ai.review.reject": "Reject",
+  "workspace.ai.review.accepted": "AI proposal applied",
+  "workspace.ai.review.rejected": "AI proposal rejected",
+  "workspace.ai.review.failed": "The AI proposal could not be applied",
 } as const;

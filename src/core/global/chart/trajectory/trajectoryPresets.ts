@@ -8,6 +8,7 @@ import { t } from "../../../../i18n/index.ts";
 import { validateCurvePreset } from "./curveTrajectory.ts";
 import type { ValidatedCurvePreset } from "./curveTrajectory.ts";
 import { trajectoryError } from "./errorContract.ts";
+import { errorMessage } from "../../../utils/errors.ts";
 
 /**
  * Read a stored preset list, keeping every valid entry.
@@ -46,11 +47,7 @@ export function parseCurvePreset(source: string): ValidatedCurvePreset {
   try {
     value = JSON.parse(source);
   } catch (error) {
-    throw trajectoryError(
-      "invalidJson",
-      { message: error instanceof Error ? error.message : String(error) },
-      { cause: error },
-    );
+    throw trajectoryError("invalidJson", { message: errorMessage(error) }, { cause: error });
   }
   return validateCurvePreset(value);
 }

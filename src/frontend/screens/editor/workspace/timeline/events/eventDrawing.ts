@@ -20,12 +20,7 @@ import { fitNumericText } from "../../../canvas/numericText.ts";
 import { extendedLabels, noiseTrackLabels, trackLabels } from "../drawing/canvas.ts";
 import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
 import { NOISE_ACTIVE_EVENTS } from "../../../../../../core/edit/events/eventTracks.ts";
-import {
-  BACKGROUND_GRID,
-  FOREGROUND_GRID,
-  gridBatchKey,
-  strokeVerticalGrid,
-} from "../drawing/gridDrawing.ts";
+import { BACKGROUND_GRID, gridBatchKey, strokeVerticalGrid } from "../drawing/gridDrawing.ts";
 import { eventLayerOf, isHookedEvent } from "../../../../../../core/edit/timeline/model.ts";
 import { eventColumnBoundary } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
 import type {
@@ -41,6 +36,7 @@ import type { TimelineEventDrawingReceiver } from "../drawing/timelineReceiver.t
 import { readCanvasPalette, rgbChannels, type CanvasPalette } from "../../../canvas/palette.ts";
 import type { TimelineOverlayBatch } from "../../../canvas/timelineOverlayBatch.ts";
 import { multiLineLineOpacity } from "../multiLine/multiLinePresentation.ts";
+import { drawProposalBeatBands } from "../proposal/proposalBands.ts";
 import { drawEventCurves, eventCurveStroke } from "./eventCurve.ts";
 import { drawEventOverlapFilter, drawEventSelectionOverlay } from "./eventSelectionDrawing.ts";
 import {
@@ -71,8 +67,57 @@ interface EventCurveEntry {
 const EMPTY_EVENTS: readonly JudgeLineEvent[] = [];
 const EMPTY_SELECTION = new Set<string>();
 const EMPTY_SELECTED_INDEXES = new Set<number>();
+const EVENT_HEADER_INSET = 1;
+const EVENT_HEADER_HEIGHT = 23;
+const EVENT_VALUE_LABEL_OFFSET = 13;
+const EVENT_VALUE_LABEL_BOTTOM_INSET = 5;
+const EVENT_VALUE_LABEL_MIN_GAP = 8;
+const EVENT_VALUE_LABEL_TOP = EVENT_HEADER_HEIGHT + EVENT_VALUE_LABEL_OFFSET;
 
-/** Draws clipboard events at the current paste target through the event skin. */
+/** Paint one header band; shared column edges use a half inset to expose one line. */
+export function drawEventHeaderBand(
+  context: CanvasRenderingContext2D,
+  labelBatch: TimelineOverlayBatch | null,
+  left: number,
+  width: number,
+  color: string,
+  outerLeft: boolean,
+  outerRight: boolean,
+): void {
+  const leftInset = outerLeft ? EVENT_HEADER_INSET : EVENT_HEADER_INSET / 2;
+  const rightInset = outerRight ? EVENT_HEADER_INSET : EVENT_HEADER_INSET / 2;
+  const fillLeft = left + leftInset;
+  const fillWidth = Math.max(0, width - leftInset - rightInset);
+  if (fillWidth <= 0) {
+    return;
+  }
+  context.fillStyle = color;
+  context.fillRect(fillLeft, 0, fillWidth, EVENT_HEADER_HEIGHT);
+  labelBatch?.addRect(fillLeft, 0, fillWidth, EVENT_HEADER_HEIGHT, color);
+}
+
+/**
+ * Draw one event value label clipped below the column header band.
+ *
+ * A value label scrolling above the field disappears behind the header instead
+ * of painting over the X/Y/rotation/opacity captions; the header band itself
+ * keeps using `drawEventText` without this clip.
+ */
+function drawEventValueLabel(
+  context: CanvasRenderingContext2D | null,
+  batch: TimelineOverlayBatch | null,
+  text: string,
+  x: number,
+  y: number,
+  font: string,
+  color: string,
+  align: CanvasTextAlign = "center",
+  alpha = 1,
+): void {
+  drawEventText(context, batch, text, x, y, font, color, align, alpha, EVENT_HEADER_HEIGHT);
+}
+
+/** Draws clipboard events on every target panel at the current paste target. */
 function drawClipboardGhostEvents(
   this: TimelineEventDrawingReceiver,
   context: CanvasRenderingContext2D,
@@ -82,39 +127,58 @@ function drawClipboardGhostEvents(
   const session = this.getSession();
   const targetLine = this.gestures.cursorLineIndex ?? session.lineIndex;
   const projection = projectClipboardGhost(this, targetLine);
-  if (!projection) {
+  if (!projection?.events.length) {
     return;
   }
-  const eventTypes = this.viewport.eventTypesForLine(targetLine);
-  if (!eventTypes.length) {
-    return;
-  }
-  const verticalAt = createVerticalAtBeat(this, this.viewport.factorForLine(targetLine), height);
-  const multiLine = session.multiLineActive && session.multiLineMode === "events";
-  const panelWidth = multiLine ? this.viewport.panelWidth(width, "events") : width;
-  const panelOffset = multiLine
-    ? this.viewport.panelIndex(targetLine, "events") * this.viewport.panelStride(width, "events") -
-      this.viewport.multiLineViewportOffset(width, "events")
-    : 0;
+  // Multi-line editing paints one panel per selected line, so the ghost follows
+  // every line the paste targets instead of only the panel under the pointer.
+  // The projection already dropped the lines this view cannot show; a single
+  // field still paints only the active line.
+  const multiArea = session.eventsMode === "multi";
+  const panelWidth = multiArea ? this.viewport.panelWidth(width, "events") : width;
+  const stride = multiArea ? this.viewport.panelStride(width, "events") : 0;
+  const viewportOffset = multiArea ? this.viewport.multiLineViewportOffset(width, "events") : 0;
+  const eventInset = this.viewport.eventInset(panelWidth);
+  const contentWidth = Math.max(1, panelWidth - eventInset * 2);
+  const barRatio = Math.max(0.35, Math.min(1, this.appearance.eventBarWidth ?? 0.82));
+  const lines = new Map<
+    number,
+    { eventTypes: string[]; verticalAt: (beat: number) => number; offset: number }
+  >();
   context.save();
   for (const [index, entry] of projection.events.entries()) {
-    if ((projection.eventLines?.[index] ?? targetLine) !== targetLine) {
+    const lineIndex = projection.eventLines?.[index] ?? targetLine;
+    if (!multiArea && lineIndex !== session.lineIndex) {
       continue;
     }
-    const channel = eventTypes.indexOf(entry.type);
+    let line = lines.get(lineIndex);
+    if (!line) {
+      line = {
+        eventTypes: this.viewport.eventTypesForLine(lineIndex),
+        verticalAt: createVerticalAtBeat(this, this.viewport.factorForLine(lineIndex), height),
+        offset: multiArea
+          ? this.viewport.panelIndex(lineIndex, "events") * stride - viewportOffset + eventInset
+          : 0,
+      };
+      lines.set(lineIndex, line);
+    }
+    const channel = line.eventTypes.indexOf(entry.type);
     if (channel < 0) {
       continue;
     }
-    const column = this.viewport.eventColumnBounds(channel, panelWidth);
-    const top = verticalAt(beatValue(entry.event.endTime));
-    const bottom = verticalAt(beatValue(entry.event.startTime));
+    // Column geometry follows the panel's own track list, so a line that hides
+    // some tracks keeps the same column widths as its committed bars.
+    const channelWidth = contentWidth / line.eventTypes.length;
+    const barWidth = channelWidth * barRatio;
+    const top = line.verticalAt(beatValue(entry.event.endTime));
+    const bottom = line.verticalAt(beatValue(entry.event.startTime));
     if (bottom < 23 || top > height) {
       continue;
     }
     const rectangle = {
-      x: panelOffset + column.x,
+      x: line.offset + channel * channelWidth + (channelWidth - barWidth) / 2,
       y: Math.max(23, top),
-      width: column.width,
+      width: barWidth,
       height: Math.max(2, Math.min(height, bottom) - Math.max(23, top)),
     };
     context.globalAlpha = eventBarOpacity(
@@ -200,6 +264,22 @@ function chainPreviewTimes(
     drag,
     delta,
   );
+}
+
+/**
+ * Put a top value below the column header while it is above the visible field.
+ *
+ * The label starts at the safe line under the header band. When the bottom
+ * value label also approaches the top, the top label rises with it instead of
+ * staying pinned, then disappears through the same header clip.
+ */
+export function eventTopValueLabelY(top: number, bottom: number): number {
+  const baseline = Math.max(EVENT_VALUE_LABEL_TOP, top + EVENT_VALUE_LABEL_OFFSET);
+  if (bottom - top <= 26) {
+    return baseline;
+  }
+  const bottomBaseline = bottom - EVENT_VALUE_LABEL_BOTTOM_INSET;
+  return Math.min(baseline, bottomBaseline - EVENT_VALUE_LABEL_MIN_GAP);
 }
 
 /** Format an event start/end value for the value labels. */
@@ -339,22 +419,27 @@ function drawSelectedEventValues(
     context.font = font;
     context.textAlign = "center";
     context.globalAlpha = opacity;
+    context.beginPath();
+    context.rect(0, EVENT_HEADER_HEIGHT, 1_000_000, 1_000_000);
+    context.clip();
   }
   for (const value of values) {
     if (value.bottom - value.top <= 26 || value.bottom < 0 || value.top > height) {
       continue;
     }
-    const top = Math.max(36, value.top + 13);
-    const bottom = Math.min(height - 5, value.bottom - 5);
+    const top = eventTopValueLabelY(value.top, value.bottom);
+    const bottom = value.bottom - EVENT_VALUE_LABEL_BOTTOM_INSET;
+    const topColor = value.top < EVENT_HEADER_HEIGHT ? palette.topValue : palette.foreground;
     if (batch) {
       batch.addTextChip(
         fitEventValueText(context, font, formatEventValue(value.end), availableWidth),
         centerX,
         top,
         font,
-        palette.foreground,
+        topColor,
         palette.surface,
         opacity,
+        EVENT_HEADER_HEIGHT,
       );
       batch.addTextChip(
         fitEventValueText(context, font, formatEventValue(value.start), availableWidth),
@@ -364,12 +449,21 @@ function drawSelectedEventValues(
         palette.foreground,
         palette.surface,
         opacity,
+        EVENT_HEADER_HEIGHT,
       );
       continue;
     }
-    for (const [text, y] of [
-      [fitEventValueText(context, font, formatEventValue(value.end), availableWidth), top],
-      [fitEventValueText(context, font, formatEventValue(value.start), availableWidth), bottom],
+    for (const [text, y, color] of [
+      [
+        fitEventValueText(context, font, formatEventValue(value.end), availableWidth),
+        top,
+        topColor,
+      ],
+      [
+        fitEventValueText(context, font, formatEventValue(value.start), availableWidth),
+        bottom,
+        palette.foreground,
+      ],
     ] as const) {
       // Keep the chip tight to the printed value; a full-column bar would read
       // as a second event bar behind every selected anchor. The chip may be
@@ -377,7 +471,7 @@ function drawSelectedEventValues(
       const chipWidth = Math.max(12, Math.ceil(context.measureText(text).width) + 8);
       context.fillStyle = palette.surface;
       context.fillRect(centerX - chipWidth / 2, y - 11, chipWidth, 14);
-      context.fillStyle = palette.foreground;
+      context.fillStyle = color;
       context.fillText(text, centerX, y);
     }
   }
@@ -418,6 +512,7 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
     measurement,
     overlayActive || repaintBatch ? undefined : fallbackCanvasPixelRatio(),
   );
+  drawProposalBeatBands(this, context, width, height, "events", palette.proposalHighlight);
   // The event backdrop holds the beat grid and the panel/channel separators.
   // Both are projected from the live origin, so they are rebuilt every frame
   // rather than translated as a cached bitmap.
@@ -470,7 +565,6 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
       this.drawMultiLineGrid(backdrop.context, width, height, playBeat, "events", BACKGROUND_GRID);
       this.eventsGridBatch.finish();
     }
-    this.drawMultiLineGrid(context, width, height, playBeat, "events", FOREGROUND_GRID);
     drawClipboardGhostEvents.call(this, context, width, height);
     if (repaintBatch) {
       this.drawMultiLineEvents(playBeat, backdrop.context);
@@ -484,7 +578,6 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
       drawMultiLineEventChrome(this, context, width, overlayBatch ?? undefined);
     }
     this.gestures.eventInteraction.draw(context, width);
-    this.drawMultiLineBeatLabels(context, width, height, "events");
     if (repaintBatch) {
       this.eventBatch.finish();
     }
@@ -499,7 +592,6 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
     this.grid(backdrop.context, width, height, playBeat, BACKGROUND_GRID, "events");
     this.eventsGridBatch.finish();
   }
-  this.grid(context, width, height, playBeat, FOREGROUND_GRID, "events");
   const layer: TimelineEventLayer = this.gestures.extended
     ? { ...session.line?.extended, paintEvents: eventList(session, "paintEvents") }
     : noiseLineSettings(session.line)
@@ -557,9 +649,15 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
     );
     if (type === "paintEvents") {
       this.drawShaderEvents(context, visibleEntries, channel, width, height, selectedIndexes);
-      context.fillStyle = palette.headerSurface;
-      context.fillRect(horizontal, 0, channelWidth, 23);
-      overlayBatch?.addRect(horizontal, 0, channelWidth, 23, palette.headerSurface);
+      drawEventHeaderBand(
+        context,
+        overlayBatch,
+        horizontal,
+        channelWidth,
+        palette.headerSurface,
+        channel === 0,
+        channel === eventTypeCount - 1,
+      );
       const shaderLabel = t("editorPanels.timeline.shaderTrack");
       const shaderX = horizontal + channelWidth / 2;
       drawEventText(
@@ -706,7 +804,7 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
           chainPreviewTimes(firstEntry, selectedIndexes, edgeDrag, edgeDelta).start,
         );
         const valueMaxWidth = channelWidth - 12;
-        drawEventText(
+        drawEventValueLabel(
           context,
           overlayBatch,
           fitEventValueText(
@@ -716,13 +814,12 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
             valueMaxWidth,
           ),
           horizontal + channelWidth / 2,
-          Math.max(36, top + 13),
+          eventTopValueLabelY(top, bottom),
           valueFont,
-          top < 23 ? palette.topValue : palette.foreground,
-          "center",
+          top < EVENT_HEADER_HEIGHT ? palette.topValue : palette.foreground,
         );
         if (bottom - top > 26) {
-          drawEventText(
+          drawEventValueLabel(
             context,
             overlayBatch,
             fitEventValueText(
@@ -732,10 +829,9 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
               valueMaxWidth,
             ),
             horizontal + channelWidth / 2,
-            Math.min(height - 5, bottom - 5),
+            bottom - EVENT_VALUE_LABEL_BOTTOM_INSET,
             valueFont,
-            bottom > height ? palette.bottomValue : palette.foreground,
-            "center",
+            palette.foreground,
           );
         }
       }
@@ -763,11 +859,18 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
         valueFont,
       );
     }
-    context.fillStyle = palette.headerSurface;
-    context.fillRect(horizontal, 0, channelWidth, 23);
     // The easing/curve overlay is a GPU layer above this canvas; queue the same
-    // header fill after its curves so easing never covers the column labels.
-    overlayBatch?.addRect(horizontal, 0, channelWidth, 23, palette.headerSurface);
+    // inset header fill after its curves so easing never covers the column labels
+    // or the CSS field edges.
+    drawEventHeaderBand(
+      context,
+      overlayBatch,
+      horizontal,
+      channelWidth,
+      palette.headerSurface,
+      channel === 0,
+      channel === eventTypeCount - 1,
+    );
     const headerLabel = headerLabels[channel];
     if (headerLabel) {
       drawEventText(
@@ -846,7 +949,6 @@ export function drawMultiLineEvents(
     const verticalAt = createVerticalAtBeat(this, lineFactor, height);
     const eventBeatRange = this.viewport.beatRangeForLine(lineIndex, height);
     const offset = panel * panelStride - viewportOffset + eventInset;
-    const contentRight = offset + channelWidth * eventTypes.length;
     const layer: TimelineEventLayer = this.gestures.extended
       ? {
           ...(session.chart.judgeLineList?.[lineIndex]?.extended ?? {}),
@@ -864,13 +966,6 @@ export function drawMultiLineEvents(
         : eventLayerOf(
             session.chart.judgeLineList?.[lineIndex]?.eventLayers?.[this.gestures.layer],
           );
-    if (!eventTypes.length) {
-      // Every ordinary track is hidden. Keep the panel edges so the field still
-      // reads as one empty multi-line panel instead of an unclipped void.
-      separators.strokeStyle = this.appearance.verticalGridColor;
-      strokeVerticalGrid(separators, Math.max(0.5, offset), height);
-      strokeVerticalGrid(separators, Math.min(width - 0.5, offset + contentWidth), height);
-    }
     const lineSelection =
       session.multiEventSelection?.get(lineIndex) ??
       (lineIndex === session.lineIndex ? session.eventSelection : EMPTY_SELECTION);
@@ -879,15 +974,11 @@ export function drawMultiLineEvents(
       context.globalAlpha = lineOpacity;
       const barX = offset + channel * channelWidth + (channelWidth - barWidth) / 2;
       const channelBoundary = offset + channel * channelWidth;
-      separators.strokeStyle = this.appearance.verticalGridColor;
-      if (channel === 0) {
+      separators.lineWidth = 1;
+      if (channel > 0) {
         separators.strokeStyle = this.appearance.verticalGridColor;
-        strokeVerticalGrid(separators, Math.max(0.5, offset), height);
-        separators.strokeStyle = this.appearance.verticalGridColor;
-        strokeVerticalGrid(separators, Math.min(width - 0.5, contentRight), height);
+        strokeVerticalGrid(separators, channelBoundary, height);
       }
-      separators.strokeStyle = this.appearance.verticalGridColor;
-      strokeVerticalGrid(separators, channelBoundary, height);
       const events = layer[type] ?? EMPTY_EVENTS;
       const display = this.cache.eventDisplay(session.chart, events);
       const { ranges } = display;
@@ -1056,7 +1147,7 @@ export function drawMultiLineEvents(
           const bottom = verticalAt(
             chainPreviewTimes(firstEntry, selectedIndexes, edgeDrag, edgeDelta).start,
           );
-          drawEventText(
+          drawEventValueLabel(
             context,
             overlayBatch,
             fitEventValueText(
@@ -1066,14 +1157,14 @@ export function drawMultiLineEvents(
               valueMaxWidth,
             ),
             centerX,
-            Math.max(37, top + 13),
+            eventTopValueLabelY(top, bottom),
             font,
-            palette.foreground,
+            top < EVENT_HEADER_HEIGHT ? palette.topValue : palette.foreground,
             "center",
             lineOpacity,
           );
           if (bottom - top > 26) {
-            drawEventText(
+            drawEventValueLabel(
               context,
               overlayBatch,
               fitEventValueText(
@@ -1083,7 +1174,7 @@ export function drawMultiLineEvents(
                 valueMaxWidth,
               ),
               centerX,
-              Math.min(height - 5, bottom - 5),
+              bottom - EVENT_VALUE_LABEL_BOTTOM_INSET,
               font,
               palette.foreground,
               "center",
@@ -1115,15 +1206,6 @@ export function drawMultiLineEvents(
     });
     separators.globalAlpha = 1;
     context.globalAlpha = 1;
-    if (this.viewport.panelCount("events") > 1) {
-      separators.strokeStyle = palette.outline;
-      separators.lineWidth = 2;
-      separators.beginPath();
-      separators.moveTo(offset + panelWidth, 0);
-      separators.lineTo(offset + panelWidth, height);
-      separators.stroke();
-      separators.lineWidth = 1;
-    }
   }
   context.globalAlpha = 1;
   context.lineWidth = 1;

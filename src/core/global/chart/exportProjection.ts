@@ -1,11 +1,10 @@
 /**
  * The chart shape written into JSON document saves and PEZ exports.
  *
- * A file export is Redux's own container even when the chart is saved in place.
- * It preserves the chart's declared RPE layout version, records the application
- * version that produced it, projects editor-only noise settings to
- * `blockAreaList`, and fills the package identity plus the line, note and event
- * defaults native RPE always writes.
+ * The projection preserves the chart's declared RPE layout version, projects
+ * editor-only noise settings to `blockAreaList`, and fills the package identity
+ * plus the line, note and event defaults native RPE always writes. Runtime-only
+ * object ids and Redux metadata are removed from the returned export projection.
  */
 import { BUILD_APP_VERSION } from "../../platform/buildInfo.ts";
 import { isRecord } from "../../utils/guards.ts";
@@ -23,9 +22,9 @@ import {
   type JudgeLineEvent,
   type JudgeLineNote,
   type LineEventLayer,
-  type LineEventValue,
 } from "./chart.ts";
 import { CONTROL_TRACKS, type ControlTrackField } from "./chartTracks.ts";
+import { NOTE_ABOVE } from "./noteDirection.ts";
 import { projectNoiseLinesForExport } from "./noise/noiseLine.ts";
 
 /** Range for the 16-digit numeric package ids native RPE uses. */
@@ -42,22 +41,6 @@ type ControlTrack = (typeof CONTROL_TRACKS)[number];
 
 /** A line's complete control-track set, keyed by stored field. */
 type ControlDefaults = Record<ControlTrackField, ControlPoint[]>;
-
-/** Export-only record of the native defaults this projection had to add. */
-interface ExportDefaults {
-  id?: string;
-  judgeLineGroup?: string[];
-  controls?: number[];
-  incline?: number[];
-  extended?: number[];
-  /** Line indices whose notes received native default fields. */
-  notes?: number[];
-  /** Line indices whose event tracks received native default fields. */
-  events?: number[];
-  /** Hooked events' cached tails, keyed by object id, removed from the file. */
-  hookTails?: Record<string, LineEventValue>;
-  [key: string]: unknown;
-}
 
 /**
  * A stable numeric id for a chart that has not authored one.
@@ -119,11 +102,6 @@ function defaultControls(track: ControlTrack): ControlPoint[] {
   ];
 }
 
-/** Whether two JSON values have the same serialized shape and contents. */
-function sameJson(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
 /** One line after the projection, plus which defaults it needed. */
 interface NormalizedLine {
   line: JudgeLine;
@@ -138,7 +116,6 @@ interface NormalizedLine {
 function normalizeLine(
   line: JudgeLine,
   defaults: ReturnType<typeof createControlDefaults>,
-  hookTails: Map<string, LineEventValue>,
 ): NormalizedLine {
   const addedControls = CONTROL_TRACKS.some(({ field }) => !Array.isArray(line[field]));
   const addedIncline = line.extended?.inclineEvents == null;
@@ -156,7 +133,7 @@ function normalizeLine(
     if (!layer) {
       return layer;
     }
-    const normalized = withLayerDefaults(layer, hookTails);
+    const normalized = withLayerDefaults(layer);
     if (normalized.added) {
       addedEvents = true;
     }
@@ -166,7 +143,7 @@ function normalizeLine(
     ...line.extended,
     inclineEvents: line.extended?.inclineEvents ?? [],
   };
-  const extended = withLayerDefaults(extendedSource, hookTails);
+  const extended = withLayerDefaults(extendedSource);
   if (extended.added) {
     addedEvents = true;
   }
@@ -221,7 +198,7 @@ function withNoteDefaults(note: JudgeLineNote): { note: JudgeLineNote; added: bo
   const next: JudgeLineNote = { ...note };
   let added = false;
   if (next.above == null) {
-    next.above = 1;
+    next.above = NOTE_ABOVE;
     added = true;
   }
   if (next.isFake == null) {
@@ -258,26 +235,17 @@ function withNoteDefaults(note: JudgeLineNote): { note: JudgeLineNote; added: bo
  * easing range and link group so RPE does not read a missing right boundary as
  * zero and collapse the event.
  *
- * A hook's cached tail is editor-only, so it is removed here and collected for
- * `META.ReduxExportDefaults`; the file therefore carries the pinned pair every
- * other tool expects while this editor can restore the tail it replaced.
+ * A hook's cached tail is editor-only, so it is removed here; the file carries
+ * the pinned pair that other RPE-compatible tools expect.
  */
 function withEventDefaults(
   event: JudgeLineEvent,
   type: EventTrackName,
-  hookTails: Map<string, LineEventValue>,
 ): { event: JudgeLineEvent; added: boolean } {
   const next: JudgeLineEvent = { ...event };
   let added = false;
-  let stripped = false;
-  const cachedTail = next[HOOK_TAIL_FIELD];
-  if (cachedTail !== undefined) {
-    delete next[HOOK_TAIL_FIELD];
-    if (typeof next.id === "string") {
-      hookTails.set(next.id, structuredClone(cachedTail) as LineEventValue);
-    }
-    stripped = true;
-  }
+  const stripped = next[HOOK_TAIL_FIELD] !== undefined;
+  delete next[HOOK_TAIL_FIELD];
   if (next.linkgroup == null) {
     next.linkgroup = 0;
     added = true;
@@ -308,10 +276,7 @@ function withEventDefaults(
 }
 
 /** Fill every ordinary track on one layer; shader paint events keep their own shape. */
-function withLayerDefaults(
-  layer: LineEventLayer,
-  hookTails: Map<string, LineEventValue>,
-): {
+function withLayerDefaults(layer: LineEventLayer): {
   layer: LineEventLayer;
   added: boolean;
 } {
@@ -331,7 +296,7 @@ function withLayerDefaults(
       if (!isRecord(event)) {
         return event;
       }
-      const result = withEventDefaults(event as JudgeLineEvent, type, hookTails);
+      const result = withEventDefaults(event as JudgeLineEvent, type);
       if (result.event !== event) {
         changed = true;
       }
@@ -349,74 +314,25 @@ function withLayerDefaults(
 }
 
 /**
- * Write the export marker and the native RPE package defaults.
+ * Write the export marker and the native RPE package defaults directly.
  *
  * The working document is never mutated. `chartName` only seeds a generated id
  * and is not stored; a chart that already carries `META.id` keeps it.
  */
-export function projectChartForExport(chart: Chart, chartName = ""): Chart {
+function projectChartForExportCore(chart: Chart, chartName = ""): Chart {
   const projected = projectNoiseLinesForExport(chart);
   const declared = projected.META.RPEVersion;
-  const defaults: ExportDefaults = {};
   const declaredId = declaredChartId(projected);
   const id = declaredId ?? generatedChartId(projected, chartName);
-  if (!declaredId) {
-    defaults.id = id;
-  }
   const judgeLineGroup = Array.isArray(projected.judgeLineGroup)
     ? projected.judgeLineGroup
     : ["Default"];
-  if (!Array.isArray(projected.judgeLineGroup)) {
-    defaults.judgeLineGroup = judgeLineGroup;
-  }
   const sourceLines = projected.judgeLineList;
   const controlDefaults = createControlDefaults();
-  const hookTails = new Map<string, LineEventValue>();
-  const controlLines: number[] = [];
-  const inclineLines: number[] = [];
-  const extendedLines: number[] = [];
-  const noteLines: number[] = [];
-  const eventLines: number[] = [];
-  const lines = sourceLines?.map((line, index) => {
-    const normalized = normalizeLine(line, controlDefaults, hookTails);
-    if (normalized.addedControls) {
-      controlLines.push(index);
-    }
-    if (normalized.addedIncline) {
-      inclineLines.push(index);
-    }
-    if (normalized.addedExtended) {
-      extendedLines.push(index);
-    }
-    if (normalized.addedNotes) {
-      noteLines.push(index);
-    }
-    if (normalized.addedEvents) {
-      eventLines.push(index);
-    }
-    return normalized.line;
-  });
-  if (controlLines.length) {
-    defaults.controls = controlLines;
-  }
-  if (inclineLines.length) {
-    defaults.incline = inclineLines;
-  }
-  if (extendedLines.length) {
-    defaults.extended = extendedLines;
-  }
-  if (noteLines.length) {
-    defaults.notes = noteLines;
-  }
-  if (eventLines.length) {
-    defaults.events = eventLines;
-  }
-  if (hookTails.size) {
-    defaults.hookTails = Object.fromEntries(hookTails);
-  }
+  const lines = sourceLines?.map((line) => normalizeLine(line, controlDefaults).line);
   const meta = { ...projected.META };
   delete meta.ReduxExportDefaults;
-  return {
+  const fileChart: Chart = {
     ...projected,
     META: {
       ...meta,
@@ -428,11 +344,40 @@ export function projectChartForExport(chart: Chart, chartName = ""): Chart {
       // The marker describes the exporting application, not the working chart.
       ReduxVersion: BUILD_APP_VERSION,
       id,
-      ...(Object.keys(defaults).length ? { ReduxExportDefaults: defaults } : {}),
     },
     judgeLineGroup,
     judgeLineList: lines,
   };
+  for (const line of fileChart.judgeLineList ?? []) {
+    delete line.id;
+    for (const note of line.notes ?? []) {
+      delete note.id;
+    }
+    for (const layer of lineEventLayers(line)) {
+      for (const type of EVENT_TRACKS) {
+        for (const event of layer[type] ?? []) {
+          delete event.id;
+        }
+      }
+    }
+  }
+  return fileChart;
+}
+
+/** Project a chart into the native export shape without Extension-owned output rules. */
+export function projectChartForExportWithWarnings(
+  chart: Chart,
+  chartName = "",
+): { readonly chart: Chart; readonly warnings: readonly { code: string; message: string }[] } {
+  return {
+    chart: projectChartForExportCore(chart, chartName),
+    warnings: [],
+  };
+}
+
+/** Project a chart for a native file without exposing the warning report. */
+export function projectChartForExport(chart: Chart, chartName = ""): Chart {
+  return projectChartForExportWithWarnings(chart, chartName).chart;
 }
 
 /** Serialize the chart exactly as a JSON document or PEZ package should contain it. */
@@ -440,187 +385,16 @@ export function serializeChartForExport(chart: Chart, chartName = ""): string {
   return serializeChart(projectChartForExport(chart, chartName));
 }
 
-/**
- * Put each hook's cached tail back onto the event that exported it.
+/** Remove the Redux export marker from a chart being opened.
  *
- * The file carries only the pinned pair, so the cache that lets this editor
- * unhook the event again travels in `ReduxExportDefaults` and is written back
- * here. An id that no event carries is dropped: the event was removed between
- * export and import, and inventing a tail would change an authored value.
- */
-function restoreHookTails(lines: readonly unknown[], hookTails: Record<string, unknown>): void {
-  const pending = new Map(Object.entries(hookTails));
-  if (!pending.size) {
-    return;
-  }
-  for (const line of lines) {
-    if (!isRecord(line)) {
-      continue;
-    }
-    for (const layer of lineEventLayers(line as JudgeLine)) {
-      for (const type of EVENT_TRACKS) {
-        if (type === "paintEvents") {
-          continue;
-        }
-        const events = layer[type];
-        if (!Array.isArray(events)) {
-          continue;
-        }
-        for (const event of events) {
-          if (!isRecord(event) || typeof event.id !== "string") {
-            continue;
-          }
-          const tail = pending.get(event.id);
-          if (tail === undefined) {
-            continue;
-          }
-          event[HOOK_TAIL_FIELD] = tail;
-          pending.delete(event.id);
-        }
-      }
-    }
-  }
-}
-
-/**
- * Remove the transport-only export marker from a chart being opened.
- *
- * `ReduxVersion` describes the file that was read, not the working document.
- * The same export may have filled native defaults the working chart did not
- * author; `ReduxExportDefaults` records exactly those values so reopening
- * restores the canonical chart instead of treating the defaults as edits.
+ * RPER defaults are part of the file format, so reopening does not need a
+ * second export-defaults layer. Hook tail caches are editor-only and are
+ * intentionally not persisted across file exports.
  */
 export function stripReduxExportVersion(chart: unknown): void {
   if (!isRecord(chart) || !isRecord(chart.META)) {
     return;
   }
-  const meta = chart.META;
-  const hadVersion = "ReduxVersion" in meta;
-  delete meta.ReduxVersion;
-  const defaults = meta.ReduxExportDefaults;
-  delete meta.ReduxExportDefaults;
-  if (!hadVersion || !isRecord(defaults)) {
-    return;
-  }
-  if (typeof defaults.id === "string" && meta.id === defaults.id) {
-    delete meta.id;
-  }
-  if (
-    Array.isArray(defaults.judgeLineGroup) &&
-    sameJson(chart.judgeLineGroup, defaults.judgeLineGroup)
-  ) {
-    delete chart.judgeLineGroup;
-  }
-  const lines = Array.isArray(chart.judgeLineList) ? chart.judgeLineList : [];
-  if (isRecord(defaults.hookTails)) {
-    restoreHookTails(lines, defaults.hookTails);
-  }
-  if (Array.isArray(defaults.controls)) {
-    for (const index of defaults.controls) {
-      const line = Number.isInteger(index) ? lines[index as number] : undefined;
-      if (!isRecord(line)) {
-        continue;
-      }
-      for (const track of CONTROL_TRACKS) {
-        if (sameJson(line[track.field], defaultControls(track))) {
-          delete line[track.field];
-        }
-      }
-    }
-  }
-  if (Array.isArray(defaults.incline)) {
-    for (const index of defaults.incline) {
-      const line = Number.isInteger(index) ? lines[index as number] : undefined;
-      const extended = isRecord(line) ? line.extended : undefined;
-      if (
-        isRecord(extended) &&
-        Array.isArray(extended.inclineEvents) &&
-        !extended.inclineEvents.length
-      ) {
-        delete extended.inclineEvents;
-      }
-    }
-  }
-  if (Array.isArray(defaults.extended)) {
-    for (const index of defaults.extended) {
-      const line = Number.isInteger(index) ? lines[index as number] : undefined;
-      if (isRecord(line) && isRecord(line.extended) && !Object.keys(line.extended).length) {
-        delete line.extended;
-      }
-    }
-  }
-  if (Array.isArray(defaults.notes)) {
-    for (const index of defaults.notes) {
-      const line = Number.isInteger(index) ? lines[index as number] : undefined;
-      const notes = isRecord(line) && Array.isArray(line.notes) ? line.notes : [];
-      for (const note of notes) {
-        if (!isRecord(note)) {
-          continue;
-        }
-        if (note.above === 1) {
-          delete note.above;
-        }
-        if (note.isFake === 0) {
-          delete note.isFake;
-        }
-        if (note.speed === 1) {
-          delete note.speed;
-        }
-        if (note.size === 1) {
-          delete note.size;
-        }
-        if (note.yOffset === 0) {
-          delete note.yOffset;
-        }
-        if (note.visibleTime === 999_999) {
-          delete note.visibleTime;
-        }
-        if (note.alpha === 255) {
-          delete note.alpha;
-        }
-      }
-    }
-  }
-  if (Array.isArray(defaults.events)) {
-    for (const index of defaults.events) {
-      const line = Number.isInteger(index) ? lines[index as number] : undefined;
-      if (!isRecord(line)) {
-        continue;
-      }
-      for (const layer of lineEventLayers(line as JudgeLine)) {
-        for (const type of EVENT_TRACKS) {
-          if (type === "paintEvents") {
-            continue;
-          }
-          const events = layer[type];
-          if (!Array.isArray(events)) {
-            continue;
-          }
-          for (const event of events) {
-            if (!isRecord(event)) {
-              continue;
-            }
-            if (event.bezier === 0) {
-              delete event.bezier;
-            }
-            if (sameJson(event.bezierPoints, NATIVE_EXPORT_BEZIER_POINTS)) {
-              delete event.bezierPoints;
-            }
-            if (event.easingLeft === 0) {
-              delete event.easingLeft;
-            }
-            if (event.easingRight === 1) {
-              delete event.easingRight;
-            }
-            if (event.easingType === 1) {
-              delete event.easingType;
-            }
-            if (event.linkgroup === 0) {
-              delete event.linkgroup;
-            }
-          }
-        }
-      }
-    }
-  }
+  delete chart.META.ReduxVersion;
+  delete chart.META.ReduxExportDefaults;
 }

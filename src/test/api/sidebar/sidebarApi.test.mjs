@@ -14,7 +14,7 @@ function fakeApi() {
     transaction: {},
     selection: {},
     document: {},
-    library: {},
+    project: {},
     playback: {},
     settings: {},
     toolbar: {},
@@ -68,24 +68,6 @@ test("the same local sidebar id is namespaced separately for each owner", () => 
   assert.equal(getSidebarEntry("extension.owner-b.shared"), undefined);
 });
 
-test("registerAll scopes every item before it reaches the registry", () => {
-  const first = gateExtensionApi(fakeApi(), new Set(["ui.sidebar"]), "owner-a");
-  const second = gateExtensionApi(fakeApi(), new Set(["ui.sidebar"]), "owner-b");
-  const dispose = first.sidebar.registerAll([item("one", "One", 10), item("two", "Two", 20)]);
-  try {
-    assert.deepEqual(
-      first.sidebar.get().map((entry) => entry.id),
-      ["extension.owner-a.one", "extension.owner-a.two"],
-    );
-    assert.equal(first.sidebar.entry("one")?.icon.label, "One");
-    assert.equal(second.sidebar.entry("extension.owner-a.one"), undefined);
-  } finally {
-    dispose();
-  }
-  assert.equal(getSidebarEntry("extension.owner-a.one"), undefined);
-  assert.equal(getSidebarEntry("extension.owner-a.two"), undefined);
-});
-
 test("a package cannot claim another package's qualified sidebar id", () => {
   const first = gateExtensionApi(fakeApi(), new Set(["ui.sidebar"]), "owner-a");
   const second = gateExtensionApi(fakeApi(), new Set(["ui.sidebar"]), "owner-b");
@@ -112,12 +94,12 @@ test("a package cannot claim another package's qualified sidebar id", () => {
 test("dividers stay inside their owner and cleanup leaves other owners intact", () => {
   const first = gateExtensionApi(fakeApi(), new Set(["ui.sidebar"]), "owner-a");
   const second = gateExtensionApi(fakeApi(), new Set(["ui.sidebar"]), "owner-b");
-  const disposeFirst = first.sidebar.registerDivider({
+  const disposeFirst = first.sidebar.register({
     kind: "divider",
     id: "separator",
     order: 10,
   });
-  const disposeSecond = second.sidebar.registerDivider({
+  const disposeSecond = second.sidebar.register({
     kind: "divider",
     id: "separator",
     order: 20,
@@ -128,7 +110,7 @@ test("dividers stay inside their owner and cleanup leaves other owners intact", 
     assert.equal(first.sidebar.entry("extension.owner-b.separator"), undefined);
     assert.throws(
       () =>
-        second.sidebar.registerDivider({
+        second.sidebar.register({
           kind: "divider",
           id: "extension.owner-a.separator",
           order: 30,

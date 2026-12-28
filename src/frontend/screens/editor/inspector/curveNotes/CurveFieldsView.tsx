@@ -10,7 +10,6 @@
 import { useEffect, useRef, useState, type WheelEvent } from "react";
 import { BeatField } from "../beat/BeatField.tsx";
 import { EasingField } from "../../../../../design/components/easing/EasingField.tsx";
-import { InlineAlert } from "../../../../../design/components/alert/InlineAlert.tsx";
 import { EasingPreview } from "../../../../../design/components/easing/EasingPreview.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
@@ -76,14 +75,12 @@ function toValues(draft: Record<NumberFieldKey, string>): Record<NumberFieldKey,
 export function CurveFieldsView({
   labels,
   values,
-  error,
   preview,
   onInput,
   onPreviewChange,
 }: {
   labels: CurveFieldLabels;
   values: CurveFieldValues;
-  error: string | null;
   preview: boolean;
   onInput(values: CurveFieldValues): void;
   onPreviewChange(preview: boolean): void;
@@ -216,31 +213,37 @@ export function CurveFieldsView({
         <FieldRow
           layout="inline"
           label={labels.startTime}
+          data-control="startTime"
           control={(id) => beatInput("startTime", id)}
         />
         <FieldRow
           layout="inline"
           label={labels.endTime}
+          data-control="endTime"
           control={(id) => beatInput("endTime", id)}
         />
         <FieldRow
           layout="inline"
           label={labels.startX}
+          data-control="startX"
           control={(id, describedBy) => numberInput("startX", positionStep, id, describedBy)}
         />
         <FieldRow
           layout="inline"
           label={labels.endX}
+          data-control="endX"
           control={(id, describedBy) => numberInput("endX", positionStep, id, describedBy)}
         />
         <FieldRow
           layout="inline"
           label={labels.density}
+          data-control="density"
           control={(id, describedBy) => numberInput("density", 0.25, id, describedBy)}
         />
         <FieldRow
           layout="inline"
           label={labels.type}
+          data-control="type"
           control={(id) => (
             <Select
               id={id}
@@ -284,7 +287,6 @@ export function CurveFieldsView({
           />
         )}
       />
-      {error && <InlineAlert className="curve-error">{error}</InlineAlert>}
     </>
   );
 }

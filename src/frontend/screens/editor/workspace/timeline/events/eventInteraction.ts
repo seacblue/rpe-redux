@@ -4,9 +4,8 @@
  */
 import type { TimelineEventInteractionReceiver } from "../drawing/timelineReceiver.ts";
 import {
-  selectEventsInRectangle,
+  applyPointerSelection,
   timelineEmptyPanPress,
-  timelineSweepEnabled,
 } from "../../../../../../core/edit/timeline/selection.ts";
 import {
   eventDragDelta,
@@ -18,25 +17,20 @@ import { t } from "../../../../../../i18n/index.ts";
 import type { LineEventValue } from "../../../../../../core/global/chart/chart.ts";
 import { eventTypeAt } from "../drawing/tracks.ts";
 import { eventColumnForTrack } from "./eventColumns.ts";
-import {
-  eventKey,
-  eventListAt,
-  eventList,
-} from "../../../../../../core/edit/events/eventTracks.ts";
+import { eventKey, eventListAt } from "../../../../../../core/edit/events/eventTracks.ts";
 import { placeEventAtBeatTarget } from "../../../../../../core/edit/events/eventCommands.ts";
 import type { EventInteractionHandle } from "../drawing/canvas.ts";
 import type {
   TimelineEventDrag,
   TimelinePoint,
 } from "../../../../../../core/edit/timeline/types.ts";
-import { captureEventBaseline, marqueeHistoryKey } from "../selection/rectangleSelection.ts";
 import {
   openOverlapMenu,
   type OverlapMenuAction,
 } from "../../../../../overlays/overlap/overlapMenu.ts";
-import { lockSweepArea, timelineSweepMode } from "../selection/sweepSelection.ts";
 import { SELECTION_SHORTCUT_IDS } from "../../../../../../core/edit/selection/control.ts";
 import { matchesSelectionShortcut } from "../selection/selectionShortcuts.ts";
+import { isShiftLeftPointer } from "../selection/selectionGestureCompletion.ts";
 import {
   clearEventSelectionAnchor,
   reconcileEventSelectionAnchor,
@@ -51,6 +45,8 @@ import {
   syncEventDragPreview,
 } from "./eventEdgeDrag.ts";
 import { drawPendingEvent } from "./eventOverlayDrawing.ts";
+import { errorMessage } from "../../../../../../core/utils/errors.ts";
+import { pointerInteractionChanged } from "../interaction/timelinePointerState.ts";
 
 /** Event hit rectangle, matching an element of `timeline.eventRects`. */
 interface EventRect {
@@ -293,7 +289,17 @@ export class EventInteraction implements EventInteractionHandle {
       return;
     }
     event.preventDefault?.();
+    if (
+      this.drag &&
+      (this.drag.kind === "rectangle" || this.drag.kind === "sweep") &&
+      !isShiftLeftPointer(event)
+    ) {
+      return;
+    }
     if (this.timeline.finishRectangle(event)) {
+      return;
+    }
+    if (this.drag?.kind === "rectangle" || this.drag?.kind === "sweep") {
       return;
     }
     const session = this.timeline.getSession();
@@ -352,11 +358,6 @@ export class EventInteraction implements EventInteractionHandle {
       tool: Boolean(this.timeline.gestures.tool),
       pending: Boolean(this.pending),
     });
-    // A split multi-line timeline reserves pointer drags for panning and the
-    // marquee, so neither sweep button starts a sweep there.
-    const sweepMode = timelineSweepEnabled({ multiLineActive: multiMode, panelCount })
-      ? timelineSweepMode(session, event, "events")
-      : null;
     // Z trims the single selected event from anywhere; Ctrl needs a bar press.
     const pending = Boolean(this.pending);
     const prekey = dragPrekey;
@@ -366,37 +367,16 @@ export class EventInteraction implements EventInteractionHandle {
       if (event.button === 2) {
         this.timeline.gestures.suppressNextContextMenu();
       }
-      this.canvas.setPointerCapture(event.pointerId);
+      try {
+        this.canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Workspace capture remains authoritative when the browser rejected this canvas capture.
+      }
       session.notify();
       this.timeline.changed();
       return;
     }
-    if (
-      sweepMode &&
-      (event.button === 2 ||
-        (sweepMode === "add" && !rectangle && !this.timeline.gestures.tool && !this.pending))
-    ) {
-      lockSweepArea(session, "events");
-      const worldX =
-        point.x + this.timeline.viewport.multiLineViewportOffset(this.canvas.clientWidth, "events");
-      this.drag = {
-        kind: "sweep",
-        area: "events",
-        button: event.button,
-        remove: sweepMode === "remove",
-        pointerId: event.pointerId,
-        start: point,
-        current: point,
-        startWorldX: worldX,
-        lastSweepPoint: point,
-        lastSweepWorldX: worldX,
-        sweepPoints: [point],
-      };
-      this.canvas.setPointerCapture(event.pointerId);
-      session.notify();
-      this.timeline.changed();
-      return;
-    }
+    // WorkspaceSelectionManager owns sweep creation before this canvas handler.
     if (event.button === 2) {
       return;
     }
@@ -439,10 +419,6 @@ export class EventInteraction implements EventInteractionHandle {
         return;
       }
     }
-    const panelLineIndex =
-      session.multiLineActive && session.multiLineMode === "events"
-        ? this.timeline.viewport.lineIndexAt(point.x, this.canvas.clientWidth, "events")
-        : session.lineIndex;
     if (
       selectEvent &&
       this.timeline.gestures.tool &&
@@ -454,10 +430,7 @@ export class EventInteraction implements EventInteractionHandle {
       try {
         this.place(null);
       } catch (error) {
-        this.timeline.gestures.notify?.(
-          error instanceof Error ? error.message : String(error),
-          "error",
-        );
+        this.timeline.gestures.notify?.(errorMessage(error), "error");
       }
       return;
     }
@@ -465,10 +438,7 @@ export class EventInteraction implements EventInteractionHandle {
       try {
         this.place();
       } catch (error) {
-        this.timeline.gestures.notify?.(
-          error instanceof Error ? error.message : String(error),
-          "error",
-        );
+        this.timeline.gestures.notify?.(errorMessage(error), "error");
       }
       return;
     }
@@ -487,28 +457,13 @@ export class EventInteraction implements EventInteractionHandle {
     if (document.activeElement !== this.canvas) {
       this.canvas.focus({ preventScroll: true });
     }
-    this.canvas.setPointerCapture(event.pointerId);
+    try {
+      this.canvas.setPointerCapture(event.pointerId);
+    } catch {
+      // Workspace capture remains authoritative when the browser rejected this canvas capture.
+    }
     if (multiMode && (marqueeSelection || marqueeRemove)) {
-      const worldX =
-        point.x + this.timeline.viewport.multiLineViewportOffset(this.canvas.clientWidth, "events");
-      this.drag = {
-        kind: "rectangle",
-        area: "events",
-        pointerId: event.pointerId,
-        start: point,
-        startWorldX: worldX,
-        current: point,
-        currentWorldX: worldX,
-        startFactor: this.timeline.viewport.factorForLine(panelLineIndex),
-        startSeconds:
-          this.timeline.viewport.tempo.seconds(this.timeline.viewport.origin) +
-          (this.timeline.viewport.viewHeight() - this.timeline.viewport.judgementOffset - point.y) /
-            this.timeline.viewport.scaleForArea("events"),
-        append: true,
-        remove: marqueeRemove,
-        historyKey: marqueeHistoryKey(session),
-        ...captureEventBaseline(session, true),
-      };
+      return;
     } else if (multiPanel && !rectangle && !this.timeline.gestures.tool) {
       this.drag = {
         kind: "multi-pan",
@@ -518,22 +473,7 @@ export class EventInteraction implements EventInteractionHandle {
         clearOnClick: !toggleSelection && !marqueeSelection && !marqueeRemove,
       };
     } else if (!multiMode && (marqueeSelection || marqueeRemove)) {
-      this.drag = {
-        kind: "rectangle",
-        area: "events",
-        pointerId: event.pointerId,
-        start: point,
-        startFactor: this.timeline.viewport.factorForLine(session.lineIndex),
-        startSeconds:
-          this.timeline.viewport.tempo.seconds(this.timeline.viewport.origin) +
-          (this.timeline.viewport.viewHeight() - this.timeline.viewport.judgementOffset - point.y) /
-            this.timeline.viewport.scaleForArea("events"),
-        current: point,
-        append: true,
-        remove: marqueeRemove,
-        historyKey: marqueeHistoryKey(session),
-        ...captureEventBaseline(session, true),
-      };
+      return;
     } else if (rectangle && (selectEvent || toggleSelection)) {
       const key = eventKey(rectangle.type, rectangle.index);
       if (
@@ -546,18 +486,16 @@ export class EventInteraction implements EventInteractionHandle {
         );
         const wasSelected = selected.has(key);
         if (toggleSelection) {
-          if (wasSelected) {
-            selected.delete(key);
-          } else {
-            selected.add(key);
-          }
-        } else if (!selected.has(key)) {
-          selected.clear();
-          selected.add(key);
+          applyPointerSelection(selected, key, "toggle");
+        } else {
+          session.multiEventSelection.clear();
+          applyPointerSelection(selected, key, "replace");
         }
         session.multiEventSelection.set(rectangle.lineIndex ?? session.lineIndex, selected);
         if (rectangle.lineIndex === session.lineIndex) {
           session.eventSelection = new Set(selected);
+        } else {
+          session.eventSelection = new Set();
         }
         if (toggleSelection && wasSelected) {
           reconcileEventSelectionAnchor(session);
@@ -566,13 +504,9 @@ export class EventInteraction implements EventInteractionHandle {
         }
       } else {
         if (toggleSelection) {
-          if (session.eventSelection.has(key)) {
-            session.eventSelection.delete(key);
-          } else {
-            session.eventSelection.add(key);
-          }
-        } else if (!session.eventSelection.has(key)) {
-          session.eventSelection = new Set([key]);
+          applyPointerSelection(session.eventSelection, key, "toggle");
+        } else {
+          applyPointerSelection(session.eventSelection, key, "replace");
         }
         if (toggleSelection && !session.eventSelection.has(key)) {
           reconcileEventSelectionAnchor(session);
@@ -605,11 +539,18 @@ export class EventInteraction implements EventInteractionHandle {
         }
       }
     }
-    session.notify();
+    session.notifySelection();
   }
 
   /** Track the hover cursor and advance the active event drag. */
   move(event: PointerEvent): void {
+    if (this.timeline.rectangleSelection() || this.timeline.sweepSelection()) {
+      this.canvas.style.cursor = "move";
+      return;
+    }
+    const previousCursor = this.timeline.gestures.eventCursor;
+    const previousCursorLineIndex = this.timeline.gestures.cursorLineIndex;
+    const previousHoverArea = this.timeline.gestures.hoverArea;
     const point = this.timeline.viewport.point(event, this.canvas);
     this.timeline.gestures.cursorLineIndex = this.timeline.viewport.lineIndexAt(
       point.x,
@@ -662,7 +603,17 @@ export class EventInteraction implements EventInteractionHandle {
     // Only a live gesture (a marquee or a multi-line pan) keeps the move cursor.
     // An event bar itself is a selection target, so it must not imply a drag.
     this.canvas.style.cursor = drag ? "move" : "default";
-    this.timeline.changed();
+    const interactionChanged = pointerInteractionChanged(
+      previousCursor,
+      point,
+      previousCursorLineIndex,
+      this.timeline.gestures.cursorLineIndex,
+      previousHoverArea,
+      this.timeline.gestures.hoverArea,
+    );
+    if (drag || interactionChanged) {
+      this.timeline.changed();
+    }
   }
 
   /** Finish the active event drag and commit its selection or time shift. */
@@ -694,6 +645,7 @@ export class EventInteraction implements EventInteractionHandle {
         }
         session.eventSelection.clear();
         session.selectionMode = "none";
+        session.notifySelection();
       }
       this.timeline.changed();
       return;
@@ -720,65 +672,12 @@ export class EventInteraction implements EventInteractionHandle {
           current.current.y) /
           this.timeline.viewport.scaleForArea("events");
     }
-    if (current.kind === "rectangle" && !current.finished) {
-      this.timeline.changed();
-      return;
-    }
     const drag = current;
     const delta = this.beatDelta();
     this.drag = null;
     const session = this.timeline.getSession();
     try {
-      if (drag.kind === "rectangle") {
-        const [bottom, top] = this.timeline.rectangleTimes(drag);
-        const left = Math.min(
-          drag.startWorldX ?? drag.start.x,
-          drag.currentWorldX ?? drag.current.x,
-        );
-        const right = Math.max(
-          drag.startWorldX ?? drag.start.x,
-          drag.currentWorldX ?? drag.current.x,
-        );
-        selectEventsInRectangle(
-          session,
-          {
-            left,
-            right,
-            bottom,
-            top,
-            selectionDirection:
-              (drag.currentWorldX ?? drag.current.x) >= (drag.startWorldX ?? drag.start.x)
-                ? "forward"
-                : "reverse",
-            append: drag.append,
-            remove: drag.remove,
-            baseNotes: drag.baselineNotes,
-            baseEvents: drag.baselineEvents,
-          },
-          {
-            rectangles: this.timeline.gestures.eventRects,
-            scroll: this.timeline.viewport.multiLineViewportOffset(
-              this.canvas.clientWidth,
-              "events",
-            ),
-            eventTypes: this.timeline.eventTypes,
-            columnBounds: (channel) =>
-              this.timeline.viewport.eventColumnBounds(channel, this.canvas.clientWidth),
-            eventsInRange: (type, start, end) => {
-              const session = this.timeline.getSession();
-              return this.timeline.cache.eventEntries(
-                session.chart,
-                eventList(session, type),
-                start,
-                end,
-                this.timeline.viewport.gridCount,
-              );
-            },
-          },
-        );
-      } else {
-        commitEventEdgeDrag(session, drag, delta);
-      }
+      commitEventEdgeDrag(session, drag, delta);
     } catch (error) {
       this.reportError(error);
     }

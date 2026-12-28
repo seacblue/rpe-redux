@@ -20,6 +20,7 @@ import {
   type MultiEditFormValues,
 } from "./MultiEditForm.tsx";
 import { EventCloneForm, type EventCloneFormHandle } from "./EventCloneForm.tsx";
+import type { MultiEditToolAction } from "./MultiEditToolDock.tsx";
 
 /** The two faces of the event multi-edit pane. */
 export type MultiEditMode = "edit" | "clone";
@@ -31,11 +32,10 @@ export interface MultiEditPaneHandle {
     value: MultiEditFormValues | Partial<CloneParameters>,
     options?: { preserveCurrent?: boolean },
   ): void;
-  setEventTypes(eventTypes: readonly string[]): void;
+  setAvailableEventTypes(eventTypes: readonly string[]): void;
   selectHistory(value: string): void;
   setResult(message: string, error: boolean): void;
   setReady(ready: boolean): void;
-  setWarning(warning: string): void;
   isPreviewEnabled(): boolean;
 }
 
@@ -43,7 +43,7 @@ interface MultiEditPaneProps {
   kind: MultiEditKind;
   multiEventEdit: boolean;
   noiseActivation: boolean;
-  eventTypes: readonly string[];
+  availableEventTypes: readonly string[];
   editHistory: BatchParameters[];
   cloneHistory: CloneParameters[];
   cloneValues: CloneParameters;
@@ -51,7 +51,8 @@ interface MultiEditPaneProps {
   onReady(handle: MultiEditPaneHandle): void;
   onChange(value: MultiEditFormValues | CloneParameters): void;
   onHistory(index: number, mode: MultiEditMode): void;
-  onApply(): void;
+  onApply(): string | null;
+  onToolAction(action: MultiEditToolAction): void;
   onModeChange(mode: MultiEditMode): void;
 }
 
@@ -60,7 +61,7 @@ export function MultiEditPane({
   kind,
   multiEventEdit,
   noiseActivation,
-  eventTypes,
+  availableEventTypes,
   editHistory,
   cloneHistory,
   cloneValues,
@@ -69,6 +70,7 @@ export function MultiEditPane({
   onChange,
   onHistory,
   onApply,
+  onToolAction,
   onModeChange,
 }: MultiEditPaneProps) {
   const [mode, setMode] = useState<MultiEditMode>("edit");
@@ -81,9 +83,9 @@ export function MultiEditPane({
       ...defaultBatchParameters(kind),
       ...(noiseActivation ? { field: "t1" } : {}),
       eventApplicationMode: "per-line",
-      eventType: eventTypes[0] ?? "",
+      eventTypes: [...availableEventTypes].slice(0, 1),
     }),
-    [kind, noiseActivation, eventTypes],
+    [kind, noiseActivation, availableEventTypes],
   );
 
   const handle = useMemo<MultiEditPaneHandle>(
@@ -107,8 +109,8 @@ export function MultiEditPane({
         }
         editHandle.current?.load(value as Partial<MultiEditFormValues>, options);
       },
-      setEventTypes: (types) => {
-        editHandle.current?.setEventTypes(types);
+      setAvailableEventTypes: (types) => {
+        editHandle.current?.setAvailableEventTypes(types);
         cloneHandle.current?.setEventTypes(types);
       },
       selectHistory: (value) => {
@@ -126,7 +128,6 @@ export function MultiEditPane({
         }
       },
       setReady: (ready) => cloneHandle.current?.setReady(ready),
-      setWarning: (warning) => cloneHandle.current?.setWarning(warning),
       isPreviewEnabled: () =>
         mode === "clone"
           ? (cloneHandle.current?.isPreviewEnabled() ?? false)
@@ -157,11 +158,11 @@ export function MultiEditPane({
           onChange={(next) => setMode(next)}
         />
       )}
-      <div hidden={mode !== "edit"}>
+      <div className="multi-edit-face" hidden={mode !== "edit"}>
         <MultiEditForm
           kind={kind}
           noiseActivation={noiseActivation}
-          eventTypes={eventTypes}
+          availableEventTypes={availableEventTypes}
           multiEventEdit={multiEventEdit}
           history={editHistory}
           onReady={(next) => {
@@ -170,14 +171,15 @@ export function MultiEditPane({
           onChange={(value) => onChange(value)}
           onHistory={(index) => onHistory(index, "edit")}
           onApply={onApply}
+          onToolAction={onToolAction}
         />
       </div>
       {kind === "events" && (
-        <div hidden={mode !== "clone"}>
+        <div className="multi-edit-face" hidden={mode !== "clone"}>
           <EventCloneForm
             initialValues={cloneValues}
             defaultTargets={defaultCloneTargets}
-            eventTypes={eventTypes}
+            availableEventTypes={availableEventTypes}
             history={cloneHistory}
             onReady={(next) => {
               cloneHandle.current = next;
@@ -185,6 +187,7 @@ export function MultiEditPane({
             onChange={(value) => onChange(value)}
             onHistory={(index) => onHistory(index, "clone")}
             onApply={onApply}
+            onToolAction={onToolAction}
           />
         </div>
       )}

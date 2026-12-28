@@ -22,7 +22,7 @@ export interface NamedBinaryFile {
 /**
  * Read a dropped or picked selection into open candidates and its asset map.
  *
- * A single PEZ/ZIP archive is unpacked; otherwise every file joins a loose
+ * A single PEZ/PEC/ZIP archive is unpacked; otherwise every file joins a loose
  * asset map. Returns `null` for an empty selection and throws `ChartLoadError`
  * when no chart entry parses.
  */
@@ -38,7 +38,7 @@ export async function openFiles(
     return null;
   }
   const assets: AssetMap = new Map();
-  if (files.length === 1 && /\.(pez|zip)$/i.test(files[0].name)) {
+  if (files.length === 1 && /\.(pez|pec|zip)$/i.test(files[0].name)) {
     const buffer = await files[0].arrayBuffer();
     task?.update("read", 1, 1);
     const opened = await readPez(buffer, task, parseCharts, readArchive, createChartDocument);

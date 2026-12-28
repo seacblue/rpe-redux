@@ -12,19 +12,19 @@ const ExtensionsSettingsNavigation: SettingsNavigation = {
   label: "settings.category.extensions.label",
   icon: "extension",
   order: 60,
-  hosts: ["desktop"],
+  hosts: ["desktop", "web"],
 };
 
 const ExtensionsSettingsSchema: SettingDefinition[] = [
   {
     key: "extensions-disclaimer-accepted",
     navigation: "extensions",
-    group: "settings.extensions.disclaimer",
+    group: "",
     label: "settings.extensions.disclaimer.label",
     description: "settings.extensions.disclaimer.description",
     control: "toggle",
     default: false,
-    hosts: ["desktop"],
+    hosts: ["desktop", "web"],
   },
 ];
 

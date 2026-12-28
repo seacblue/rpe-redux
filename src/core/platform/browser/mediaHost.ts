@@ -78,7 +78,7 @@ export function decodeImageBitmap(blob: Blob, options: ImageBitmapOptions): Prom
   return createImageBitmap(blob, options);
 }
 
-/** Decode and encode a bounded cover thumbnail for the local library. */
+/** Decode and encode a bounded cover thumbnail for the local document store. */
 export async function createImageThumbnail(
   bytes: Uint8Array,
   maxWidth: number,

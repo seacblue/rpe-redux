@@ -13,7 +13,13 @@ import type { StepperPopupState } from "./controlActions.ts";
 import { placeControlPopup } from "./controlPopupPlacement.ts";
 
 /** A small anchored editor for one stepper increment. */
-export function StepperPopup({ state }: { state: StepperPopupState }) {
+export function StepperPopup({
+  state,
+  motionState = "open",
+}: {
+  state: StepperPopupState;
+  motionState?: "open" | "closing";
+}) {
   const { t } = useTranslation();
   const [manualPosition, setManualPosition] = useState<{ left: number; top: number } | null>(null);
   const [draft, setDraft] = useState(
@@ -62,6 +68,7 @@ export function StepperPopup({ state }: { state: StepperPopupState }) {
   return (
     <FloatingPanel
       className="redux-stepper-popup"
+      data-state={motionState}
       style={style}
       position={manualPosition ?? undefined}
       onPositionChange={setManualPosition}

@@ -7,6 +7,7 @@
  */
 import {
   rectangleSelection,
+  beginRectangleSelection,
   sweepSelection,
   rectangleStart,
   rectangleTimes,
@@ -19,13 +20,8 @@ import { cancelPlacement, autoScroll } from "../interaction/timelineInteraction.
 import { movedNote, move, down, up, quickPickAtCursor } from "../notes/noteInteraction.ts";
 import { refreshIndex, visible, hit } from "../notes/noteHitTest.ts";
 import { addAtCursor } from "../notes/noteInsertion.ts";
-import {
-  grid,
-  gridForLine,
-  drawMultiLineGrid,
-  drawMultiLineBeatLabels,
-  drawMultiLinePanelLabels,
-} from "./gridDrawing.ts";
+import { grid, gridForLine, drawMultiLineGrid, drawMultiLinePanelLabels } from "./gridDrawing.ts";
+import { drawBeatRuler } from "./beatRulerDrawing.ts";
 import { draw, drawMultiLineNotes, drawPlayhead } from "../notes/noteDrawing.ts";
 import { drawCurveGhost } from "../notes/curveGhostDrawing.ts";
 import { drawEvents, drawMultiLineEvents } from "../events/eventDrawing.ts";
@@ -34,6 +30,7 @@ import { drawShaderEvents } from "../events/eventOverlayDrawing.ts";
 /** The satellite implementations installed on `Timeline.prototype`. */
 export const timelineMethods = {
   rectangleSelection,
+  beginRectangleSelection,
   sweepSelection,
   rectangleStart,
   rectangleTimes,
@@ -55,8 +52,8 @@ export const timelineMethods = {
   grid,
   gridForLine,
   drawMultiLineGrid,
-  drawMultiLineBeatLabels,
   drawMultiLinePanelLabels,
+  drawBeatRuler,
   draw,
   drawPlayhead,
   drawMultiLineNotes,

@@ -232,7 +232,7 @@ func chartMetaFixturePaths() []string {
 }
 
 // TestScanChartAllocatesFarLessThanDecode guards the reason the scanner exists:
-// decoding a chart must not be the path a library write takes.
+// decoding a chart must not be the path a project write takes.
 func TestScanChartAllocatesFarLessThanDecode(t *testing.T) {
 	for _, path := range chartMetaFixturePaths() {
 		chart, err := os.ReadFile(path)

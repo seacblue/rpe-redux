@@ -11,7 +11,7 @@ product notice stay beside the font files. The generated
 | --------------------------- | ----------------------------------------------------------- |
 | `Saira-Regular.ttf`         | Latin UI face.                                              |
 | `SourceHanSansCN-UI.woff2`  | CJK interface subset; loaded after the editor shell mounts. |
-| `ui/*.woff2`                | Unicode-range CJK slices; loaded only for entered characters. |
+| `ui/*.woff2`                | Exact-range CJK slices targeting 200 KiB each; loaded only for entered characters. |
 | `LICENSE-Saira.txt`         | Saira license text.                                         |
 | `LICENSE-SourceHanSans.txt` | Source Han Sans license text.                               |
 | `NOTICE.txt`                | Required product notice for the bundle.                     |
@@ -28,7 +28,11 @@ npm run build:font
 The command requires Python 3 with `fontTools` and `brotli`. It reads the
 interface, theme, Extension, and skin text under `src/`, so rerun it whenever
 user-visible text changes. The UI face loads first; a user-authored character
-outside the UI subset makes the browser request only its unicode-range slice.
+outside the UI subset makes the browser request only its exact unicode-range
+slice. The generator starts with stable Unicode buckets, measures the
+compressed WOFF2 output, and splits an oversized bucket until it fits the 200
+KiB transfer target. `npm run check:font` rejects overlapping ranges, orphaned
+files, and slices over that budget.
 The system CJK face is only the loading or missing-glyph fallback. Keep the
 filenames and license files with any replacement, and update the font
 declarations, the licenses, and `NOTICE.txt` in the same edit.

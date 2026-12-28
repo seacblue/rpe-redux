@@ -6,6 +6,7 @@
  * value/settings seams use these helpers instead of inventing message formats.
  */
 import { reportDevFinding, type DevFindingKind } from "./detector.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** Options for a numeric range check. */
 export interface DevRangeOptions {
@@ -112,7 +113,7 @@ export function devCheckFinite(source: string, value: unknown): boolean {
 /** Report a validation error that a caller is about to rethrow. */
 export function devReportValidation(source: string, error: unknown): void {
   const kind: DevFindingKind = error instanceof RangeError ? "out-of-range" : "invalid";
-  devReport(kind, source, error instanceof Error ? error.message : String(error));
+  devReport(kind, source, errorMessage(error));
 }
 
 /** Report a caught error or rejected promise at an API boundary. */
@@ -120,7 +121,7 @@ export function devReportError(source: string, error: unknown, detail?: string):
   devReport(
     error instanceof RangeError ? "out-of-range" : "error",
     source,
-    error instanceof Error ? error.message : String(error),
+    errorMessage(error),
     detail,
   );
 }

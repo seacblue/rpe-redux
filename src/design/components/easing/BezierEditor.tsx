@@ -17,13 +17,14 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type Ref,
 } from "react";
 import { FieldRow } from "../field/FieldRow.tsx";
 import { Input } from "../input/Input.tsx";
 import { bezier } from "../../../core/utils/easing.ts";
 import { clamp01 } from "../../../core/utils/numbers.ts";
 import { t } from "../../../i18n/index.ts";
-import { formatBezierPoints, parseBezierPointText } from "./bezierPointText.ts";
+import { formatBezierPoints, parseBezierPointText } from "../../../core/utils/bezierPointText.ts";
 import {
   EASING_CANVAS_HEIGHT,
   EASING_CANVAS_WIDTH,
@@ -31,9 +32,12 @@ import {
   EASING_PLOT,
   drawEasingFrame,
   drawEasingUnitLines,
+  easingOutputY,
+  easingValueWindow,
   easingProgressX,
   prepareEasingCanvas,
   strokeEasingPolyline,
+  type EasingValueWindow,
 } from "./easingCanvas.ts";
 
 interface BezierEditorProps {
@@ -43,6 +47,8 @@ interface BezierEditorProps {
   preview?: (points: readonly number[] | null) => void;
   /** Accessible label for the control-point field. */
   label: string;
+  /** Optional surface handle for the control-point text field. */
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 const WIDTH = EASING_CANVAS_WIDTH;
@@ -62,12 +68,6 @@ const HANDLE_TRANSITION_MS = 140;
 /** Curve segments across the transfer. */
 const SEGMENTS = 96;
 
-/** The value range the vertical axis shows; the unit square is always part of it. */
-interface ValueWindow {
-  minimum: number;
-  maximum: number;
-}
-
 /** One animated handle look. */
 interface HandleStyle {
   radius: number;
@@ -83,12 +83,6 @@ function normalizePoints(points: readonly number[]): number[] {
     }
     return index % 2 === 0 ? clamp01(value) : value;
   });
-}
-
-/** Fit the vertical axis to the unit square plus every stored y value. */
-function valueWindow(points: readonly number[]): ValueWindow {
-  const ys = [points[1] ?? 0, points[3] ?? 1];
-  return { minimum: Math.min(0, ...ys), maximum: Math.max(1, ...ys) };
 }
 
 /** Read a resolved theme colour as RGB; theme tokens are hex or rgb strings. */
@@ -135,7 +129,7 @@ function colorFill(color: readonly [number, number, number]): string {
 }
 
 /** A labelled Bézier field with one control-point draft and a responsive curve. */
-export function BezierEditor({ points, commit, preview, label }: BezierEditorProps) {
+export function BezierEditor({ points, commit, preview, label, inputRef }: BezierEditorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const draftPoints = useRef(normalizePoints(points));
   const dragIndex = useRef<number | null>(null);
@@ -145,7 +139,7 @@ export function BezierEditor({ points, commit, preview, label }: BezierEditorPro
    * the whole gesture so the value cannot chase a rescaling plot; the drawing
    * itself refits to the draft live.
    */
-  const dragWindow = useRef<ValueWindow | null>(null);
+  const dragWindow = useRef<EasingValueWindow | null>(null);
   const dragChanged = useRef(false);
   const [draftText, setDraftText] = useState(() => formatBezierPoints(normalizePoints(points)));
   const draftTextRef = useRef(draftText);
@@ -240,9 +234,8 @@ export function BezierEditor({ points, commit, preview, label }: BezierEditorPro
       stylesReady.current = true;
     }
 
-    const axis = valueWindow(draft);
-    const span = axis.maximum - axis.minimum;
-    const yOf = (value: number) => plot.bottom - ((value - axis.minimum) / span) * PLOT_HEIGHT;
+    const axis = easingValueWindow([draft[1] ?? 0, draft[3] ?? 1]);
+    const yOf = (value: number) => easingOutputY(value, plot, axis);
     const xOfProgress = (progress: number) => easingProgressX(progress, plot);
 
     drawEasingFrame(surface);
@@ -387,7 +380,7 @@ export function BezierEditor({ points, commit, preview, label }: BezierEditorPro
   };
 
   /** Map a pointer position onto the visible value window of the drawing. */
-  const canvasPoint = (pointer: ReactPointerEvent<HTMLCanvasElement>, axis: ValueWindow) => {
+  const canvasPoint = (pointer: ReactPointerEvent<HTMLCanvasElement>, axis: EasingValueWindow) => {
     const rect = pointer.currentTarget.getBoundingClientRect();
     const logicalX = ((pointer.clientX - rect.left) / rect.width) * WIDTH;
     const logicalY = ((pointer.clientY - rect.top) / rect.height) * HEIGHT;
@@ -405,15 +398,12 @@ export function BezierEditor({ points, commit, preview, label }: BezierEditorPro
 
   /** The control point under the pointer, or null when none is within reach. */
   const handleAtPointer = (pointer: ReactPointerEvent<HTMLCanvasElement>) => {
-    const axis = valueWindow(draftPoints.current);
+    const axis = easingValueWindow([draftPoints.current[1] ?? 0, draftPoints.current[3] ?? 1]);
     const point = canvasPoint(pointer, axis);
-    const span = axis.maximum - axis.minimum;
     let nearest: { index: number; distance: number } | null = null;
     for (const index of HANDLE_POINTS) {
       const x = easingProgressX(draftPoints.current[index] ?? 0, EASING_PLOT);
-      const y =
-        EASING_PLOT.bottom -
-        (((draftPoints.current[index + 1] ?? 0) - axis.minimum) / span) * PLOT_HEIGHT;
+      const y = easingOutputY(draftPoints.current[index + 1] ?? 0, EASING_PLOT, axis);
       const distance = Math.hypot(point.logicalX - x, point.logicalY - y);
       if (!nearest || distance < nearest.distance) {
         nearest = { index, distance };
@@ -454,6 +444,7 @@ export function BezierEditor({ points, commit, preview, label }: BezierEditorPro
         label={label}
         control={(id) => (
           <Input
+            ref={inputRef}
             id={id}
             className="bezier-points-input"
             type="text"
@@ -490,7 +481,10 @@ export function BezierEditor({ points, commit, preview, label }: BezierEditorPro
           }
           hoverIndex.current = index;
           dragIndex.current = index;
-          dragWindow.current = valueWindow(draftPoints.current);
+          dragWindow.current = easingValueWindow([
+            draftPoints.current[1] ?? 0,
+            draftPoints.current[3] ?? 1,
+          ]);
           dragChanged.current = false;
           animateHandles();
           pointer.currentTarget.setPointerCapture(pointer.pointerId);

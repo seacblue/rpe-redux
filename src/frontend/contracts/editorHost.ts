@@ -141,6 +141,10 @@ export interface EditorHostRuntime {
   readonly session: EditorSession;
   getSession(): EditorSession;
   readonly audio: AudioTransport;
+  /** Internal chart-to-audio offset after the user-selected compensation. */
+  readonly audioOffsetSeconds?: () => number;
+  /** Authored chart-to-audio offset shown by the document and playhead. */
+  readonly displayOffsetSeconds?: () => number;
   readonly timeline: EditorHostTimeline;
   readonly ui: EditorHostUiState;
 }

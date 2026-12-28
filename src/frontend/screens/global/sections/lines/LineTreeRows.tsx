@@ -12,6 +12,7 @@ import { TreeFolder } from "../../../../../design/patterns/tree/TreeFolder.tsx";
 import type { Chart, JudgeLine } from "../../../../../core/global/chart/chart.ts";
 import { t } from "../../../../../i18n/index.ts";
 import { lineDisplayName, lineNameLabel } from "../../../editor/workspace/lineLabels.ts";
+import { lineCardNoteCount } from "./lineTreeModel.ts";
 
 export interface LineRowProps {
   line: JudgeLine;
@@ -96,7 +97,7 @@ export const LineCard = memo(
     onPointerDown,
     onSelect,
   }: LineCardProps) {
-    const notes = line.numOfNotes ?? line.notes?.length ?? 0;
+    const notes = lineCardNoteCount(chart, line, index);
     return (
       <Button
         type="button"
@@ -159,6 +160,7 @@ export interface LineFolderSectionProps {
   actions?: ReactNode;
   actionsPersistent?: boolean;
   onToggle(): void;
+  onFolderClick?(): void;
   onSelectName(): void;
   /** Selects the folder when its header is pressed outside its own controls. */
   onHeaderClick?(): void;
@@ -179,6 +181,7 @@ export function LineFolderSection({
   actions,
   actionsPersistent,
   onToggle,
+  onFolderClick,
   onSelectName,
   onHeaderClick,
   onNameDoubleClick,
@@ -201,6 +204,7 @@ export function LineFolderSection({
       actions={actions}
       actionsPersistent={actionsPersistent}
       onToggle={onToggle}
+      onFolderClick={onFolderClick}
       onSelectName={onSelectName}
       onNameDoubleClick={onNameDoubleClick}
       expandLabel={expandLabel}

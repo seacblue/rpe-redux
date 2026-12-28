@@ -1,13 +1,16 @@
 /**
  * The editor's window-wide backdrop.
  *
- * It reads the open chart's cover (or the configured custom image) at the app
- * frame, so the artwork stays behind the title bar, toolbar, panels, and status
- * bar instead of being clipped to the workbench. It is mounted only while the
- * editor is visible; the home page owns its own backdrop.
+ * It reads the open chart's cover, the configured custom image, or the active
+ * theme's background at the app frame, so the artwork stays behind the title
+ * bar, toolbar, panels, and status bar instead of being clipped to the
+ * workbench. It is mounted only while the editor is visible; the home page owns
+ * its own backdrop.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { editorProjectId } from "../../core/edit/state/publishedValues.ts";
+import { editorDocumentId } from "../../core/edit/state/publishedValues.ts";
+import { activeTheme, subscribeActiveTheme } from "../../core/theme/activeTheme.ts";
+import { getThemePackage } from "../../core/theme/registry.ts";
 import { useEditorHostRuntime } from "../contracts/editorHostReact.tsx";
 import { useDocumentRuntime } from "../screens/editor/workspace/runtime/providers/DocumentProvider.tsx";
 import {
@@ -34,9 +37,9 @@ export function EditorBackdrop() {
   // The project id is also the signal that the library binding changed; the
   // document runtime reads the project's background fallback from that binding.
   const projectId = useSyncExternalStore(
-    editorProjectId.subscribe,
-    editorProjectId.get,
-    editorProjectId.get,
+    editorDocumentId.subscribe,
+    editorDocumentId.get,
+    editorDocumentId.get,
   );
   const cards = useSyncExternalStore(
     subscribeHomeProjectCards,
@@ -44,12 +47,16 @@ export function EditorBackdrop() {
     getHomeProjectCardsSnapshot,
   );
   const customBackgroundUrl = useCustomBackgroundUrl();
+  const theme = useSyncExternalStore(subscribeActiveTheme, activeTheme, activeTheme);
   // Read on every render: opening a document installs its assets before the
   // editor becomes visible, and the cover must not stay cached from the frame
   // where the previous document was still empty.
   const coverUrl =
     document?.coverUrl() ||
-    cards?.libraryProjects.find((project) => project.id === projectId)?.coverUrl ||
+    cards?.projectDocuments.find((project) => project.id === projectId)?.coverUrl ||
     "";
-  return <CoverBackdrop scope="editor" url={customBackgroundUrl || coverUrl} />;
+  const themeBackgroundUrl = getThemePackage(theme)?.background ?? "";
+  return (
+    <CoverBackdrop scope="editor" url={customBackgroundUrl || coverUrl || themeBackgroundUrl} />
+  );
 }

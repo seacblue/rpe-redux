@@ -191,6 +191,16 @@ export class ShortcutRegistry {
     return this.definitions.node(id);
   }
 
+  /** Invoke one registered shortcut directly when it has an enabled runner. */
+  trigger(id: string, input?: unknown): boolean {
+    const definition = this.definition(id);
+    if (!definition || definition.enabled?.() === false || !definition.run) {
+      return false;
+    }
+    definition.run(input);
+    return true;
+  }
+
   // ---------------------------------------------------------------- readings
 
   /** Every registered category in registration order. */
@@ -214,7 +224,7 @@ export class ShortcutRegistry {
       definitions.filter((_, index) => enabled[index]).map((definition) => definition.id),
     );
     const views: ShortcutView[] = definitions.map((definition) => {
-      const { id, category, title, defaults, shared, scope, when } = definition;
+      const { id, category, title, keywords, defaults, shared, scope, when } = definition;
       const view: ShortcutView = {
         id,
         category,
@@ -227,6 +237,9 @@ export class ShortcutRegistry {
         conflicts: [],
         bindingConflicts: {},
       };
+      if (keywords) {
+        view.keywords = keywords;
+      }
       if (shared) {
         view.shared = shared;
       }

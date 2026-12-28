@@ -13,9 +13,59 @@ import {
   COVER_BACKGROUND_KEYS,
 } from "../../core/settings/features/coverBackground.ts";
 import { useSetting } from "../screens/settings/useSetting.ts";
+import { brightenedBackdropEdgeColor, sampleCoverChromeColor } from "./coverBackdropContrast.ts";
 
 /** Which surface owns the settings and the image. */
 export type CoverBackdropScope = "welcome" | "editor";
+
+/** Load the active image and derive the strongest black-or-white edge color. */
+function useBackdropEdgeColor(url: string, brightness: number): string {
+  const [edge, setEdge] = useState({ url: "", color: "" });
+  useEffect(() => {
+    let active = true;
+    if (!url) {
+      return;
+    }
+    const image = new Image();
+    image.decoding = "async";
+    if (
+      /^https?:/iu.test(url) &&
+      new URL(url, window.location.href).origin !== window.location.origin
+    ) {
+      image.crossOrigin = "anonymous";
+    }
+    image.onload = () => {
+      if (!active) {
+        return;
+      }
+      try {
+        const sample = sampleCoverChromeColor(
+          image,
+          Number.isFinite(brightness) ? brightness : 1,
+          window.innerWidth / Math.max(window.innerHeight, 1),
+        );
+        setEdge({
+          url,
+          color: brightenedBackdropEdgeColor(sample.red, sample.green, sample.blue),
+        });
+      } catch {
+        setEdge({ url, color: "" });
+      }
+    };
+    image.onerror = () => {
+      if (active) {
+        setEdge({ url, color: "" });
+      }
+    };
+    image.src = url;
+    return () => {
+      active = false;
+      image.onload = null;
+      image.onerror = null;
+    };
+  }, [brightness, url]);
+  return edge.url === url ? edge.color : "";
+}
 
 /** Paint one blurred cover layer for the requested surface. */
 export function CoverBackdrop({ scope, url }: { scope: CoverBackdropScope; url: string }) {
@@ -58,6 +108,7 @@ export function CoverBackdrop({ scope, url }: { scope: CoverBackdropScope; url: 
   const blurValue = Number.isFinite(blur) ? blur : fallbackBlur;
   const brightnessValue = Number.isFinite(brightness) ? brightness : fallbackBrightness;
   const currentImage = images.current;
+  const edgeColor = useBackdropEdgeColor(currentImage, brightnessValue);
   // Surfaces outside this layer (the expanded Inspector) reuse the same image
   // and filter through root variables, so their glass matches the compact
   // panels exactly instead of sampling whatever happens to be behind them.
@@ -71,6 +122,11 @@ export function CoverBackdrop({ scope, url }: { scope: CoverBackdropScope; url: 
     } else {
       root.style.removeProperty("--cover-backdrop-image");
     }
+    if (edgeColor) {
+      root.style.setProperty("--cover-backdrop-edge", edgeColor);
+    } else {
+      root.style.removeProperty("--cover-backdrop-edge");
+    }
     root.style.setProperty("--cover-backdrop-blur", `${blurValue}px`);
     root.style.setProperty("--cover-backdrop-brightness", String(brightnessValue));
     return () => {
@@ -78,7 +134,7 @@ export function CoverBackdrop({ scope, url }: { scope: CoverBackdropScope; url: 
       root.style.removeProperty("--cover-backdrop-blur");
       root.style.removeProperty("--cover-backdrop-brightness");
     };
-  }, [brightnessValue, blurValue, currentImage]);
+  }, [brightnessValue, blurValue, currentImage, edgeColor]);
   if (!images.current && !images.previous) {
     return null;
   }

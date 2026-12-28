@@ -2,13 +2,14 @@
  * Restarting the application never reopens a chart.
  *
  * The previous run leaves nothing a later launch can act on, so a clean exit and
- * a crash with a chart open both come back to the chart library with an empty
+ * a crash with a chart open both come back to the Project document list with an empty
  * document. Only an address or an explicit open installs one.
  */
 import { ensureFixtures } from "./fixtures.mjs";
 import { assertHomeScreen, delay, restartWithSameProfile } from "./journeySupport.mjs";
 
-const isEmpty = (runner) => runner.evaluate("window.redux.document.state().status === 'empty'");
+const isEmpty = (runner) =>
+  runner.evaluate("(await window.redux.document.state()).value.status === 'empty'");
 
 /** Waits for the empty home screen and asserts it owns the window. */
 async function waitForEmptyHome(runner, label) {
@@ -27,7 +28,7 @@ async function openFixture(runner) {
   }
   await runner.waitFor("fixture document open", () =>
     runner.evaluate(`(() => {
-      const state = window.redux.document.state();
+      const state = (await window.redux.document.state()).value;
       return state.status === 'open' && Boolean(state.path);
     })()`),
   );
@@ -37,7 +38,7 @@ export async function startupHome(runner) {
   // The contract group starts with the shared fixture chart already open, which
   // is the state a restart used to reopen.
   runner.assert(
-    await runner.evaluate("window.redux.document.state().status === 'open'"),
+    await runner.evaluate("(await window.redux.document.state()).value.status === 'open'"),
     "the startup chart was not open before the restart",
   );
 

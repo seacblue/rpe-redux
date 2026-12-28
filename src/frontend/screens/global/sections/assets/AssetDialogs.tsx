@@ -1,6 +1,6 @@
 /** Renders the asset library's queued name and rename dialog. */
 
-import { useRef } from "react";
+import { useState } from "react";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
@@ -29,8 +29,8 @@ export function AssetDialogs(): React.JSX.Element | null {
 function AssetNameDialog({ request, open }: { request: AssetNamePrompt; open: boolean }) {
   const { t } = useTranslation();
   const action = usePromptAction(closeAssetPrompt);
-  const input = useRef<HTMLInputElement | null>(null);
-  const apply = () => action.run(() => request.submit(input.current?.value ?? ""));
+  const [value, setValue] = useState(request.value ?? "");
+  const apply = () => action.run(() => request.submit(value));
   return (
     <PromptDialog
       requestId={`asset:${request.id}`}
@@ -42,7 +42,15 @@ function AssetNameDialog({ request, open }: { request: AssetNamePrompt; open: bo
       error={action.error}
       pending={action.pending}
       submitLabel={t("common.action.apply")}
+      submitIncomplete={request.incomplete(value)}
       cancelLabel={t("workspace.dialogs.dismiss")}
+      validationControl={(error, container) =>
+        error === t("editorPanels.assetLibrary.newFolder.invalid") ||
+        error === t("editorPanels.assetLibrary.rename.invalid") ||
+        error === t("editorPanels.assetLibrary.rename.exists")
+          ? (container?.querySelector<HTMLElement>("input") ?? null)
+          : null
+      }
       onSubmit={apply}
     >
       <FieldRow
@@ -53,11 +61,11 @@ function AssetNameDialog({ request, open }: { request: AssetNamePrompt; open: bo
         control={
           <Input
             id={`asset-name-${request.id}`}
-            ref={input}
             type="text"
             placeholder={request.placeholder}
-            defaultValue={request.value}
+            value={value}
             autoFocus
+            onChange={(event) => setValue(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();

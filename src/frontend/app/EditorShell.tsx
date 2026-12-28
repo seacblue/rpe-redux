@@ -10,7 +10,6 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { Shell } from "./Shell.tsx";
 import { EditorBackdrop } from "./EditorBackdrop.tsx";
 import { useTooltipHost, setShortcutLookup } from "../../design/patterns/TooltipHost.tsx";
-import { ControlHost } from "../../design/controls/ControlHost.tsx";
 import { SettingsWindow } from "../screens/settings/SettingsWindow.tsx";
 import { initializeUpdates } from "../screens/settings/updates/updateStore.ts";
 import { actionShortcuts, toolbar } from "../../core/shell/registries/toolbar.ts";
@@ -47,6 +46,7 @@ import { ToastHost } from "../../design/patterns/ToastHost.tsx";
 import { ScriptGuideHost } from "../platform/ScriptGuideHost.tsx";
 import { OnboardingHost } from "../onboarding/OnboardingHost.tsx";
 import { ExtensionOverlays } from "../platform/ExtensionOverlays.tsx";
+import { PrefixSequenceHud } from "../platform/PrefixSequenceHud.tsx";
 import { ExperimentalWarning } from "../screens/startup/ExperimentalWarning.tsx";
 import { ChartLoading } from "../screens/editor/workspace/document/loading/ChartLoading.tsx";
 import { RecordingHosts } from "../screens/editor/workspace/recording/RecordingHosts.tsx";
@@ -228,11 +228,11 @@ function EditorShellContent({
                 {!editorVisibility.atHome && <EditorBackdrop />}
                 <Shell />
                 <ExtensionOverlays scope="window" />
+                <PrefixSequenceHud />
                 <ModalHost />
                 <SessionPrompts />
                 <ScriptGuideHost />
                 {ready && <OnboardingHost />}
-                <ControlHost />
                 <SettingsWindow theme={theme} setTheme={setTheme} />
                 <ExperimentalWarning enabled={ready} />
                 <ChartLoading />

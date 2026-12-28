@@ -12,7 +12,9 @@
  * This module is pure chart math: no React, no host access, so a worker can run
  * it on a plain chart snapshot.
  */
-import type { Chart, JudgeLine } from "../../global/chart/chart.ts";
+import { isPlayableNoteRange, type Chart, type JudgeLine } from "../../global/chart/chart.ts";
+import { isNoiseLine } from "../../global/chart/noise/noiseLineSettings.ts";
+import { noteIsFake } from "../../global/chart/optionalFeatures.ts";
 import { fromNumber, type Beat } from "../../global/chart/timing/beat.ts";
 import { SpeedIntegral } from "../../global/chart/timing/events.ts";
 import { TempoMap } from "../../global/chart/timing/tempo.ts";
@@ -94,14 +96,20 @@ export function scanNoteDensity(chart: Chart, options: NoteDensityOptions): Note
   const intervals: DensityInterval[] = [];
   let latest = 0;
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    if (!Object.hasOwn(lines, lineIndex)) {
+      continue;
+    }
     const line = lines[lineIndex];
-    if (!line) {
+    if (!line || typeof line !== "object" || isNoiseLine(line)) {
       continue;
     }
     const rateAt = lineRateSampler(line, tempo);
     const notes = Array.isArray(line.notes) ? line.notes : [];
-    for (const note of notes) {
-      const interval = noteVisibilityInterval(note, rateAt, tempo, options);
+    for (let noteIndex = 0; noteIndex < notes.length; noteIndex += 1) {
+      if (!Object.hasOwn(notes, noteIndex)) {
+        continue;
+      }
+      const interval = noteVisibilityInterval(notes[noteIndex], rateAt, tempo, options);
       if (!interval) {
         continue;
       }
@@ -186,33 +194,36 @@ function lineRateSampler(line: JudgeLine, tempo: TempoMap): (seconds: number) =>
  * exactly when the renderer falls back to its time index.
  */
 function noteVisibilityInterval(
-  note: {
-    speed?: number;
-    visibleTime?: number;
-    type?: number;
-    isFake?: number;
-    startTime?: readonly number[];
-    endTime?: readonly number[];
-  },
+  note:
+    | {
+        readonly speed?: number;
+        readonly visibleTime?: number;
+        readonly type?: unknown;
+        readonly isFake?: unknown;
+        readonly startTime?: unknown;
+        readonly endTime?: unknown;
+      }
+    | undefined,
   rateAt: (seconds: number) => number,
   tempo: TempoMap,
   options: NoteDensityOptions,
 ): DensityInterval | null {
-  if (!Array.isArray(note.startTime) || !Array.isArray(note.endTime)) {
+  if (!note || !isPlayableNoteRange(note)) {
     return null;
   }
-  if (options.includeFake === false && Number(note.isFake) === 1) {
+  if (options.includeFake === false && noteIsFake(note)) {
     return null;
   }
-  const weight = Number(note.type) === 2 ? Math.max(0, options.holdWeight) : 1;
-  if (weight <= 0) {
+  const isHold = Number(note.type) === 2;
+  const weight = isHold ? Math.max(0, options.holdWeight) : 1;
+  if (!Number.isFinite(weight) || weight <= 0) {
     return null;
   }
   let start: number;
   let end: number;
   try {
-    start = tempo.seconds(note.startTime);
-    end = tempo.seconds(note.endTime);
+    start = tempo.seconds(note.startTime as Beat);
+    end = isHold ? tempo.seconds(note.endTime as Beat) : start;
   } catch {
     return null;
   }

@@ -83,6 +83,10 @@ export interface ChartLineSummary {
   readonly startSeconds: number | null;
   /** Latest line time in seconds, or null when the line has no upper bound. */
   readonly endSeconds: number | null;
+  /** Earliest authored beat on the line, or null when no note/event has a valid beat. */
+  readonly startBeat?: number | null;
+  /** Latest authored beat on the line, or null when no note/event has a valid beat. */
+  readonly endBeat?: number | null;
   /** Disjoint activity intervals used by paged time windows. */
   readonly intervals?: readonly ChartTimeInterval[];
   /** Content digest that ignores editor-only object ids. */
@@ -123,7 +127,7 @@ export interface ChartLineChunk {
 
 /** A source that can produce a chart stream and, when indexed, random lines. */
 export interface ChartSource {
-  readonly kind: "native" | "library" | "memory";
+  readonly kind: "native" | "project" | "memory";
   readonly name: string;
   readonly byteLength?: number;
   open(signal?: AbortSignal): Promise<ChartStream>;

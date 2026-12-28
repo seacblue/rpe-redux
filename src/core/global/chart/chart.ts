@@ -8,7 +8,13 @@
  * of what a chart document contains.
  */
 import { t } from "../../../i18n/index.ts";
-import { addBeatFraction, toBeat, type Beat } from "./timing/beat.ts";
+import {
+  addBeatFraction,
+  isDenseBeat,
+  isOrderedBeatRange,
+  toBeat,
+  type Beat,
+} from "./timing/beat.ts";
 import type { EditableTrajectoryOptions } from "./trajectory/curveTrajectory.ts";
 import type { TrajectorySplitInput } from "./trajectory/trajectorySimplify.ts";
 import {
@@ -21,16 +27,19 @@ import { isRecord } from "../../utils/guards.ts";
 import { yieldToHost } from "../../utils/yieldToHost.ts";
 import { extensionRegistry } from "../../extensions/runtime.ts";
 import { EVENT_TYPES, EVENT_TRACKS } from "./chartVocabulary.ts";
+import { NOTE_ABOVE } from "./noteDirection.ts";
 import { containsCycle } from "./cycles.ts";
 import { assertChartStructure } from "./chartValidation.ts";
 import type { BlockArea } from "./noise/blockArea.ts";
 import { normalizeLineGroupNames } from "./line/lineGroups.ts";
+import { stringifyJsonPreservingNegativeZero } from "./jsonPreserve.ts";
 
 export {
   EVENT_TYPES,
   EXTENDED_TYPES,
   EVENT_TRACKS,
   NOTE_TYPES,
+  NOTE_TYPE_HOLD,
   isEventTrack,
   isNoteType,
   type EventTrackName,
@@ -62,6 +71,7 @@ export interface JudgeLineEvent {
   endTime: Beat;
   start: LineEventValue;
   end: LineEventValue;
+  /** RPE easing preset 1-29 (see `EASING_TYPE_NAMES`); 1 is linear. */
   easingType?: number;
   easingLeft?: number;
   easingRight?: number;
@@ -213,11 +223,9 @@ export interface JudgeLine {
   Group?: number | string;
   Texture?: string;
   /**
-   * Hold hit-effect pulse-rate multiplier.
-   *
-   * It never scales chart time: notes, events and shader effects use the global
-   * `BPMList`. A value of 2 makes this line's Holds emit hit pulses twice as
-   * often; a missing or non-positive value behaves as 1.
+   * Relative line timing factor. The line BPM is the current chart BPM divided
+   * by this value, so notes and line events use the same scaled time axis. The
+   * value also controls Hold hit-effect pulse frequency.
    */
   bpmfactor?: number;
   father?: number | string | null;
@@ -428,7 +436,7 @@ export function createNote(
     startTime,
     endTime,
     positionX,
-    above: 1,
+    above: NOTE_ABOVE,
     isFake: 0,
     speed: 1,
     size: 1,
@@ -929,9 +937,34 @@ export async function normalizeChartObjectIdsAsync(chart: Chart): Promise<Chart>
   return chart;
 }
 
-/** Read the RPE above/below flag in either boolean or numeric form. */
-export function noteIsAbove(note: { above?: unknown }): boolean {
-  return Number(note.above ?? 1) === 1;
+/**
+ * Whether a note carries a playable beat range for compilation and playback.
+ *
+ * Point notes (Tap, Flick, Drag) are anchored solely at `startTime`; Holds
+ * (`type === 2`) require an ordered `[startTime, endTime]` beat tuple range,
+ * allowing zero duration.
+ */
+export function isPlayableNoteRange(
+  note:
+    | {
+        readonly type?: unknown;
+        readonly startTime?: unknown;
+        readonly endTime?: unknown;
+      }
+    | undefined,
+): boolean {
+  if (!note || typeof note !== "object") {
+    return false;
+  }
+  const startTime = note.startTime;
+  if (!isDenseBeat(startTime)) {
+    return false;
+  }
+  if (Number(note.type) === 2) {
+    const endTime = note.endTime;
+    return isDenseBeat(endTime) && isOrderedBeatRange(startTime, endTime);
+  }
+  return true;
 }
 
 /**
@@ -981,54 +1014,7 @@ export function serializeChart(chart: unknown): string {
   }
   stripLegacyTrajectory(output.chart);
   assertChart(output.chart);
-  return stringifyPreservingNumbers(output.chart) + "\n";
-}
-
-/** True when the value graph contains a negative zero that JSON would drop. */
-function containsNegativeZero(value: unknown, seen = new WeakSet<object>()): boolean {
-  if (typeof value === "number") {
-    return Object.is(value, -0);
-  }
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-  if (seen.has(value)) {
-    return false;
-  }
-  seen.add(value);
-  if (Array.isArray(value)) {
-    for (const child of value) {
-      if (containsNegativeZero(child, seen)) {
-        return true;
-      }
-    }
-    return false;
-  }
-  const record = value as Record<string, unknown>;
-  for (const key in record) {
-    if (Object.hasOwn(record, key) && containsNegativeZero(record[key], seen)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Serialize JSON while keeping negative zero as `-0`. */
-function stringifyPreservingNumbers(value: unknown): string {
-  // Use the native path whenever the graph contains no negative zero.
-  if (!containsNegativeZero(value)) {
-    return JSON.stringify(value, null, 2);
-  }
-  const ordinary = JSON.stringify(value, null, 2);
-  let marker = "\u0000rpe-negative-zero\u0000";
-  while (ordinary.includes(JSON.stringify(marker))) {
-    marker += "#";
-  }
-  return JSON.stringify(
-    value,
-    (key, entry) => (Object.is(entry, -0) ? marker : entry),
-    2,
-  ).replaceAll(JSON.stringify(marker), "-0");
+  return stringifyJsonPreservingNegativeZero(output.chart, 2) + "\n";
 }
 
 /** Throw a descriptive error when a chart fails the shared structural rules. */

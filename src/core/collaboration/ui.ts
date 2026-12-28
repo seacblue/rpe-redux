@@ -49,7 +49,7 @@ export const collaborationPreparing: ValueCell<boolean> = createValue<boolean>({
 /**
  * Whether the open document is a guest's temporary room copy.
  *
- * Room charts are never persisted to the local library: saves are refused,
+ * Room charts are never persisted to the local document store: saves are refused,
  * recovery autosave stays off, and leaving the room discards the document.
  */
 export const collaborationRoomDocument: ValueCell<boolean> = createValue<boolean>({
@@ -57,7 +57,7 @@ export const collaborationRoomDocument: ValueCell<boolean> = createValue<boolean
 });
 
 /**
- * Bumped after a local asset-library mutation.
+ * Bumped after a local asset store mutation.
  *
  * Chart commits carry their own publish hook, but image/audio bytes live beside
  * the chart. This revision lets the room runtime publish a replaced asset
@@ -65,7 +65,7 @@ export const collaborationRoomDocument: ValueCell<boolean> = createValue<boolean
  */
 export const collaborationAssetRevision = createValue<number>({ initial: 0 });
 
-/** Announce one local asset-library mutation to the room runtime. */
+/** Announce one local asset store mutation to the room runtime. */
 export function bumpCollaborationAssetRevision(): void {
   collaborationAssetRevision.set(collaborationAssetRevision.get() + 1);
 }

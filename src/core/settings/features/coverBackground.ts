@@ -2,7 +2,7 @@
  * Page-background settings for the home page and editor window.
  *
  * The welcome page, editor window, and editor preview own separate controls.
- * The welcome page uses the selected library cover. The editor surfaces use the
+ * The welcome page uses the selected documentStore cover. The editor surfaces use the
  * open chart cover unless the custom background image overrides them.
  */
 import { settingsRegistry } from "../settings.ts";

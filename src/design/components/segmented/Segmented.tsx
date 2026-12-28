@@ -12,6 +12,8 @@
  */
 import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
+import { cancelMeasure, scheduleMeasure } from "../../patterns/measureBatch.ts";
+
 export interface SegmentedOption<T extends string> {
   value: T;
   label: ReactNode;
@@ -47,7 +49,16 @@ export function Segmented<T extends string>({
   containerRef,
 }: SegmentedProps<T>) {
   const optionsRef = useRef<HTMLDivElement>(null);
+  // The first fill is measured before paint so remounting a pane never shows a
+  // frame where the selected option has no thumb.
+  const firstMeasure = useRef(true);
+  // A stable identity for this control in the shared measurement queue; the
+  // value itself is never read.
+  const [measureOwner] = useState(() => ({}));
   const [thumb, setThumb] = useState<{ x: number; width: number } | null>(null);
+  // The first placement is where the fill lands, not a move across the control:
+  // it must paint at full size instead of sliding in from a hidden measurement.
+  const [instant, setInstant] = useState(true);
   // Callers commonly create this small options array inline. Depend on the
   // layout-relevant shape instead of that array identity, otherwise every
   // unrelated inspector render forces synchronous offset measurements.
@@ -66,33 +77,64 @@ export function Segmented<T extends string>({
     if (!container) {
       return undefined;
     }
-    /** Measure the selected option relative to the control's padding box. */
-    const measure = () => {
+    /**
+     * Queue the selected option's box for the shared read phase.
+     *
+     * Layout metrics, not client rects: a dialog that is still scaling in
+     * reports transformed rectangles, and a width taken from one would be
+     * permanently too small. The option's offset parent is the positioned
+     * options box, so these values are already in the control's own pixels.
+     */
+    const readSelected = () => {
       const selected = container.querySelector<HTMLElement>(".redux-segmented-option.is-selected");
       if (!selected) {
-        setThumb(null);
-        return;
+        return null;
       }
-      // Layout metrics, not client rects: a dialog that is still scaling in
-      // reports transformed rectangles, and a width taken from one would be
-      // permanently too small. The option's offset parent is the positioned
-      // options box, so these values are already in the control's own pixels.
-      const next = {
-        x: selected.offsetLeft,
-        width: selected.offsetWidth,
-      };
-      setThumb((previous) =>
-        previous && previous.x === next.x && previous.width === next.width ? previous : next,
-      );
+      const width = selected.offsetWidth;
+      // A pane that is still hidden measures zero: publishing that would
+      // place the fill at nothing and animate it open when the pane shows.
+      return width > 0 ? { x: selected.offsetLeft, width } : null;
+    };
+    if (firstMeasure.current) {
+      const initial = readSelected();
+      if (initial) {
+        firstMeasure.current = false;
+        setThumb(initial);
+      }
+    }
+    const measure = () => {
+      scheduleMeasure(measureOwner, readSelected, (next) => {
+        if (!next) {
+          return;
+        }
+        firstMeasure.current = false;
+        setThumb((previous) =>
+          previous && previous.x === next.x && previous.width === next.width ? previous : next,
+        );
+      });
     };
     measure();
     if (typeof ResizeObserver === "undefined") {
-      return undefined;
+      return () => cancelMeasure(measureOwner);
     }
     const observer = new ResizeObserver(measure);
     observer.observe(container);
-    return () => observer.disconnect();
-  }, [optionLayoutKey, value]);
+    return () => {
+      observer.disconnect();
+      cancelMeasure(measureOwner);
+    };
+  }, [optionLayoutKey, measureOwner, value]);
+  // Two frames of stillness before the fill may animate: the first measurement
+  // can still be a pre-layout guess that the resize observer corrects.
+  useLayoutEffect(() => {
+    if (!thumb || !instant) {
+      return undefined;
+    }
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setInstant(false));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [thumb, instant]);
 
   return (
     <div ref={containerRef} className={`redux-segmented ${className}`}>
@@ -107,6 +149,7 @@ export function Segmented<T extends string>({
           <span
             className="redux-segmented-thumb"
             aria-hidden="true"
+            data-instant={instant ? "true" : undefined}
             style={{ transform: `translateX(${thumb.x}px)`, width: `${thumb.width}px` }}
           />
         )}

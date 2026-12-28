@@ -6,6 +6,7 @@
  * and note continuations into RPE events. The writer lives in `pec.ts`.
  */
 import { type JudgeLine } from "../chart.ts";
+import { NOTE_ABOVE, NOTE_BELOW, isAboveFlag } from "../noteDirection.ts";
 import { fromNumber } from "../timing/beat.ts";
 import {
   PEC_MAX_LINES,
@@ -282,7 +283,7 @@ export function parsePecChart(
           start: values[1],
           end: values[1],
           x: values[2],
-          above: values[3] === 1 ? 1 : 2,
+          above: isAboveFlag(values[3]) ? NOTE_ABOVE : NOTE_BELOW,
           fake: values[4] === 1 ? 1 : 0,
           speed: 1,
           size: 1,
@@ -301,7 +302,7 @@ export function parsePecChart(
           start: values[1],
           end: values[2],
           x: values[3],
-          above: values[4] === 1 ? 1 : 2,
+          above: isAboveFlag(values[4]) ? NOTE_ABOVE : NOTE_BELOW,
           fake: values[5] === 1 ? 1 : 0,
           speed: 1,
           size: 1,

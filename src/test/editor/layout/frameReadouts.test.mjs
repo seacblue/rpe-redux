@@ -13,14 +13,19 @@ import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 
 test("transport throttles high-refresh playback samples to 30 Hz", () => {
   const progress = createProgressState();
-  const readouts = createFrameReadouts({ progress, audio: { playing: true, time: 0 } }, {});
+  let playheadAudioSeconds = 0;
+  const readouts = createFrameReadouts(
+    { progress, audio: { playing: true }, playheadAudioSeconds: () => playheadAudioSeconds },
+    {},
+  );
   const tempo = { points: [{ beat: 0, secondsPerBeat: 0.5 }] };
   let publications = 0;
   progress.snapshot.subscribe(() => publications++);
   for (let frame = 1; frame <= 144; frame++) {
     const timestamp = (frame * 1000) / 144;
     const chartSeconds = frame / 144;
-    readouts.publishProgress(timestamp, chartSeconds, chartSeconds + 0.2, tempo, chartSeconds * 2);
+    playheadAudioSeconds = chartSeconds + 0.2;
+    readouts.publishProgress(timestamp, chartSeconds, tempo, chartSeconds * 2);
   }
   assert.equal(PROGRESS_REFRESH_HZ, 30);
   assert.ok(publications >= 28 && publications <= 31, `published ${publications} times`);
@@ -33,17 +38,39 @@ test("transport throttles high-refresh playback samples to 30 Hz", () => {
 
 test("progress samples publish immediately while paused or seeking", () => {
   const progress = createProgressState();
-  const readouts = createFrameReadouts({ progress, audio: { playing: false, time: 0 } }, {});
+  let playheadAudioSeconds = 0;
+  const readouts = createFrameReadouts(
+    { progress, audio: { playing: false }, playheadAudioSeconds: () => playheadAudioSeconds },
+    {},
+  );
   const tempo = { points: [{ beat: 0, secondsPerBeat: 0.5 }] };
   let publications = 0;
   progress.snapshot.subscribe(() => publications++);
   for (let frame = 1; frame <= 5; frame++) {
-    readouts.publishProgress(frame, frame / 100, frame / 100, tempo, frame);
+    playheadAudioSeconds = frame / 100;
+    readouts.publishProgress(frame, frame / 100, tempo, frame);
   }
   assert.equal(publications, 5);
   assert.equal(progressPublishDue(10, 9.99, false), true);
   assert.equal(progressPublishDue(10, 10 - 1000 / 30, true), true);
   assert.equal(progressPublishDue(10, 10, true), false);
+});
+
+test("the scrubber follows the canonical visible playhead audio position", () => {
+  const progress = createProgressState();
+  const readouts = createFrameReadouts(
+    {
+      progress,
+      audio: { playing: true, time: 10 },
+      playheadAudioSeconds: () => 10.052,
+    },
+    {},
+  );
+  const tempo = { points: [{ beat: 0, secondsPerBeat: 0.5 }] };
+
+  readouts.publishProgress(1, 10.052, tempo, 20.104);
+
+  assert.equal(progress.snapshot.get().time, 10.052);
 });
 
 test("playhead is scheduled when its time advances and skipped when it does not", () => {

@@ -1,9 +1,10 @@
 /**
  * Shared draggable floating panel chrome for compact editor surfaces.
  *
- * The primitive owns the title-bar drag contract, viewport clamping, and the
- * header/body/footer structure. Callers own the panel content and persistence
- * of the position they receive from `onPositionChange`.
+ * The primitive owns the title-bar drag contract, viewport clamping, window
+ * resize containment, keyboard resizing, and header/body/footer structure.
+ * Callers own the panel content and persistence of the position they receive
+ * from `onPositionChange`.
  */
 import {
   forwardRef,
@@ -14,12 +15,23 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { clampFloatingPanelPosition } from "./floatingPanelPlacement.ts";
+import {
+  clampFloatingPanelPosition,
+  clampFloatingPanelSize,
+  clampFloatingPanelSizeAtPosition,
+  type FloatingPanelSizeBounds,
+} from "./floatingPanelPlacement.ts";
 
 /** A viewport-relative position for a floating panel. */
 export interface FloatingPanelPosition {
   left: number;
   top: number;
+}
+
+/** A viewport-relative panel size. */
+export interface FloatingPanelSize {
+  width: number;
+  height: number;
 }
 
 /** Props for a compact panel with a draggable title bar and optional footer. */
@@ -29,11 +41,18 @@ export interface FloatingPanelProps {
   footer?: ReactNode;
   className?: string;
   style?: CSSProperties;
+  defaultPosition?: FloatingPanelPosition;
+  defaultSize?: FloatingPanelSize;
   position?: FloatingPanelPosition;
+  size?: FloatingPanelSize;
   onPositionChange?: (position: FloatingPanelPosition) => void;
+  onSizeChange?: (size: FloatingPanelSize) => void;
+  sizeBounds?: FloatingPanelSizeBounds;
+  resizeLabel?: string;
   /** Keep the panel below a host-owned top bar while it is being dragged. */
   safeTop?: number;
   role?: HTMLAttributes<HTMLDivElement>["role"];
+  "data-state"?: "open" | "closing";
   "aria-label"?: string;
   onPointerDown?: (event: ReactPointerEvent<HTMLDivElement>) => void;
 }
@@ -43,6 +62,15 @@ interface DragState {
   offsetX: number;
   offsetY: number;
 }
+
+interface ResizeState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startSize: FloatingPanelSize;
+}
+
+const DEFAULT_MIN_SIZE: FloatingPanelSize = { width: 280, height: 180 };
 
 /** Read the host chrome inset shared by every draggable floating surface. */
 function floatingPanelSafeTop(): number {
@@ -55,7 +83,27 @@ function floatingPanelSafeTop(): number {
   return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
 
-/** Shared floating panel with one drag implementation for all panel owners. */
+/** Capture a pointer safely even when triggered by synthetic test events. */
+function trySetPointerCapture(target: HTMLElement, pointerId: number): void {
+  try {
+    target.setPointerCapture?.(pointerId);
+  } catch {
+    // Synthetic pointer events in unit environments may not register active pointers.
+  }
+}
+
+/** Release a captured pointer only while it is still held by the target element. */
+function tryReleasePointerCapture(target: HTMLElement, pointerId: number): void {
+  try {
+    if (target.hasPointerCapture?.(pointerId)) {
+      target.releasePointerCapture(pointerId);
+    }
+  } catch {
+    // Ignore already-released capture states on blur or detach.
+  }
+}
+
+/** Shared floating panel with one drag and resize implementation for all panel owners. */
 export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(function FloatingPanel(
   {
     title,
@@ -63,10 +111,17 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
     footer,
     className = "",
     style,
+    defaultPosition,
+    defaultSize,
     position,
+    size,
     onPositionChange,
+    onSizeChange,
+    sizeBounds,
+    resizeLabel = "Resize panel",
     safeTop,
     role = "dialog",
+    "data-state": dataState,
     "aria-label": ariaLabel,
     onPointerDown,
   },
@@ -74,7 +129,23 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
 ) {
   const panel = useRef<HTMLDivElement>(null);
   const drag = useRef<DragState | null>(null);
+  const resize = useRef<ResizeState | null>(null);
   const removeDragListeners = useRef<(() => void) | null>(null);
+  const positionRef = useRef<FloatingPanelPosition | undefined>(position ?? defaultPosition);
+  const sizeRef = useRef<FloatingPanelSize | undefined>(size ?? defaultSize);
+  const onPositionChangeRef = useRef(onPositionChange);
+  const onSizeChangeRef = useRef(onSizeChange);
+  const sizeBoundsRef = useRef(sizeBounds);
+  const safeTopRef = useRef(safeTop);
+
+  positionRef.current = position ?? defaultPosition;
+  sizeRef.current = size ?? defaultSize;
+  onPositionChangeRef.current = onPositionChange;
+  onSizeChangeRef.current = onSizeChange;
+  sizeBoundsRef.current = sizeBounds;
+  safeTopRef.current = safeTop;
+
+  const resolveSafeTop = () => safeTopRef.current ?? floatingPanelSafeTop();
   const safeTopInset = safeTop ?? floatingPanelSafeTop();
 
   useEffect(
@@ -84,15 +155,69 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
     [],
   );
 
+  // Re-clamp floating panels when the host window shrinks so they never strand off-screen.
+  useEffect(() => {
+    const handleWindowResize = () => {
+      const element = panel.current;
+      if (!element) {
+        return;
+      }
+      const currentSafeTop = resolveSafeTop();
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      const usableHeight = Math.max(0, viewport.height - currentSafeTop);
+      let effectiveSize: FloatingPanelSize = {
+        width: element.offsetWidth || sizeRef.current?.width || 0,
+        height: element.offsetHeight || sizeRef.current?.height || 0,
+      };
+      if (sizeRef.current && onSizeChangeRef.current) {
+        const clampedSize = clampFloatingPanelSize(
+          sizeRef.current,
+          sizeBoundsRef.current ?? { min: DEFAULT_MIN_SIZE },
+          { width: viewport.width, height: usableHeight },
+        );
+        effectiveSize = clampedSize;
+        if (
+          clampedSize.width !== sizeRef.current.width ||
+          clampedSize.height !== sizeRef.current.height
+        ) {
+          onSizeChangeRef.current(clampedSize);
+        }
+      }
+      if (onPositionChangeRef.current) {
+        const bounds = element.getBoundingClientRect();
+        const currentPos = positionRef.current ?? { left: bounds.left, top: bounds.top };
+        const clampedPos = clampFloatingPanelPosition(
+          currentPos.left,
+          currentPos.top,
+          effectiveSize,
+          currentSafeTop,
+          viewport,
+        );
+        if (clampedPos.left !== currentPos.left || clampedPos.top !== currentPos.top) {
+          onPositionChangeRef.current(clampedPos);
+        }
+      }
+    };
+    window.addEventListener("resize", handleWindowResize);
+    return () => window.removeEventListener("resize", handleWindowResize);
+  }, []);
+
   /** Start tracking a primary-button drag from the shared title bar. */
   const beginDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || !onPositionChange) {
+      return;
+    }
+    if (
+      event.target instanceof Element &&
+      event.target.closest("button, input, select, textarea, a, [role='button']")
+    ) {
       return;
     }
     const element = panel.current;
     if (!element) {
       return;
     }
+    const header = event.currentTarget;
     const bounds = element.getBoundingClientRect();
     const pointerId = event.pointerId;
     drag.current = {
@@ -100,34 +225,47 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
       offsetX: event.clientX - bounds.left,
       offsetY: event.clientY - bounds.top,
     };
+    trySetPointerCapture(header, pointerId);
     event.preventDefault();
     const move = (moveEvent: PointerEvent) => {
       const current = drag.current;
       const currentPanel = panel.current;
-      if (!current || current.pointerId !== moveEvent.pointerId || !currentPanel) {
+      const publishPosition = onPositionChangeRef.current;
+      if (
+        !current ||
+        current.pointerId !== moveEvent.pointerId ||
+        !currentPanel ||
+        !publishPosition
+      ) {
         return;
       }
-      onPositionChange(
+      publishPosition(
         clampFloatingPanelPosition(
           moveEvent.clientX - current.offsetX,
           moveEvent.clientY - current.offsetY,
           { width: currentPanel.offsetWidth, height: currentPanel.offsetHeight },
-          safeTopInset,
+          resolveSafeTop(),
           { width: window.innerWidth, height: window.innerHeight },
         ),
       );
+    };
+    const stopDrag = () => {
+      drag.current = null;
+      tryReleasePointerCapture(header, pointerId);
+      removeDragListeners.current?.();
     };
     const finish = (finishEvent: PointerEvent) => {
       if (finishEvent.pointerId !== pointerId) {
         return;
       }
-      drag.current = null;
-      removeDragListeners.current?.();
+      stopDrag();
     };
     const cleanup = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("blur", stopDrag);
+      tryReleasePointerCapture(header, pointerId);
       if (removeDragListeners.current === cleanup) {
         removeDragListeners.current = null;
       }
@@ -137,11 +275,98 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", stopDrag);
+  };
+
+  /** Start resizing from the lower-right handle while preserving panel bounds. */
+  const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !onSizeChange) {
+      return;
+    }
+    const element = panel.current;
+    if (!element) {
+      return;
+    }
+    const handle = event.currentTarget;
+    const bounds = element.getBoundingClientRect();
+    const pointerId = event.pointerId;
+    const initialSize = sizeRef.current ?? { width: bounds.width, height: bounds.height };
+    resize.current = {
+      pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startSize: initialSize,
+    };
+    trySetPointerCapture(handle, pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+    const move = (moveEvent: PointerEvent) => {
+      const current = resize.current;
+      const publishSize = onSizeChangeRef.current;
+      if (!current || current.pointerId !== moveEvent.pointerId || !publishSize) {
+        return;
+      }
+      const currentSafeTop = resolveSafeTop();
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      const usableHeight = Math.max(0, viewport.height - currentSafeTop);
+      const liveRect = panel.current?.getBoundingClientRect() ?? bounds;
+      const currentPosition = positionRef.current ?? { left: liveRect.left, top: liveRect.top };
+      const next = clampFloatingPanelSize(
+        {
+          width: current.startSize.width + moveEvent.clientX - current.startX,
+          height: current.startSize.height + moveEvent.clientY - current.startY,
+        },
+        sizeBoundsRef.current ?? { min: DEFAULT_MIN_SIZE },
+        { width: viewport.width, height: usableHeight },
+      );
+      const anchoredNext = clampFloatingPanelSizeAtPosition(
+        next,
+        sizeBoundsRef.current ?? { min: DEFAULT_MIN_SIZE },
+        currentPosition,
+        currentSafeTop,
+        viewport,
+      );
+      publishSize(anchoredNext);
+    };
+    const stopResize = () => {
+      resize.current = null;
+      tryReleasePointerCapture(handle, pointerId);
+      removeDragListeners.current?.();
+    };
+    const finish = (finishEvent: PointerEvent) => {
+      if (finishEvent.pointerId !== pointerId) {
+        return;
+      }
+      stopResize();
+    };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("blur", stopResize);
+      tryReleasePointerCapture(handle, pointerId);
+      if (removeDragListeners.current === cleanup) {
+        removeDragListeners.current = null;
+      }
+    };
+    removeDragListeners.current?.();
+    removeDragListeners.current = cleanup;
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    window.addEventListener("blur", stopResize);
   };
 
   const panelStyle: CSSProperties = {
+    maxWidth: "100vw",
+    maxHeight: `calc(100vh - ${safeTopInset}px)`,
     ...style,
-    ...(position ? { left: position.left, top: position.top } : {}),
+    ...((position ?? defaultPosition)
+      ? { left: (position ?? defaultPosition)?.left, top: (position ?? defaultPosition)?.top }
+      : {}),
+    ...((size ?? defaultSize)
+      ? { width: (size ?? defaultSize)?.width, height: (size ?? defaultSize)?.height }
+      : {}),
   };
 
   return (
@@ -157,6 +382,7 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
       className={`redux-floating-panel ${className}`.trim()}
       style={panelStyle}
       role={role}
+      data-state={dataState}
       aria-label={ariaLabel}
       onPointerDown={onPointerDown}
     >
@@ -172,6 +398,58 @@ export const FloatingPanel = forwardRef<HTMLDivElement, FloatingPanelProps>(func
       </div>
       <div className="redux-floating-panel-body">{children}</div>
       {footer ? <div className="redux-floating-panel-footer">{footer}</div> : null}
+      {onSizeChange ? (
+        <div
+          className="redux-floating-panel-resize-handle"
+          role="separator"
+          aria-label={resizeLabel}
+          tabIndex={0}
+          onPointerDown={beginResize}
+          onKeyDown={(event) => {
+            if (!onSizeChange) {
+              return;
+            }
+            const element = panel.current;
+            const baseSize =
+              sizeRef.current ??
+              (element ? { width: element.offsetWidth, height: element.offsetHeight } : null);
+            if (!baseSize) {
+              return;
+            }
+            const step = event.shiftKey ? 32 : 8;
+            const delta =
+              event.key === "ArrowRight" || event.key === "ArrowDown"
+                ? step
+                : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                  ? -step
+                  : 0;
+            if (!delta) {
+              return;
+            }
+            event.preventDefault();
+            const currentSafeTop = resolveSafeTop();
+            const viewport = { width: window.innerWidth, height: window.innerHeight };
+            const next = clampFloatingPanelSizeAtPosition(
+              {
+                width:
+                  baseSize.width +
+                  (event.key === "ArrowRight" || event.key === "ArrowLeft" ? delta : 0),
+                height:
+                  baseSize.height +
+                  (event.key === "ArrowDown" || event.key === "ArrowUp" ? delta : 0),
+              },
+              sizeBounds ?? { min: DEFAULT_MIN_SIZE },
+              positionRef.current ?? {
+                left: element?.getBoundingClientRect().left ?? 0,
+                top: element?.getBoundingClientRect().top ?? currentSafeTop,
+              },
+              currentSafeTop,
+              viewport,
+            );
+            onSizeChange(next);
+          }}
+        />
+      ) : null}
     </div>
   );
 });

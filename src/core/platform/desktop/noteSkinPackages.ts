@@ -7,6 +7,7 @@
  * the one module feature code calls, so the host split stays here.
  */
 import { invoke } from "@tauri-apps/api/core";
+import { bytesToBase64 } from "../../utils/base64.ts";
 import { isDesktop } from "../environment.ts";
 import {
   BUILTIN_NOTE_SKIN_PACKAGE_ID,
@@ -117,7 +118,7 @@ async function scanExternalNoteSkins(): Promise<void> {
 /** One package read from the host: its bytes and the root they came from. */
 export interface ExternalNoteSkinPackage {
   readonly files: Map<string, Uint8Array>;
-  /** Root the package lives in; `portable` is the writable user library. */
+  /** Root the package lives in; `portable` is the writable user documentStore. */
   readonly source: "portable" | "resource";
 }
 
@@ -141,7 +142,10 @@ export async function readExternalNoteSkin(id: string): Promise<ExternalNoteSkin
       Uint8Array.from(binary, (character) => character.charCodeAt(0)),
     );
   }
-  return { files, source: payload.source === "resource" ? "resource" : "portable" };
+  return {
+    files,
+    source: payload.source === "resource" ? "resource" : "portable",
+  };
 }
 
 /** The package id the host designates as the built-in note skin. */
@@ -149,18 +153,8 @@ export async function builtinNoteSkinPackageId(): Promise<string> {
   return isDesktop() ? invoke<string>("builtin_note_skin_id") : BUILTIN_NOTE_SKIN_PACKAGE_ID;
 }
 
-/** Encode package bytes for the guarded native install command. */
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let offset = 0; offset < bytes.length; offset += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
-  }
-  return btoa(binary);
-}
-
 /**
- * Validate and install a Phira package into the writable skin library.
+ * Validate and install a Phira package into the writable skin documentStore.
  *
  * Passing `id` overwrites that folder, which is how the workbench saves an
  * existing package: an edited built-in keeps the built-in package id, so the
@@ -177,7 +171,10 @@ export async function installPhiraNoteSkin(
   const manifest = parseNoteSkin(files, options);
   const targetId = id ?? manifest.id ?? packageSlugWithHash(manifest.name);
   if (isDesktop()) {
-    const payload = [...files].map(([name, bytes]) => ({ name, data: base64(bytes) }));
+    const payload = [...files].map(([name, bytes]) => ({
+      name,
+      data: bytesToBase64(bytes),
+    }));
     await invoke<string>("install_note_skin", { id: targetId, files: payload });
   } else {
     await installBrowserNoteSkin(targetId, manifest.name, files);
@@ -190,7 +187,7 @@ export async function installPhiraNoteSkin(
 }
 
 /**
- * Remove one installed package from the writable skin library.
+ * Remove one installed package from the writable skin documentStore.
  *
  * Removing a built-in override restores the shipped package; the runtime then
  * re-reads the built-in id and announces the change.

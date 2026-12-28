@@ -1,6 +1,7 @@
 /** Simplified Chinese catalog for context-free words shared across every surface. */
 export default {
   "common.appName": "RPE Redux",
+  "common.extensionField.source": "来自插件 {owner}",
 
   "common.action.cancel": "取消",
   "common.action.previous": "上一步",

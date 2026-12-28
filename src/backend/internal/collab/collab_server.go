@@ -1245,12 +1245,13 @@ func (s *Server) handleTransaction(socket *collabSocket, connection *collabConn,
 			changePayload = collabChangesFrom(changePayload)
 		}
 	}
-	committed, failure := s.rooms.commit(
+	committed, failure := s.rooms.commitWithOrigin(
 		connection.memberID,
 		transactionID,
 		label,
 		changePayload,
 		collabStringField(message, "undoOf"),
+		collabStringField(message, "originKind"),
 		collabStringList(message["lockIds"]),
 	)
 	if failure != nil {
@@ -1295,6 +1296,9 @@ func (s *Server) handleTransaction(socket *collabSocket, connection *collabConn,
 	}
 	if committed.UndoOf != "" {
 		payload["undoOf"] = committed.UndoOf
+	}
+	if committed.OriginKind != "" {
+		payload["originKind"] = committed.OriginKind
 	}
 	if committed.Replay {
 		// A retry gets the original result only on the requesting socket; other

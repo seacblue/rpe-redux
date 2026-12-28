@@ -4,7 +4,7 @@
  * Resolves only after the host-side health check passes.
  */
 import { invoke } from "@tauri-apps/api/core";
-import { setLibraryInstanceId } from "../../global/library/instances.ts";
+import { setProjectInstanceId } from "../../global/documentStore/instances.ts";
 import { isDesktop } from "../environment.ts";
 
 /**
@@ -24,6 +24,6 @@ export async function prepareBackendInstance(): Promise<void> {
   }
   const id = await invoke<string>("backend_instance_id").catch(() => null);
   if (id) {
-    setLibraryInstanceId(id);
+    setProjectInstanceId(id);
   }
 }

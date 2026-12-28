@@ -10,7 +10,7 @@
  */
 
 import type { JudgeLineNote, LineEventLayer, LineEventValue } from "../../global/chart/chart.ts";
-import { beatValue, isOrderedBeatRange } from "../../global/chart/timing/beat.ts";
+import { beatValue } from "../../global/chart/timing/beat.ts";
 import type { TimelineEventLayer, TimelineNote } from "./types.ts";
 
 /** The time projection used when a timeline object has no positive duration. */
@@ -68,24 +68,136 @@ export function hasNonPositiveRange(
   return beatValue(endTime) <= beatValue(startTime);
 }
 
-/** Whether a note is allowed to reach the timeline renderer. */
-export function isTimelineNoteRenderable(
-  note: Pick<JudgeLineNote, "type" | "startTime" | "endTime">,
+/**
+ * Read a dense beat triple as a finite numeric beat, or `null` when malformed.
+ *
+ * Rejects sparse array holes and prototype-inherited indices so malformed chart
+ * payloads cannot leak `NaN` or inherited values into timeline indexes.
+ */
+export function readTimelineBeatValue(value: unknown): number | null {
+  if (
+    !Array.isArray(value) ||
+    value.length !== 3 ||
+    !Object.hasOwn(value, 0) ||
+    !Object.hasOwn(value, 1) ||
+    !Object.hasOwn(value, 2)
+  ) {
+    return null;
+  }
+  const whole = value[0];
+  const numerator = value[1];
+  const denominator = value[2];
+  if (
+    !Number.isSafeInteger(whole) ||
+    !Number.isSafeInteger(numerator) ||
+    !Number.isSafeInteger(denominator) ||
+    denominator <= 0
+  ) {
+    return null;
+  }
+  return whole + numerator / denominator;
+}
+
+/**
+ * Fill a reusable render range for one timeline note without mutating it.
+ *
+ * Non-Hold notes (`Number(note.type) !== 2`) project as point notes
+ * (`end = start`, `invalid = false`) and never read `note.endTime`. Hold notes
+ * (`Number(note.type) === 2`) project through the same positive-span rule as
+ * {@link timelineRenderRangeInto}, giving zero-length and reversed Holds a
+ * one-division invalid-range stub. Returns `false` and writes a zeroed invalid
+ * range when the note or a required beat tuple is malformed.
+ */
+export function timelineNoteRenderRangeInto(
+  note:
+    | { readonly type?: unknown; readonly startTime?: unknown; readonly endTime?: unknown }
+    | null
+    | undefined,
+  gridCount: number,
+  target: TimelineRenderRange,
 ): boolean {
-  return note.type === 2 || isOrderedBeatRange(note.startTime, note.endTime);
+  if (!note || typeof note !== "object") {
+    target.start = 0;
+    target.end = 0;
+    target.invalid = true;
+    return false;
+  }
+  const start = readTimelineBeatValue(note.startTime);
+  if (start === null) {
+    target.start = 0;
+    target.end = 0;
+    target.invalid = true;
+    return false;
+  }
+  if (Number(note.type) !== 2) {
+    target.start = start;
+    target.end = start;
+    target.invalid = false;
+    return true;
+  }
+  const end = readTimelineBeatValue(note.endTime);
+  if (end === null) {
+    target.start = 0;
+    target.end = 0;
+    target.invalid = true;
+    return false;
+  }
+  target.start = start;
+  target.end = end;
+  target.invalid = false;
+  if (end > start) {
+    return true;
+  }
+  const divisions = Number.isFinite(gridCount) ? Math.max(1, Math.round(gridCount)) : 1;
+  target.end = start + 1 / divisions;
+  target.invalid = true;
+  return true;
+}
+
+/**
+ * Whether a note is allowed to reach the timeline renderer.
+ *
+ * Non-Hold notes (`Number(note.type) !== 2`) require only a valid dense
+ * `startTime` and never read `note.endTime`. Hold notes (`Number(note.type) === 2`)
+ * require valid dense `startTime` and `endTime`, keeping reversed and
+ * zero-length Holds renderable so the timeline can paint their error hatch.
+ */
+export function isTimelineNoteRenderable(
+  note:
+    | { readonly type?: unknown; readonly startTime?: unknown; readonly endTime?: unknown }
+    | null
+    | undefined,
+): boolean {
+  if (!note || typeof note !== "object") {
+    return false;
+  }
+  if (readTimelineBeatValue(note.startTime) === null) {
+    return false;
+  }
+  if (Number(note.type) === 2) {
+    return readTimelineBeatValue(note.endTime) !== null;
+  }
+  return true;
 }
 
 /** The note as the timeline draws it: the owned position lives on the view. */
 /** Narrows a note to the timeline shape, which requires a finite `positionX`. */
 function assertTimelineNote(note: JudgeLineNote): asserts note is TimelineNote {
-  if (!Number.isFinite(note.positionX)) {
+  if (!note || typeof note !== "object" || !Number.isFinite(note.positionX)) {
     throw new TypeError("Timeline notes require a finite positionX");
   }
 }
 
-/** Narrows every note in an array to the timeline shape. */
+/** Narrows every present note in an array to the timeline shape, skipping holes. */
 function assertTimelineNotes(notes: JudgeLineNote[]): asserts notes is TimelineNote[] {
-  for (const note of notes) {
+  for (let index = 0; index < notes.length; index += 1) {
+    if (!Object.hasOwn(notes, index)) {
+      continue;
+    }
+    const note = notes[index];
+    if (note === null || note === undefined) {
+      continue;
+    }
     assertTimelineNote(note);
   }
 }

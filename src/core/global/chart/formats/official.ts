@@ -14,13 +14,14 @@ import {
   type JudgeLineEvent,
   type JudgeLineNote,
   lineParentIndex,
-  noteIsAbove,
 } from "../chart.ts";
+import { noteIsAbove, NOTE_ABOVE, NOTE_BELOW } from "../noteDirection.ts";
 import { CONTROL_TRACKS } from "../chartTracks.ts";
 import { judgeLineTraits } from "../line/lineTraits.ts";
+import { noteIsFake } from "../optionalFeatures.ts";
 import { SceneRuntime } from "../runtime/scene.ts";
 import { beatValue } from "../timing/beat.ts";
-import { TempoMap } from "../timing/tempo.ts";
+import { TempoMap, tempoForBpmFactor, type TempoSource } from "../timing/tempo.ts";
 import { isRecord } from "../../../utils/guards.ts";
 import {
   OFFICIAL_NOTE_TO_RPE,
@@ -44,6 +45,15 @@ import {
   updateNoteCount,
 } from "./common.ts";
 import { LinearTrack, MoveTrack, SpeedTrack } from "./sampling.ts";
+import {
+  chartSeconds,
+  forEachNoteSpan,
+  noteTimeSpan,
+  ownChartLines,
+  resolveRpeNoteType,
+  shadowProp,
+  type IndexedJudgeLine,
+} from "./exportShared.ts";
 
 /** Official time units per beat (the format divides a beat into 32 steps). */
 const OFFICIAL_UNITS_PER_BEAT = 32;
@@ -135,9 +145,9 @@ function decodeVersionOne(value: number): { x: number; y: number } {
   return { x, y: (rawY < 0 ? rawY + 1000 : rawY) / 520 };
 }
 
-/** Convert one official time value into an RPE beat at the selected base BPM. */
-function officialTimeToBeat(time: number, lineBpm: number, baseBpm: number): number {
-  return (time * baseBpm) / (OFFICIAL_UNITS_PER_BEAT * lineBpm);
+/** Convert one official time value into the line's authored beat axis. */
+function officialTimeToBeat(time: number): number {
+  return time / OFFICIAL_UNITS_PER_BEAT;
 }
 
 /** Detect whether a chart stores note X as -9..9 or as 0..18. */
@@ -178,7 +188,7 @@ function officialYToRpe(value: number): number {
 /** Parse the notes from one official note list. */
 function parseNotes(
   rawNotes: unknown,
-  above: 1 | 2,
+  above: typeof NOTE_ABOVE | typeof NOTE_BELOW,
   center: number,
   timeToBeat: (time: number) => number,
   warnings: WarningLog,
@@ -215,7 +225,7 @@ function parseLine(
   warnings: WarningLog,
 ): PendingLine {
   const bpm = positiveNumber(raw.bpm, baseBpm);
-  const toBeat = (time: number): number => officialTimeToBeat(time, bpm, baseBpm);
+  const toBeat = (time: number): number => officialTimeToBeat(time);
   const layer = emptyLayer();
 
   for (const entry of Array.isArray(raw.judgeLineMoveEvents) ? raw.judgeLineMoveEvents : []) {
@@ -295,8 +305,8 @@ function parseLine(
   }
 
   const notes = [
-    ...parseNotes(raw.notesAbove, 1, center, toBeat, warnings),
-    ...parseNotes(raw.notesBelow, 2, center, toBeat, warnings),
+    ...parseNotes(raw.notesAbove, NOTE_ABOVE, center, toBeat, warnings),
+    ...parseNotes(raw.notesBelow, NOTE_BELOW, center, toBeat, warnings),
   ];
   return { bpm, notes, layer };
 }
@@ -307,8 +317,14 @@ function fillFallback(events: JudgeLineEvent[], value: number, endBeat: number):
 }
 
 /** Complete a pending line once the chart end is known. */
-function finishLine(pending: PendingLine, index: number, endBeat: number): JudgeLine {
+function finishLine(
+  pending: PendingLine,
+  index: number,
+  endBeat: number,
+  baseBpm: number,
+): JudgeLine {
   const line = makeLine(`Line ${index + 1}`, index, pending.layer);
+  line.bpmfactor = baseBpm / pending.bpm;
   line.eventLayers![0] = {
     moveXEvents: fillFallback(pending.layer.moveXEvents ?? [], 0, endBeat),
     moveYEvents: fillFallback(pending.layer.moveYEvents ?? [], 0, endBeat),
@@ -356,7 +372,7 @@ export function parseOfficialChart(
       endBeat = Math.max(endBeat, beatValue(note.endTime));
     }
   }
-  const lines = pending.map((line, index) => finishLine(line, index, endBeat));
+  const lines = pending.map((line, index) => finishLine(line, index, endBeat, baseBpm));
   const chart = makeChart(
     metadata,
     baseBpm,
@@ -380,8 +396,8 @@ interface LineSampleBuilder {
 }
 
 /** Create the builders for every exported line. */
-function createBuilders(chart: Chart, indices: readonly number[]): LineSampleBuilder[] {
-  return indices.map((index) => ({
+function createBuilders(entries: readonly Pick<IndexedJudgeLine, "index">[]): LineSampleBuilder[] {
+  return entries.map(({ index }) => ({
     index,
     move: new MoveTrack(),
     rotate: new LinearTrack(),
@@ -399,7 +415,13 @@ function pushFrame(
   builder: LineSampleBuilder,
   time: number,
   seconds: number,
-  state: { x: number; y: number; rotation: number; alpha: number; floor: number },
+  state: {
+    x: number;
+    y: number;
+    rotation: number;
+    alpha: number;
+    floor: number;
+  },
 ): void {
   builder.move.push(
     time,
@@ -430,26 +452,13 @@ function pushFrame(
   builder.lastFloor = state.floor;
 }
 
-/** The maximum chart time in seconds, using each line's own BPM factor. */
-function chartSeconds(chart: Chart, tempo: TempoMap): number {
-  let maximum = 0;
-  for (const line of chart.judgeLineList ?? []) {
-    for (const layer of [...(line.eventLayers ?? []), line.extended]) {
-      for (const event of Object.values(layer ?? {})) {
-        for (const entry of event ?? []) {
-          maximum = Math.max(maximum, tempo.seconds(entry.endTime));
-        }
-      }
-    }
-    for (const note of line.notes ?? []) {
-      maximum = Math.max(maximum, tempo.seconds(note.endTime));
-    }
-  }
-  return maximum;
-}
-
 /** Collect the sample times used by the exporter, in official time units. */
-function sampleTimes(chart: Chart, tempo: TempoMap, baseBpm: number, maxUnits: number): number[] {
+function sampleTimes(
+  entries: readonly IndexedJudgeLine[],
+  tempo: TempoSource,
+  baseBpm: number,
+  maxUnits: number,
+): number[] {
   const times = new Set<number>();
   const step = Math.max(1, Math.ceil(maxUnits / MAX_OFFICIAL_GRID_SAMPLES));
   for (let unit = 0; unit <= maxUnits; unit += step) {
@@ -461,19 +470,22 @@ function sampleTimes(chart: Chart, tempo: TempoMap, baseBpm: number, maxUnits: n
       times.add(roundNumber((seconds * baseBpm) / 1.875, 6));
     }
   };
-  for (const line of chart.judgeLineList ?? []) {
+  for (const { line } of entries) {
+    const lineTempo = tempoForBpmFactor(tempo, line.bpmfactor ?? 1);
     for (const layer of [...(line.eventLayers ?? []), line.extended]) {
       for (const events of Object.values(layer ?? {})) {
         for (const event of events ?? []) {
-          add(tempo.seconds(event.startTime));
-          add(tempo.seconds(event.endTime));
+          add(lineTempo.seconds(event.startTime));
+          add(lineTempo.seconds(event.endTime));
         }
       }
     }
-    for (const note of line.notes ?? []) {
-      add(tempo.seconds(note.startTime));
-      add(tempo.seconds(note.endTime));
-    }
+    forEachNoteSpan(line, lineTempo, (span) => {
+      add(span.start);
+      if (span.end > span.start) {
+        add(span.end);
+      }
+    });
   }
   return [...times].sort((left, right) => left - right);
 }
@@ -482,16 +494,16 @@ function sampleTimes(chart: Chart, tempo: TempoMap, baseBpm: number, maxUnits: n
 export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
   const tempo = new TempoMap(chart.BPMList);
   const baseBpm = positiveNumber(tempo.points[0] ? 60 / tempo.points[0].secondsPerBeat : 120, 120);
-  const lines = chart.judgeLineList ?? [];
+  const { entries, compileLines } = ownChartLines(chart);
   const warnings = new WarningLog();
   if (chart.blockAreaList?.length) {
     warnings.add("Noise areas (blockAreaList) are not exported to the official format.");
   }
-  if (lines.some((line) => lineParentIndex(line.father) >= 0)) {
+  if (entries.some(({ line }) => lineParentIndex(line.father) >= 0)) {
     warnings.add("Parented lines were flattened into world-space events.");
   }
   if (
-    lines.some((line) =>
+    entries.some(({ line }) =>
       CONTROL_TRACKS.some(
         (track) => ((line as unknown as Record<string, unknown[]>)[track.field]?.length ?? 0) > 1,
       ),
@@ -499,11 +511,11 @@ export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
   ) {
     warnings.add("Judge-line note control curves are not exported to the official format.");
   }
-  if (lines.some((line) => Number(line.isCover ?? 1) !== 1)) {
+  if (entries.some(({ line }) => Number(line.isCover ?? 1) !== 1)) {
     warnings.add("Judge-line masks are not exported to the official format.");
   }
   if (
-    lines.some((line) =>
+    entries.some(({ line }) =>
       [
         "scaleXEvents",
         "scaleYEvents",
@@ -519,8 +531,8 @@ export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
   ) {
     warnings.add("Extended line events are not exported to the official format.");
   }
-  const indices = lines
-    .map((line, index) => ({ line, index, traits: judgeLineTraits(line) }))
+  const exported = entries
+    .map(({ line, index }) => ({ line, index, traits: judgeLineTraits(line) }))
     .filter(({ line, traits }) => {
       if (traits.purpose !== "standard") {
         warnings.add(`A ${traits.purpose} line was not exported to the official format.`);
@@ -535,23 +547,22 @@ export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
     .sort(
       (left, right) =>
         Number(left.line.zOrder ?? 0) - Number(right.line.zOrder ?? 0) || left.index - right.index,
-    )
-    .map(({ index }) => index);
+    );
 
-  if (!indices.length) {
+  if (!exported.length) {
     return {
       text: JSON.stringify({
         formatVersion: 3,
-        offset: roundNumber(finiteNumber(chart.META.offset, 0) / 1000, 6),
+        offset: roundNumber(finiteNumber(chart.META?.offset, 0) / 1000, 6),
         judgeLineList: [],
       } satisfies OfficialChart),
       warnings: warnings.values,
     };
   }
 
-  const maxSeconds = chartSeconds(chart, tempo);
+  const maxSeconds = chartSeconds(entries, tempo);
   const maxUnits = Math.max(1, (maxSeconds * baseBpm) / 1.875);
-  const times = sampleTimes(chart, tempo, baseBpm, maxUnits);
+  const times = sampleTimes(entries, tempo, baseBpm, maxUnits);
   if (times.length > MAX_OFFICIAL_SAMPLES) {
     throw new Error(
       `The chart needs ${times.length} samples to export to the official format; the limit is ${MAX_OFFICIAL_SAMPLES}.`,
@@ -559,8 +570,8 @@ export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
   }
 
   const scene = new SceneRuntime();
-  scene.compile(chart, tempo);
-  const builders = createBuilders(chart, indices);
+  scene.compile(compileLines ? shadowProp(chart, "judgeLineList", compileLines) : chart, tempo);
+  const builders = createBuilders(exported);
   for (const time of times) {
     const seconds = (time * 1.875) / baseBpm;
     const states = scene.sample(seconds);
@@ -572,20 +583,32 @@ export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
     }
   }
 
-  const officialLines: OfficialJudgeLine[] = indices.map((index, outputIndex) => {
+  const officialLines: OfficialJudgeLine[] = exported.map(({ line, index }, outputIndex) => {
     const builder = builders[outputIndex];
-    const line = lines[index]!;
     const runtime = scene.lines[index]!;
     const notesAbove: OfficialNote[] = [];
     const notesBelow: OfficialNote[] = [];
-    for (const note of line.notes ?? []) {
-      const type = RPE_NOTE_TO_OFFICIAL[note.type];
-      if (!type) {
+    const notes = Array.isArray(line.notes) ? line.notes : [];
+    const lineTempo = tempoForBpmFactor(tempo, line.bpmfactor ?? 1);
+    for (let noteIndex = 0; noteIndex < notes.length; noteIndex += 1) {
+      if (!Object.hasOwn(notes, noteIndex)) {
+        continue;
+      }
+      const note = notes[noteIndex];
+      if (!note || typeof note !== "object") {
+        continue;
+      }
+      const noteType = resolveRpeNoteType(note.type);
+      if (noteType === null) {
         warnings.add("A note with an unknown type was skipped.");
         continue;
       }
-      if (Number(note.isFake ?? 0) === 1) {
+      if (noteIsFake(note)) {
         warnings.add("Fake notes were skipped because the official format has no fake flag.");
+        continue;
+      }
+      const span = noteTimeSpan(note, lineTempo);
+      if (!span) {
         continue;
       }
       if (Number(note.size ?? 1) !== 1 || Number(note.alpha ?? 255) !== 255) {
@@ -597,20 +620,21 @@ export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
       if (Number(note.visibleTime ?? 999999) !== 999999) {
         warnings.add("Note visible time is not exported to the official format.");
       }
-      const start = tempo.seconds(note.startTime);
-      const end = tempo.seconds(note.endTime);
+      const isHold = noteType === 2;
       const official: OfficialNote = {
-        type,
-        time: roundNumber((start * baseBpm) / 1.875, 6),
-        holdTime: roundNumber((Math.max(0, end - start) * baseBpm) / 1.875, 6),
-        positionX: roundNumber(Number(note.positionX ?? 0) / RPE_UNITS_PER_OFFICIAL_X, 6),
+        type: RPE_NOTE_TO_OFFICIAL[noteType],
+        time: roundNumber((span.start * baseBpm) / 1.875, 6),
+        holdTime: isHold
+          ? roundNumber((Math.max(0, span.end - span.start) * baseBpm) / 1.875, 6)
+          : 0,
+        positionX: roundNumber(finiteNumber(note.positionX, 0) / RPE_UNITS_PER_OFFICIAL_X, 6),
         speed: roundNumber(Math.max(0, finiteNumber(note.speed, 1)), 6),
-        floorPosition: roundNumber(runtime.floor(start) / RPE_PIXELS_PER_OFFICIAL_Y, 6),
+        floorPosition: roundNumber(runtime.floor(span.start) / RPE_PIXELS_PER_OFFICIAL_Y, 6),
       };
       (noteIsAbove(note) ? notesAbove : notesBelow).push(official);
     }
     return {
-      bpm: roundNumber(baseBpm, 6),
+      bpm: roundNumber(baseBpm / (line.bpmfactor ?? 1), 6),
       notesAbove,
       notesBelow,
       speedEvents: builder.speed.result(),
@@ -622,7 +646,7 @@ export function serializeOfficialChart(chart: Chart): SerializedExternalChart {
 
   const official: OfficialChart = {
     formatVersion: 3,
-    offset: roundNumber(finiteNumber(chart.META.offset, 0) / 1000, 6),
+    offset: roundNumber(finiteNumber(chart.META?.offset, 0) / 1000, 6),
     judgeLineList: officialLines,
   };
   return { text: JSON.stringify(official), warnings: warnings.values };

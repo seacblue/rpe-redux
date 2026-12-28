@@ -1,36 +1,18 @@
 /** Computes the authored content bounds used by scripts and chart tools. */
 import { isRecord } from "../../utils/guards.ts";
-import { beatValue } from "./timing/beat.ts";
+import { extendBeat } from "./timing/beatBounds.ts";
 import { TempoMap } from "./timing/tempo.ts";
 import { shaderEvents } from "./shader/shaderEvents.ts";
 import type { Chart } from "./chart.ts";
 
-/** The authored content range; it is not the audio file duration. */
+/** The authored content range; optionally accompanied by playback audio duration. */
 export interface ChartContentRange {
   readonly startBeat: number | null;
   readonly endBeat: number | null;
   readonly startSeconds: number | null;
   readonly endSeconds: number | null;
-}
-
-/** Read a beat tuple or scalar without allowing malformed chart data to abort a read. */
-function readBeat(value: unknown): number | null {
-  try {
-    const beat = Array.isArray(value) ? beatValue(value) : Number(value);
-    return Number.isFinite(beat) ? beat : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Extend a numeric beat bound with one authored time value. */
-function extendBeat(bounds: { start: number; end: number }, value: unknown): void {
-  const beat = readBeat(value);
-  if (beat === null) {
-    return;
-  }
-  bounds.start = Math.min(bounds.start, beat);
-  bounds.end = Math.max(bounds.end, beat);
+  /** Loaded audio duration in seconds when a playback runtime is connected, otherwise null. */
+  readonly audioDuration?: number | null;
 }
 
 /** Add the start and end times carried by one note or event. */
@@ -75,9 +57,17 @@ function extendLineTracks(bounds: { start: number; end: number }, line: unknown)
 /** Compute the authored note/event/shader range in both beat and seconds. */
 export function chartContentRange(chart: Chart | null | undefined): ChartContentRange {
   if (!chart) {
-    return { startBeat: null, endBeat: null, startSeconds: null, endSeconds: null };
+    return {
+      startBeat: null,
+      endBeat: null,
+      startSeconds: null,
+      endSeconds: null,
+    };
   }
-  const bounds = { start: Number.POSITIVE_INFINITY, end: Number.NEGATIVE_INFINITY };
+  const bounds = {
+    start: Number.POSITIVE_INFINITY,
+    end: Number.NEGATIVE_INFINITY,
+  };
   for (const [lineIndex, line] of (chart.judgeLineList ?? []).entries()) {
     extendLineTracks(bounds, line);
     for (const event of shaderEvents(chart, lineIndex)) {
@@ -85,7 +75,12 @@ export function chartContentRange(chart: Chart | null | undefined): ChartContent
     }
   }
   if (!Number.isFinite(bounds.start) || !Number.isFinite(bounds.end)) {
-    return { startBeat: null, endBeat: null, startSeconds: null, endSeconds: null };
+    return {
+      startBeat: null,
+      endBeat: null,
+      startSeconds: null,
+      endSeconds: null,
+    };
   }
   let startSeconds: number | null = null;
   let endSeconds: number | null = null;

@@ -8,6 +8,8 @@ export interface PreviewSurface {
   readonly canvas: HTMLCanvasElement;
   readonly noteBatch: HTMLCanvasElement;
   readonly shader: HTMLCanvasElement;
+  readonly mask: HTMLCanvasElement;
+  readonly noteFieldMask: HTMLCanvasElement;
   readonly overlay: HTMLCanvasElement;
 }
 
@@ -22,6 +24,7 @@ export interface TimelineSurface {
   readonly noteBatch: HTMLCanvasElement;
   readonly noteSolidBatch: HTMLCanvasElement;
   readonly notesCue: HTMLCanvasElement;
+  readonly beatRuler: HTMLCanvasElement;
   readonly eventsBackdrop: HTMLCanvasElement;
   readonly eventsGridBatch: HTMLCanvasElement;
   readonly eventsPlayhead: HTMLCanvasElement;

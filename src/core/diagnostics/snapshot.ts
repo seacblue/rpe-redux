@@ -10,7 +10,7 @@ import { getPlaybackApi } from "../edit/playback/api.ts";
 import type { PlaybackState } from "../edit/playback/api.ts";
 import type { PlaybackMetricsReport } from "../edit/perf/playbackMetrics.ts";
 import { getEditorVisibility } from "../edit/state/visibility.ts";
-import { localServiceStatus, type LocalServiceStatus } from "../global/library/service.ts";
+import { localServiceStatus, type LocalServiceStatus } from "../global/documentStore/service.ts";
 import { values } from "../state/values.ts";
 import { redactDiagnosticValue, type DiagnosticsValue } from "./redaction.ts";
 import {

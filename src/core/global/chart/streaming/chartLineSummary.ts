@@ -10,7 +10,7 @@ import { lineParentIndex, type BpmEntry, type ChartMeta, type JudgeLine } from "
 import { assertJudgeLineStructure } from "../chartValidation.ts";
 import type { BlockArea } from "../noise/blockArea.ts";
 import { beatValue } from "../timing/beat.ts";
-import { TempoMap } from "../timing/tempo.ts";
+import { TempoMap, tempoForBpmFactor, type TempoSource } from "../timing/tempo.ts";
 import { isChartObjectId } from "../identity.ts";
 import { lineContentFingerprintParts, headerContentFingerprint } from "../chartContentHash.ts";
 import type { ChartJsonScan } from "./chartJsonScanner.ts";
@@ -27,7 +27,7 @@ import {
 } from "./chartStreamTypes.ts";
 
 /** Seconds for a beat tuple, or null when the tuple is malformed. */
-function secondsOf(value: unknown, tempo: TempoMap): number | null {
+function secondsOf(value: unknown, tempo: TempoSource): number | null {
   try {
     const beat = Array.isArray(value) ? beatValue(value) : Number(value);
     return Number.isFinite(beat) ? tempo.seconds(beat) : null;
@@ -46,6 +46,29 @@ function extend(
   }
   bounds.start = Math.min(bounds.start, seconds);
   bounds.end = Math.max(bounds.end, seconds);
+  bounds.timed = true;
+}
+
+/** Parse a beat tuple/number for line bounds, ignoring malformed values. */
+function beatOf(value: unknown): number | null {
+  try {
+    const beat = Array.isArray(value) ? beatValue(value) : Number(value);
+    return Number.isFinite(beat) ? beat : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Extend one finite beat bound. */
+function extendBeatBounds(
+  bounds: { start: number; end: number; timed: boolean },
+  beat: number | null,
+): void {
+  if (beat === null) {
+    return;
+  }
+  bounds.start = Math.min(bounds.start, beat);
+  bounds.end = Math.max(bounds.end, beat);
   bounds.timed = true;
 }
 
@@ -101,8 +124,8 @@ function mergeIntervals(intervals: readonly [number, number][]): [number, number
 /**
  * Summarize one line without retaining any note or event object.
  *
- * Every authored beat resolves through the chart's global `BPMList`. A line's
- * `bpmfactor` is not a time scale, so it does not appear in these bounds.
+ * Every authored beat resolves through the chart's global `BPMList` scaled by
+ * the line's relative `bpmfactor`.
  */
 export function summarizeChartLine(
   line: unknown,
@@ -126,6 +149,8 @@ export function summarizeChartLine(
       speedEventCount: 0,
       startSeconds: null,
       endSeconds: null,
+      startBeat: null,
+      endBeat: null,
       digest,
       childDigests,
       flags: LINE_FLAG_INVALID | LINE_FLAG_UNBOUNDED,
@@ -133,8 +158,14 @@ export function summarizeChartLine(
       father: -1,
     };
   }
+  const lineTempo = tempoForBpmFactor(tempo, Number(line.bpmfactor ?? 1));
 
   const bounds = { start: Number.POSITIVE_INFINITY, end: Number.NEGATIVE_INFINITY, timed: false };
+  const beatBounds = {
+    start: Number.POSITIVE_INFINITY,
+    end: Number.NEGATIVE_INFINITY,
+    timed: false,
+  };
   const intervals: [number, number][] = [];
   let eventCount = 0;
   let speedEventCount = 0;
@@ -154,10 +185,14 @@ export function summarizeChartLine(
     if (!isChartObjectId(note.id)) {
       allIds = false;
     }
-    const start = secondsOf(note.startTime, tempo);
-    const end = secondsOf(note.endTime, tempo);
+    const start = secondsOf(note.startTime, lineTempo);
+    const end = Number(note.type) === 2 ? secondsOf(note.endTime, lineTempo) : start;
+    const startBeat = beatOf(note.startTime);
+    const endBeat = Number(note.type) === 2 ? beatOf(note.endTime) : startBeat;
     extend(bounds, start);
     extend(bounds, end);
+    extendBeatBounds(beatBounds, startBeat);
+    extendBeatBounds(beatBounds, endBeat);
     const visibleTime = Number(note.visibleTime ?? 999999);
     if (start !== null && Number.isFinite(visibleTime)) {
       extend(bounds, start - visibleTime);
@@ -190,8 +225,10 @@ export function summarizeChartLine(
         if (!isChartObjectId(event.id)) {
           allIds = false;
         }
-        const start = secondsOf(event.startTime, tempo);
-        const end = secondsOf(event.endTime, tempo);
+        const start = secondsOf(event.startTime, lineTempo);
+        const end = secondsOf(event.endTime, lineTempo);
+        extendBeatBounds(beatBounds, beatOf(event.startTime));
+        extendBeatBounds(beatBounds, beatOf(event.endTime));
         extend(bounds, start);
         extend(bounds, end);
         addInterval(intervals, start, end);
@@ -230,6 +267,8 @@ export function summarizeChartLine(
 
   const startSeconds = bounds.timed ? Math.max(0, bounds.start) : null;
   const endSeconds = unbounded || !bounds.timed ? null : Math.max(bounds.start, bounds.end);
+  const startBeat = beatBounds.timed ? beatBounds.start : null;
+  const endBeat = beatBounds.timed ? beatBounds.end : null;
   if (unbounded) {
     intervals.push([
       lastAlphaEnd === null ? 0 : Math.max(0, lastAlphaEnd),
@@ -245,6 +284,8 @@ export function summarizeChartLine(
     speedEventCount,
     startSeconds,
     endSeconds,
+    startBeat,
+    endBeat,
     intervals: mergeIntervals(intervals),
     digest,
     childDigests,
@@ -318,6 +359,8 @@ export function summarizeChartLineIncremental(
     speedEventCount,
     startSeconds: null,
     endSeconds: null,
+    startBeat: null,
+    endBeat: null,
     intervals: undefined,
     digest,
     childDigests,

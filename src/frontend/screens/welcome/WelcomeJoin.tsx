@@ -13,11 +13,19 @@ import { ColorField } from "../../../design/components/input/ColorField.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
 import { Modal } from "../../../design/components/modal/Modal.tsx";
 import { Segmented } from "../../../design/components/segmented/Segmented.tsx";
+import {
+  reportValidationIssues,
+  type ValidationIssue,
+} from "../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../i18n/react.ts";
 import { parseRoomInviteLink, type RoomInvite } from "../../../core/collaboration/invite.ts";
 import { isDesktop } from "../../../core/platform/environment.ts";
 import { useCollaboration } from "../editor/workspace/collaboration/collaborationRuntime.tsx";
 import { RoomServerField } from "../editor/workspace/collaboration/RoomServerField.tsx";
+import {
+  isRoomJoinFormIncomplete,
+  validateRoomServerFields,
+} from "../editor/workspace/collaboration/collaborationValidation.ts";
 
 /** Join-only room entry for the home screen header. */
 export function WelcomeJoin() {
@@ -33,6 +41,11 @@ export function WelcomeJoin() {
   const [name, setName] = useState(settings.displayName);
   const [color, setColor] = useState(settings.color);
   const handledInvite = useRef("");
+  const linkInput = useRef<HTMLInputElement | null>(null);
+  const serverAddressInput = useRef<HTMLInputElement | null>(null);
+  const serverPortInput = useRef<HTMLInputElement | null>(null);
+  const passwordInput = useRef<HTMLInputElement | null>(null);
+  const submitButton = useRef<HTMLButtonElement | null>(null);
   // A web invitation URL lands on the welcome page before the editor exists,
   // so seed the join modal instead of opening the inspector.
   useEffect(() => {
@@ -54,16 +67,52 @@ export function WelcomeJoin() {
     settings.joinPassword,
     storedServer,
   ]);
-  const valid =
-    method === "link"
-      ? Boolean(parseRoomInviteLink(link))
-      : Boolean(server.trim()) && password.trim().length >= 4;
   const close = () => {
     setOpen(false);
     setLink("");
   };
-  const submit = () => {
-    if (!valid || state.roomId) {
+  const submitIncomplete = isRoomJoinFormIncomplete({
+    method,
+    link,
+    serverUrl: server,
+    password,
+  });
+  const submit = (anchor: HTMLElement | null) => {
+    if (state.roomId) {
+      return;
+    }
+    const issues: ValidationIssue[] = [];
+    if (method === "link") {
+      if (!link.trim()) {
+        issues.push({
+          control: linkInput.current,
+          message: t("workspace.collaboration.validation.inviteRequired"),
+        });
+      } else if (!parseRoomInviteLink(link)) {
+        issues.push({
+          control: linkInput.current,
+          message: t("workspace.collaboration.validation.inviteInvalid"),
+        });
+      }
+    } else {
+      issues.push(
+        ...validateRoomServerFields(
+          server,
+          serverAddressInput.current?.value,
+          serverPortInput.current?.value,
+        ).map((problem) => ({
+          control: problem.field === "port" ? serverPortInput.current : serverAddressInput.current,
+          message: t(problem.messageKey),
+        })),
+      );
+      if (password.trim().length < 4) {
+        issues.push({
+          control: passwordInput.current,
+          message: t("workspace.collaboration.validation.joinPasswordLength"),
+        });
+      }
+    }
+    if (reportValidationIssues(anchor, issues)) {
       return;
     }
     const displayName = name.trim() || settings.displayName;
@@ -108,7 +157,13 @@ export function WelcomeJoin() {
             <Button variant="outlined" onClick={close}>
               {t("workspace.collaboration.joinInviteCancel")}
             </Button>
-            <Button variant="solid" disabled={!valid || Boolean(state.roomId)} onClick={submit}>
+            <Button
+              ref={submitButton}
+              variant="solid"
+              disabled={Boolean(state.roomId)}
+              data-validation-state={submitIncomplete ? "incomplete" : undefined}
+              onClick={(event) => submit(event.currentTarget)}
+            >
               {t("workspace.collaboration.join")}
             </Button>
           </>
@@ -163,6 +218,7 @@ export function WelcomeJoin() {
               label={t("workspace.collaboration.inviteLink")}
               control={(id) => (
                 <Input
+                  ref={linkInput}
                   id={id}
                   value={link}
                   placeholder={t("workspace.collaboration.inviteLinkPlaceholder")}
@@ -174,7 +230,7 @@ export function WelcomeJoin() {
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
                       event.preventDefault();
-                      submit();
+                      submit(submitButton.current);
                     }
                   }}
                 />
@@ -189,12 +245,15 @@ export function WelcomeJoin() {
                   updateSettings({ serverUrl: next });
                 }}
                 layout="inline"
+                addressInputRef={serverAddressInput}
+                portInputRef={serverPortInput}
               />
               <FieldRow
                 layout="inline"
                 label={t("workspace.collaboration.password")}
                 control={(id) => (
                   <Input
+                    ref={passwordInput}
                     id={id}
                     type="password"
                     value={password}
@@ -209,7 +268,7 @@ export function WelcomeJoin() {
                     onKeyDown={(event) => {
                       if (event.key === "Enter") {
                         event.preventDefault();
-                        submit();
+                        submit(submitButton.current);
                       }
                     }}
                   />

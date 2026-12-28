@@ -7,13 +7,13 @@
  * memoized by component, easing, and progress so repeated renders are free.
  */
 import { easedPathProgress } from "./generation.ts";
-import { flattenComponent, type CurvePathComponent, type CurvePathPoint } from "./pathModel.ts";
-
-interface ArcTable {
-  points: CurvePathPoint[];
-  lengths: number[];
-  total: number;
-}
+import {
+  createCurveArcTable,
+  sampleCurveArcPoint,
+  type CurveArcTable,
+  type CurvePathComponent,
+  type CurvePathPoint,
+} from "./pathModel.ts";
 
 /** Cache counters for tests and diagnostics. */
 export interface PreviewMarkerSampleStats {
@@ -27,7 +27,7 @@ export interface PreviewMarkerSampleStats {
   samples: number;
 }
 
-const arcTables = new WeakMap<CurvePathComponent, ArcTable>();
+const arcTables = new WeakMap<CurvePathComponent, CurveArcTable>();
 let tableHits = 0;
 let tableMisses = 0;
 let pointHits = 0;
@@ -40,21 +40,14 @@ let last: {
 } | null = null;
 
 /** Build or return the flattened points and cumulative lengths for a component. */
-function arcTable(component: CurvePathComponent): ArcTable {
+function arcTable(component: CurvePathComponent): CurveArcTable {
   const cached = arcTables.get(component);
   if (cached) {
     tableHits += 1;
     return cached;
   }
   tableMisses += 1;
-  const points = flattenComponent(component, 24);
-  const lengths = [0];
-  for (let index = 1; index < points.length; index += 1) {
-    const left = points[index - 1];
-    const right = points[index];
-    lengths.push(lengths[index - 1] + Math.hypot(right.x - left.x, right.y - left.y));
-  }
-  const table = { points, lengths, total: lengths.at(-1) ?? 0 };
+  const table = createCurveArcTable(component);
   arcTables.set(component, table);
   return table;
 }
@@ -79,26 +72,10 @@ export function samplePreviewMarker(
   if (!table.points.length) {
     return null;
   }
-  if (table.points.length === 1 || table.total < 0.0001) {
-    last = { component, tEasing, progress: eased, point: table.points[0] };
-    samples += 1;
-    return table.points[0];
+  const point = sampleCurveArcPoint(table, eased);
+  if (!point) {
+    return null;
   }
-  const target = table.total * eased;
-  let cursor = 1;
-  while (cursor < table.lengths.length - 1 && table.lengths[cursor] < target) {
-    cursor += 1;
-  }
-  const leftLength = table.lengths[cursor - 1];
-  const rightLength = table.lengths[cursor];
-  const amount =
-    rightLength === leftLength ? 0 : (target - leftLength) / (rightLength - leftLength);
-  const left = table.points[cursor - 1];
-  const right = table.points[cursor];
-  const point = {
-    x: left.x + (right.x - left.x) * amount,
-    y: left.y + (right.y - left.y) * amount,
-  };
   last = { component, tEasing, progress: eased, point };
   samples += 1;
   return point;

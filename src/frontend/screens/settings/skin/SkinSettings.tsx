@@ -13,6 +13,7 @@ import { FieldRow } from "../../../../design/components/field/FieldRow.tsx";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { showToast } from "../../../../design/patterns/ToastHost.tsx";
 import {
+  BUILTIN_NOTE_SKIN_PREFIX,
   EXTERNAL_NOTE_SKIN_PREFIX,
   loadNoteSkin,
   loadNoteSkinWithFallback,
@@ -322,6 +323,7 @@ export function SkinSettings({ active: pageActive }: SettingsPageContext) {
           mode={workbench}
           skinId={workbench === "edit" ? active : undefined}
           open
+          readOnly={workbench === "edit" && active.startsWith(BUILTIN_NOTE_SKIN_PREFIX)}
           onClose={() => setWorkbench(null)}
           onSaved={refreshBundledSkins}
         />

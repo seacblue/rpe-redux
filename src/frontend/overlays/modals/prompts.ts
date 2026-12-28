@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Imperative prompts built on the shared modal queue.
  *
  * Callers await a confirm, input, select, or notice answer without owning a modal
@@ -18,7 +18,7 @@ import {
   type ActionChoice,
   type ExitChoice,
 } from "./PromptContent.tsx";
-import type { ScriptUiSelectOption } from "../../../core/extensions/scriptUi.ts";
+import type { ScriptUiSelectOption } from "../../../core/scripts/scriptUi.ts";
 
 interface PromptMessage {
   title: string;

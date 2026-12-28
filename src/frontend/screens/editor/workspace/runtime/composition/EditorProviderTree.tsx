@@ -15,6 +15,7 @@ import { useTimelineDomSurface } from "../../timeline/surface/TimelineDomSurface
 import { usePreviewSurface } from "../../preview/surface/PreviewDomSurface.tsx";
 import { useInspectorSurface } from "../../../inspector/InspectorDomSurface.tsx";
 import { useTransportSurface } from "../../../../../chrome/transport/TransportDomSurface.tsx";
+import { useThemeUi } from "../../../../../app/useThemeUi.ts";
 
 interface ProviderErrorBoundaryProps {
   readonly onError: (error: string) => void;
@@ -83,10 +84,18 @@ export function EditorProviderTree({
   const previewSurface = usePreviewSurface();
   const inspectorSurface = useInspectorSurface();
   const transportSurface = useTransportSurface();
+  const themeUi = useThemeUi();
+  // Only layout-affecting theme contributions reparent host DOM surfaces.
+  const layoutSignature = JSON.stringify({
+    policies: themeUi.policies,
+    surfaces: themeUi.surfaces ?? null,
+  });
   const providerRenderFailed = useRef(false);
 
   // Waits for the feature hosts to publish their DOM surfaces, then builds one
-  // assembly and disposes it when the mount key changes.
+  // assembly and disposes it when the mount key or declarative theme UI changes.
+  // Policies and surface variants can reparent stateful host nodes, so the
+  // assembly is rebuilt against the freshly resolved DOM surface handles.
   useEffect(() => {
     if (!enabled) {
       onReady(false);
@@ -152,7 +161,13 @@ export function EditorProviderTree({
     return () => {
       active = false;
       window.clearTimeout(timer);
-      mounted?.dispose();
+      // Teardown runs outside the React commit: some runtime presenters flush
+      // external-store updates synchronously, which React refuses during a
+      // lifecycle cleanup when a theme reparents the host surfaces.
+      const obsolete = mounted;
+      if (obsolete) {
+        window.setTimeout(() => obsolete.dispose(), 0);
+      }
       setRuntime(null);
     };
   }, [
@@ -165,6 +180,7 @@ export function EditorProviderTree({
     previewSurface,
     inspectorSurface,
     transportSurface,
+    layoutSignature,
   ]);
 
   const providers = runtime?.providers;

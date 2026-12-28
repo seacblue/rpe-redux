@@ -16,6 +16,7 @@ import {
 import { t } from "../../../i18n/index.ts";
 import { decodeChartText } from "../../utils/text.ts";
 import type { OpenCandidate } from "./types.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 /** Charts parsed from a set of named entries, plus the failures alongside them. */
 export interface ParsedChartEntries {
@@ -65,7 +66,7 @@ export function parseChartEntries(entries: Iterable<[string, Uint8Array]>): Pars
         readOnly: parsed.issues.length > 0,
       });
     } catch (error) {
-      errors.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(`${name}: ${errorMessage(error)}`);
     }
   }
   return { candidates, errors, issues };

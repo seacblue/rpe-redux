@@ -6,12 +6,12 @@
  * after the document replacement succeeds.
  */
 import {
-  LocalLibraryError,
+  LocalDocumentError,
   type BackendInstance,
-  type LocalLibrary,
+  type ProjectDocumentStore,
   type OccupancyAcquireInput,
-} from "../../../../../../core/global/library/client.ts";
-import { currentInstanceId } from "../../../../../../core/global/library/instances.ts";
+} from "../../../../../../core/global/documentStore/client.ts";
+import { currentInstanceId } from "../../../../../../core/global/documentStore/instances.ts";
 import { getRuntimePorts } from "../../../../../../core/platform/runtimePorts.ts";
 import { cachedNormalizePath } from "../../../../../../core/io/pathCache.ts";
 
@@ -47,7 +47,7 @@ export interface DocumentLeaseManager {
 }
 
 interface DocumentLeaseDependencies {
-  readonly library: () => Promise<LocalLibrary | null>;
+  readonly documentStore: () => Promise<ProjectDocumentStore | null>;
   readonly instanceId?: () => string;
 }
 
@@ -78,7 +78,7 @@ function conflictFrom(details: unknown): { backendId: string; owner: BackendInst
   };
 }
 
-/** Reads the TCP port from one library origin, defaulting to the scheme's port. */
+/** Reads the TCP port from one documentStore origin, defaulting to the scheme's port. */
 export function originPort(origin: string): number {
   try {
     const url = new URL(origin);
@@ -109,8 +109,8 @@ export function createDocumentLeaseManager(deps: DocumentLeaseDependencies): Doc
   let current: string | null = null;
 
   /** Releases a key, ignoring a backend that is already gone. */
-  const release = async (library: LocalLibrary, key: string): Promise<void> => {
-    await library
+  const release = async (documentStore: ProjectDocumentStore, key: string): Promise<void> => {
+    await documentStore
       .occupancyRelease({ documentKey: key, instanceId: instanceId() }, { timeoutMs: 2_000 })
       .catch(() => undefined);
   };
@@ -128,11 +128,11 @@ export function createDocumentLeaseManager(deps: DocumentLeaseDependencies): Doc
             if (documentKey !== null) {
               return;
             }
-            const library = await deps.library();
+            const documentStore = await deps.documentStore();
             const previous = current;
             current = null;
-            if (library && previous) {
-              await release(library, previous);
+            if (documentStore && previous) {
+              await release(documentStore, previous);
             }
           },
           async cancel() {
@@ -141,8 +141,8 @@ export function createDocumentLeaseManager(deps: DocumentLeaseDependencies): Doc
         },
       };
     }
-    const library = await deps.library();
-    if (!library) {
+    const documentStore = await deps.documentStore();
+    if (!documentStore) {
       return { status: "acquired", handle: noopHandle() };
     }
     const input: OccupancyAcquireInput = {
@@ -153,9 +153,9 @@ export function createDocumentLeaseManager(deps: DocumentLeaseDependencies): Doc
       frontendPort: getRuntimePorts().frontendPort,
     };
     try {
-      await library.occupancyAcquire(input, { timeoutMs: 3_000 });
+      await documentStore.occupancyAcquire(input, { timeoutMs: 3_000 });
     } catch (error) {
-      if (error instanceof LocalLibraryError && error.code === "occupied") {
+      if (error instanceof LocalDocumentError && error.code === "occupied") {
         const conflict = conflictFrom(error.details);
         if (conflict) {
           return {
@@ -163,7 +163,7 @@ export function createDocumentLeaseManager(deps: DocumentLeaseDependencies): Doc
             documentKey,
             chartName,
             backendId: conflict.backendId,
-            backendPort: originPort(library.origin),
+            backendPort: originPort(documentStore.origin),
             owner: conflict.owner,
           };
         }
@@ -184,7 +184,7 @@ export function createDocumentLeaseManager(deps: DocumentLeaseDependencies): Doc
           const previous = current;
           current = documentKey;
           if (previous && previous !== documentKey) {
-            await release(library, previous);
+            await release(documentStore, previous);
           }
         },
         async cancel() {
@@ -192,7 +192,7 @@ export function createDocumentLeaseManager(deps: DocumentLeaseDependencies): Doc
             return;
           }
           settled = true;
-          await release(library, documentKey);
+          await release(documentStore, documentKey);
         },
       },
     };
@@ -206,43 +206,42 @@ export function createDocumentLeaseManager(deps: DocumentLeaseDependencies): Doc
       if (!key) {
         return;
       }
-      const library = await deps.library();
-      if (library) {
-        await release(library, key);
+      const documentStore = await deps.documentStore();
+      if (documentStore) {
+        await release(documentStore, key);
       }
     },
     async clearFrontend(instanceIdToClear) {
-      const library = await deps.library();
-      if (!library) {
+      const documentStore = await deps.documentStore();
+      if (!documentStore) {
         return 0;
       }
-      const result = await library
+      const result = await documentStore
         .instancesClear(instanceIdToClear, { timeoutMs: 3_000 })
         .catch(() => ({ cleared: 0 }));
       return result.cleared;
     },
     async clearBackend(documentKey) {
-      const library = await deps.library();
-      if (!library) {
+      const documentStore = await deps.documentStore();
+      if (!documentStore) {
         return false;
       }
-      const result = await library
+      const result = await documentStore
         .occupancyClearBackend(documentKey, { timeoutMs: 3_000 })
         .catch(() => ({ cleared: false }));
       return result.cleared;
     },
     async reconcile(documentKey) {
-      const library = await deps.library();
-      if (!library) {
+      const documentStore = await deps.documentStore();
+      if (!documentStore) {
         return false;
       }
-      const result = await library
+      const result = await documentStore
         .occupancyReconcile({ documentKey, instanceId: instanceId() }, { timeoutMs: 3_000 })
         .catch(() => null);
       if (result?.available) {
         return true;
       }
-      await library.instancesPrune({ timeoutMs: 2_000 }).catch(() => undefined);
       return false;
     },
     currentKey: () => current,
@@ -254,9 +253,9 @@ export function documentKeyForPath(path: string): string {
   return `file:${cachedNormalizePath(path)}`;
 }
 
-/** A stable key for a library project. */
+/** A stable key for a documentStore project. */
 export function documentKeyForProject(projectId: string): string {
-  return `library:${projectId}`;
+  return `documentStore:${projectId}`;
 }
 
 /** The key for a candidate opened from bytes, when the name is meaningful. */

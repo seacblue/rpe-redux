@@ -4,9 +4,8 @@
  * While the transport moves, the picture leads the audible position by the display
  * lead. Dropping that lead at a pause moves the playhead back by exactly that much;
  * jumping straight to it at a start moves the playhead forward while the speaker is
- * still silent. The picture clock holds the last drawn position on a pause and
- * establishes the lead over the start's output drain, and only an explicit seek
- * releases the hold.
+ * still silent. The picture clock holds the last drawn time on a pause and
+ * establishes the next lead from that held picture over the start's output drain.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -42,19 +41,17 @@ test("a moving picture leads the audible position", () => {
   assert.ok(Math.abs(clock.seconds(10) - 10.052) < 1e-12);
 });
 
-test("a pause holds the position the picture drew", () => {
+test("a pause holds the last drawn position", () => {
   const { clock, play, pause } = createClock();
 
   play();
   assert.ok(Math.abs(clock.seconds(10) - 10.052) < 1e-12);
 
   pause();
-  // The transport freezes a little after the last frame; the picture keeps the
-  // drawn position instead of dropping the lead.
   assert.ok(Math.abs(clock.seconds(10.01) - 10.052) < 1e-12);
 });
 
-test("a resume continues from the held position", () => {
+test("a resume rebuilds the lead from the held picture position", () => {
   const { clock, play, pause } = createClock();
 
   play();
@@ -64,7 +61,7 @@ test("a resume continues from the held position", () => {
 
   play();
   assert.equal(clock.seconds(10), held);
-  assert.ok(Math.abs(clock.seconds(10.1) - (held + 0.1)) < 1e-12);
+  assert.ok(Math.abs(clock.seconds(10.1) - 10.152) < 1e-12);
 });
 
 test("a start establishes the lead over the output drain", () => {
@@ -82,7 +79,7 @@ test("a start establishes the lead over the output drain", () => {
   assert.ok(Math.abs(clock.seconds(10) - 10.052) < 1e-12);
 });
 
-test("a resume keeps the held position while the new start drains", () => {
+test("a resume rebuilds the lead while the new start drains", () => {
   const { clock, play, pause, setDrain } = createClock();
 
   play();
@@ -104,7 +101,7 @@ test("a seek releases the held position", () => {
   play();
   clock.seconds(10);
   pause();
-  assert.ok(Math.abs(clock.seconds(10) - 10.052) < 1e-12);
+  assert.equal(clock.seconds(10), 10.052);
 
   clock.release();
   assert.equal(clock.seconds(0), 0);

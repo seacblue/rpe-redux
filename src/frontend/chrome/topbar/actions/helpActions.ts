@@ -13,6 +13,7 @@ import { openDocsSite } from "../../../../core/platform/desktop/docsSite.ts";
 import { HELP_SURVEY_URL } from "../../../../core/platform/desktop/helpLinks.ts";
 import { showToast } from "../../../../design/patterns/ToastHost.tsx";
 import { t, type MessageKey } from "../../../../i18n/index.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 /** Open a help link and report blocked popups or desktop opener failures. */
 function openHelpLink(open: () => Promise<void>, labelKey: MessageKey): void {
@@ -20,7 +21,7 @@ function openHelpLink(open: () => Promise<void>, labelKey: MessageKey): void {
   void open().catch((reason: unknown) => {
     showToast({
       message: t("settings.action.openLinkFailed", {
-        message: reason instanceof Error ? reason.message : String(reason),
+        message: errorMessage(reason),
       }),
       level: "error",
       source,

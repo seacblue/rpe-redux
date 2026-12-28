@@ -68,8 +68,15 @@ function switchesApplyToLine(
   return !noiseLineSettings(session.chart.judgeLineList?.[lineIndex]);
 }
 
-/** Real track keys that the user may select on one line. */
-export function visibleEventTypesForLine(
+/**
+ * Resolve the visible real event tracks for one line.
+ *
+ * The raw track order is preserved. Outside multi-line event editing, on
+ * extended tracks, and on noise lines the raw list is returned unchanged;
+ * otherwise the ordinary-track switches filter it after global XY binding
+ * merges the two axis permissions. Unknown tracks remain visible.
+ */
+export function resolveEventTypesForLine(
   session: Pick<EditorSession, "chart" | "multiLineActive" | "multiLineMode">,
   lineIndex: number,
   extended: boolean,
@@ -85,6 +92,15 @@ export function visibleEventTypesForLine(
   return types.filter((type) => visibilityForTrack(type, visibility));
 }
 
+/** Real track keys that the user may select on one line. */
+export function visibleEventTypesForLine(
+  session: Pick<EditorSession, "chart" | "multiLineActive" | "multiLineMode">,
+  lineIndex: number,
+  extended: boolean,
+): string[] {
+  return resolveEventTypesForLine(session, lineIndex, extended);
+}
+
 /**
  * Display columns for one line.
  *
@@ -98,31 +114,7 @@ export function eventColumnsForLine(
   lineIndex: number,
   extended: boolean,
 ): string[] {
-  const types = eventTypesForLine(session.chart.judgeLineList?.[lineIndex], extended);
-  if (!switchesApplyToLine(session, lineIndex, extended)) {
-    return types;
-  }
-  const visibility = effectiveEventTypeVisibility(
-    readEventTypeVisibility(),
-    globalXYBindingEnabled(),
-  );
-  const columns: string[] = [];
-  if (visibility.x) {
-    columns.push("moveXEvents");
-  }
-  if (visibility.y) {
-    columns.push("moveYEvents");
-  }
-  if (visibility.rotate) {
-    columns.push("rotateEvents");
-  }
-  if (visibility.alpha) {
-    columns.push("alphaEvents");
-  }
-  if (visibility.speed) {
-    columns.push("speedEvents");
-  }
-  return columns;
+  return resolveEventTypesForLine(session, lineIndex, extended);
 }
 
 /** Display column that paints one real storage track, or -1 when hidden. */

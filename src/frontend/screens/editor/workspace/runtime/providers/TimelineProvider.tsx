@@ -1,15 +1,18 @@
 /** Owns the timeline interaction resources that share one Timeline instance. */
 import { createContext, useContext, type ReactNode } from "react";
-import { ClipboardHistory } from "../../../../../../core/edit/clipboard/clipboardHistory.ts";
 import { AudioAnalysis } from "../../timeline/audioAnalysis/audioAnalysis.ts";
 import { BatchControls } from "../../stage/batchControls/batchControls.ts";
 import { LayerButtons } from "../../timeline/layers/layerButtons.ts";
 import { ScrubberSpectrum } from "../../../../../chrome/transport/scrubberSpectrum.ts";
 import { SelectionOverlay } from "../../timeline/selection/selectionOverlay.ts";
+import { WorkspaceSelectionManager } from "../../selection/workspaceSelectionManager.ts";
 import { Timeline } from "../../timeline/surface/timeline.ts";
 import { TimelineMarkers } from "../../../../../chrome/transport/TimelineMarkers.tsx";
 import { TimelineOverview } from "../../timeline/overview/timelineOverview.ts";
-import { bindMultiLineScroll } from "../../timeline/multiLine/multiLineScrollBinding.ts";
+import {
+  bindMultiLineScroll,
+  type MultiLineScrollState,
+} from "../../timeline/multiLine/multiLineScrollBinding.ts";
 import { createLineSwitcher } from "../../timeline/lineSwitcher/lineSwitcherBindings.ts";
 import { createScrubberSpectrumLoader } from "../../../../../chrome/transport/scrubberSpectrumLoader.ts";
 import { createSelectionClipboard } from "../../../../../../core/edit/clipboard/selectionClipboard.ts";
@@ -17,6 +20,7 @@ import { clipboardBeat } from "../../timeline/interaction/clipboardTarget.ts";
 import { t } from "../../../../../../i18n/index.ts";
 import { hasOpenModal } from "../../../../../../design/components/modal/Modal.tsx";
 import { values } from "../../../../../../core/state/values.ts";
+import { systemClipboard } from "../../../../../platform/systemClipboard.ts";
 import type { PreviewRuntime } from "./PreviewProvider.tsx";
 import type { EditorSessionRuntime } from "./SessionProvider.tsx";
 import type { EditorTempoSource } from "../session/tempoSource.ts";
@@ -26,10 +30,16 @@ import type { EditorUiState } from "../composition/editorUiState.ts";
 import type { TimelineSurface } from "../composition/editorSurfaces.ts";
 import type { ResourceScope } from "../../../../../../core/utils/resourceScope.ts";
 import type { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
+import {
+  attachWorkspaceInputDispatcher,
+  type WorkspaceInputDispatcher,
+} from "../input/workspaceInputDispatcher.ts";
 
 /** Interaction resources that share the mounted timeline instance. */
 export interface TimelineRuntime {
   readonly timeline: Timeline;
+  /** Reactive multi-line scroll geometry shared by the viewport and CSS chrome. */
+  readonly multiLineScrollState: MultiLineScrollState;
   readonly layerButtons: LayerButtons;
   readonly audioAnalysis: AudioAnalysis;
   readonly scrubberSpectrum: ScrubberSpectrum;
@@ -38,8 +48,8 @@ export interface TimelineRuntime {
   readonly batchControls: BatchControls;
   readonly selectionOverlay: SelectionOverlay;
   readonly lineSwitcher: ReturnType<typeof createLineSwitcher>;
-  readonly clipboardHistory: ClipboardHistory;
   readonly selectionClipboard: ReturnType<typeof createSelectionClipboard>;
+  readonly inputDispatcher: WorkspaceInputDispatcher;
 }
 
 const TimelineRuntimeContext = createContext<TimelineRuntime | null>(null);
@@ -165,6 +175,8 @@ export function createTimelineRuntime(options: {
   reportError(error: unknown): void;
   persistEditor(): void;
   offsetSeconds(): number;
+  waveformOffsetSeconds?: () => number;
+  chartSeconds(): number;
   editEvent: ConstructorParameters<typeof Timeline>[6];
   openTimelineContextMenu: ConstructorParameters<typeof Timeline>[11];
   selectOverviewLine(index: number): boolean;
@@ -174,6 +186,7 @@ export function createTimelineRuntime(options: {
   hasDocument(): boolean;
 }): TimelineRuntime {
   const getSession = () => options.session.current;
+  const workspaceSelection = new WorkspaceSelectionManager();
   const timeline = new Timeline(
     options.shell.notes,
     options.shell.noteBatch,
@@ -197,7 +210,9 @@ export function createTimelineRuntime(options: {
     options.shell.eventsPlayheadBatch,
     options.shell.noteSolidBatch,
     options.shell.notesCue,
+    options.shell.beatRuler,
     options.shell.eventOverlayBatch,
+    workspaceSelection,
   );
   options.scope.add(() => timeline.dispose());
 
@@ -224,6 +239,7 @@ export function createTimelineRuntime(options: {
     "audio-analysis-alpha",
     "audio-analysis-width",
     "audio-analysis-curve",
+    "timeline-scrubber-waveform-enabled",
   ] as const;
   /** Copies analysis settings into the strip and repaints it. */
   const syncAnalysis = () => {
@@ -232,10 +248,19 @@ export function createTimelineRuntime(options: {
       audioAnalysis.alpha = Number(values.byId.get<string>("audio-analysis-alpha") ?? 0.5);
       audioAnalysis.width = Number(values.byId.get<string>("audio-analysis-width") ?? 0.62);
       audioAnalysis.curve = Number(values.byId.get<string>("audio-analysis-curve") ?? 1);
-      scrubberSpectrum.curve = audioAnalysis.curve;
-      scrubberSpectrum.draw();
     }
-    audioAnalysis.draw(options.offsetSeconds());
+    scrubberSpectrum.curve = audioAnalysis.curve;
+    const waveformEnabled =
+      values.byId.has("timeline-scrubber-waveform-enabled") &&
+      values.byId.get<boolean>("timeline-scrubber-waveform-enabled") === true;
+    if (waveformEnabled) {
+      scrubberSpectrum.draw();
+    } else {
+      scrubberSpectrum.clear();
+    }
+    audioAnalysis.draw({
+      audioOffsetSeconds: options.waveformOffsetSeconds?.() ?? options.offsetSeconds(),
+    });
   };
   const analysisSubscriptions = analysisKeys
     .filter((key) => values.byId.has(key))
@@ -266,10 +291,16 @@ export function createTimelineRuntime(options: {
   options.scope.add(() => batchControls.dispose());
 
   const selectionOverlay = new SelectionOverlay(
-    options.shell.stage,
     options.shell.selectionOverlay,
     options.shell.selectionOverlayBatch,
     timeline,
+    workspaceSelection,
+    options.scope,
+  );
+  const inputDispatcher = attachWorkspaceInputDispatcher(
+    options.shell.stage,
+    timeline,
+    workspaceSelection,
     options.scope,
   );
   const lineSwitcher = createLineSwitcher(
@@ -277,7 +308,7 @@ export function createTimelineRuntime(options: {
     () => ({
       chart: getSession().chart,
       tempo: options.tempo(),
-      seconds: options.preview.audio.time - options.offsetSeconds(),
+      seconds: options.chartSeconds(),
       selected: getSession().lineIndex,
       layer: timeline.gestures.layer,
       extended: timeline.gestures.extended,
@@ -292,7 +323,6 @@ export function createTimelineRuntime(options: {
   );
   options.scope.add(() => lineSwitcher.dispose());
 
-  const clipboardHistory = new ClipboardHistory();
   const selectionClipboard = createSelectionClipboard({
     session: getSession,
     targetLine: () =>
@@ -312,9 +342,12 @@ export function createTimelineRuntime(options: {
     setClipboardMode: (mode) => {
       timeline.gestures.clipboardMode = mode;
     },
-    history: clipboardHistory,
+    systemClipboard: systemClipboard(),
     notify: options.notify,
     copiedMessage: (count) => t("editor.app.status.copiedObjects", { count }),
+    clipboardReadFailed: (message) => t("editor.app.notice.clipboardReadFailed", { message }),
+    clipboardWriteFailed: (message) => t("editor.app.notice.clipboardWriteFailed", { message }),
+    clipboardReceived: () => t("editor.app.notice.clipboardReceived"),
     invalidate: options.invalidate,
   });
   timeline.gestures.notify = (message, level = "warning") => options.notify(message, level);
@@ -322,6 +355,7 @@ export function createTimelineRuntime(options: {
 
   return {
     timeline,
+    multiLineScrollState: options.ui.multiLineScroll,
     layerButtons,
     audioAnalysis,
     scrubberSpectrum,
@@ -330,7 +364,7 @@ export function createTimelineRuntime(options: {
     batchControls,
     selectionOverlay,
     lineSwitcher,
-    clipboardHistory,
     selectionClipboard,
+    inputDispatcher,
   };
 }

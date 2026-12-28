@@ -19,10 +19,16 @@ import {
   type PreviewFrameImage,
   type PreviewFrameRequest,
 } from "../edit/preview/frame.ts";
-import { type ApiAvailability, type ApiResult } from "./contract.ts";
+import { createMediaHandle, type MediaHandle } from "./media.ts";
+import {
+  frozenPreviewFrameDataResult,
+  normalizePreviewFrameDataRequest,
+  type PreviewFrameDataRequest,
+  type PreviewFrameDataResult,
+} from "../edit/preview/frameData.ts";
+import type { ApiResult } from "./contract.ts";
 import {
   apiCallAsync,
-  availabilityFor,
   errorResult,
   frozenPoint,
   frozenRect,
@@ -286,11 +292,6 @@ function runThrottleTick(): void {
 
 /** Live preview geometry exposed to plugins. */
 export const preview = Object.freeze({
-  /** Report whether a preview geometry runtime is connected. */
-  availability(): ApiAvailability {
-    return availabilityFor(getPreviewApi(), "No preview geometry runtime connected");
-  },
-
   /** Read the objects visible in the most recently painted preview frame. */
   snapshot(): ApiResult<PreviewSnapshot> {
     const api = getPreviewApi();
@@ -331,6 +332,33 @@ export const preview = Object.freeze({
       return result;
     }
     return { ok: true, value: frozenPreviewFrameImage(result.value) };
+  },
+
+  /**
+   * Sample structured judge-line, note, timing, and active-event frame data
+   * headlessly at one timestamp or across a sampled range.
+   *
+   * Supports single-point (`seconds` or `beat`) and range
+   * (`fromSeconds`/`toSeconds` or `fromBeat`/`toBeat`) queries with optional
+   * `previewId` for uncommitted transaction previews. Never changes the live
+   * preview or playback position.
+   */
+  async frameData(request: PreviewFrameDataRequest): Promise<ApiResult<PreviewFrameDataResult>> {
+    const api = getPreviewApi();
+    if (!api || typeof api.frameData !== "function") {
+      return unavailable();
+    }
+    let spec;
+    try {
+      spec = normalizePreviewFrameDataRequest(request);
+    } catch (error) {
+      return errorResult(error);
+    }
+    const result = await apiCallAsync(() => api.frameData(spec));
+    if (!result.ok) {
+      return result;
+    }
+    return { ok: true, value: frozenPreviewFrameDataResult(result.value) };
   },
 
   /**
@@ -383,6 +411,13 @@ export const preview = Object.freeze({
   },
 });
 
+/** Media rendering operations share the preview namespace and its source seam. */
+export const previewMedia: MediaHandle = createMediaHandle(preview);
+
+/** The combined preview and media handle exposed to callers. */
+export const previewWithMedia = Object.freeze({ ...preview, ...previewMedia });
+export type PreviewHandle = typeof previewWithMedia;
+
 export type {
   PreviewObject,
   PreviewObjectGeometry,
@@ -397,3 +432,19 @@ export type {
   PreviewFrameRequest,
   PreviewFrameSpec,
 } from "../edit/preview/frame.ts";
+export type { MediaRenderRequest } from "./media.ts";
+export type {
+  PreviewFrameDataEvent,
+  PreviewFrameDataEventLayer,
+  PreviewFrameDataEventValue,
+  PreviewFrameDataFrame,
+  PreviewFrameDataInclude,
+  PreviewFrameDataLine,
+  PreviewFrameDataNote,
+  PreviewFrameDataPoint,
+  PreviewFrameDataRequest,
+  PreviewFrameDataResult,
+  PreviewFrameDataSampling,
+  PreviewFrameDataSpec,
+  PreviewFrameDataViewport,
+} from "../edit/preview/frameData.ts";

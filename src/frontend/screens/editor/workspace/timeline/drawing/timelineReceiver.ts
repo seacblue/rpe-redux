@@ -15,6 +15,7 @@ import type { TimelineLineBatch } from "../../../canvas/timelineLineBatch.ts";
 import type { TimelineSolidBatch } from "../../../canvas/timelineSolidBatch.ts";
 import type { TimelineOverlayBatch } from "../../../canvas/timelineOverlayBatch.ts";
 import type { TimelineGridRenderDevice } from "../../../canvas/timelineGridRenderDevice.ts";
+import type { WorkspaceSelectionManager } from "../../selection/workspaceSelectionManager.ts";
 
 /**
  * Structural seam shared by the Timeline class and its independently
@@ -27,6 +28,7 @@ import type { TimelineGridRenderDevice } from "../../../canvas/timelineGridRende
 export interface TimelineRuntimeSurface extends TimelineMethodSurface {
   readonly viewport: TimelineViewport;
   readonly gestures: TimelineGestures;
+  readonly workspaceSelection: WorkspaceSelectionManager;
   readonly appearance: TimelineAppearance;
   readonly cache: TimelineCache;
   notesBackdrop: HTMLCanvasElement;
@@ -37,6 +39,7 @@ export interface TimelineRuntimeSurface extends TimelineMethodSurface {
   notesPlayheadDevice: TimelineGridRenderDevice;
   notesCanvas: HTMLCanvasElement;
   notesCue: HTMLCanvasElement;
+  beatRuler: HTMLCanvasElement;
   noteBatch: NoteBatch;
   noteSolidBatch: TimelineSolidBatch;
   eventsBackdrop: HTMLCanvasElement;
@@ -61,7 +64,6 @@ export interface TimelineRuntimeSurface extends TimelineMethodSurface {
   /** Event ids another room member selected, drawn with the collaboration tint. */
   readonly remoteSelectedEventIds: ReadonlySet<string>;
   changed: () => void;
-  changedSelectionOverlay: () => void;
   eventTypes: string[];
 }
 
@@ -92,17 +94,25 @@ export type TimelineGridReceiver = Pick<
   | "viewport"
 >;
 
+/** The drawing contract for the external left beat ruler. */
+export type TimelineBeatRulerReceiver = Pick<
+  TimelineRuntimeSurface,
+  "beatRuler" | "cache" | "eventsCanvas" | "getSession" | "notesCanvas" | "viewport"
+>;
+
 /** The contract used while resolving a rectangle selection. */
 export type TimelineSelectionReceiver = Pick<
   TimelineRuntimeSurface,
+  | "workspaceSelection"
   | "appearance"
   | "changed"
-  | "changedSelectionOverlay"
   | "cache"
   | "eventTypes"
   | "eventsCanvas"
   | "finishRectangle"
+  | "beginRectangleSelection"
   | "getSession"
+  | "hit"
   | "gestures"
   | "notesCanvas"
   | "refreshIndex"
@@ -136,6 +146,8 @@ export type TimelineEventInteractionReceiver = Pick<
   | "eventTypes"
   | "changed"
   | "finishRectangle"
+  | "rectangleSelection"
+  | "sweepSelection"
   | "rectangleTimes"
   | "updateSweep"
 > & {
@@ -174,6 +186,7 @@ export type TimelineEventInteractionReceiver = Pick<
     | "panelCount"
     | "timeAt"
     | "tempo"
+    | "snapY"
     | "origin"
     | "viewHeight"
     | "judgementOffset"
@@ -185,6 +198,7 @@ export type TimelineEventInteractionReceiver = Pick<
     | "verticalForLine"
     | "eventVertical"
     | "division"
+    | "visiblePanelRange"
   >;
 };
 
@@ -214,9 +228,9 @@ export type TimelineNoteDrawingReceiver = Pick<
   TimelineRuntimeSurface,
   | "appearance"
   | "cache"
+  | "drawBeatRuler"
   | "drawCurveGhost"
   | "drawEvents"
-  | "drawMultiLineBeatLabels"
   | "drawMultiLinePanelLabels"
   | "drawMultiLineGrid"
   | "drawMultiLineNotes"
@@ -242,7 +256,7 @@ export type TimelineNoteDrawingReceiver = Pick<
 /** The minimal contract for rendering curve ghosts above notes. */
 export type TimelineCurveGhostReceiver = Pick<
   TimelineRuntimeSurface,
-  "appearance" | "cache" | "gestures" | "viewport"
+  "appearance" | "cache" | "gestures" | "noteBatch" | "viewport"
 >;
 
 /** The lightweight moving overlay shared by notes and events timelines. */
@@ -263,7 +277,6 @@ export type TimelineEventDrawingReceiver = Pick<
   TimelineRuntimeSurface,
   | "appearance"
   | "cache"
-  | "drawMultiLineBeatLabels"
   | "drawMultiLineEvents"
   | "drawMultiLineGrid"
   | "drawShaderEvents"

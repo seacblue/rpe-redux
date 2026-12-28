@@ -1,7 +1,7 @@
 // Alive frontend instances and document occupancy for the local service.
 //
 // The service is shared by every running editor copy. Instance leases and
-// document keys live in memory; the SQLite library underneath already supports
+// document keys live in memory; the SQLite project underneath already supports
 // multi-process WAL access, while this layer prevents two editors from editing
 // the same open document.
 

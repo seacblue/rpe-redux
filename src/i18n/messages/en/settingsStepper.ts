@@ -1,6 +1,8 @@
 /** English labels for persisted numeric stepper settings. */
 export default {
   "settings.group.stepper": "Numeric step values",
+  "settings.field.stepper.inner": "Inner",
+  "settings.field.stepper.outer": "Outer",
   "settings.field.note-position-x-step.label": "Note position X inner step",
   "settings.field.note-position-x-step.description":
     "Amount applied by the inner stepper buttons for note position X.",

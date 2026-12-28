@@ -139,7 +139,7 @@ function appChunkName(id: string): string | null {
   if (
     path.includes("/src/frontend/platform/extension") ||
     path.includes("/src/frontend/platform/ScriptUiHost.tsx") ||
-    path.includes("/src/frontend/platform/codeCellBridge.ts")
+    path.includes("/src/frontend/platform/mcpBridge.ts")
   ) {
     return "extension-hosts";
   }
@@ -157,7 +157,7 @@ function appChunkName(id: string): string | null {
   }
   if (
     path.includes("/src/i18n/deferred.ts") ||
-    /\/src\/i18n\/messages\/(?:en|zh)\/(?:settings|model|shortcuts|workspace|welcomeLibrary|welcomeReview|workspaceProgress|documentErrors|editor|editorPanels|timingDetection|settingsStepper|settingsLayout|layoutEditor|skinWorkbench|capabilities)\.ts$/u.test(
+    /\/src\/i18n\/messages\/(?:en|zh)\/(?:settings|model|shortcuts|workspace|welcomeProjects|welcomeReview|workspaceProgress|documentErrors|editor|editorPanels|timingDetection|settingsStepper|settingsLayout|layoutEditor|skinWorkbench|capabilities)\.ts$/u.test(
       path,
     )
   ) {
@@ -166,8 +166,8 @@ function appChunkName(id: string): string | null {
   if (path.includes("/src/core/api/")) {
     return "core-api";
   }
-  if (path.includes("/src/core/codecell/")) {
-    return "core-codecell";
+  if (path.includes("/src/core/mcp/")) {
+    return "core-mcp";
   }
   if (path.includes("/src/core/extensions/")) {
     return "core-extensions";
@@ -596,7 +596,7 @@ export default defineConfig({
   // set `REDUX_SOURCEMAP=1`; a release or plain web build skips the source-map
   // pass and the extra files.
   build: {
-    target: "es2022",
+    target: "es2020",
     sourcemap: process.env.REDUX_SOURCEMAP === "1",
     rolldownOptions: {
       // The HTML merges every module script it contains into one entry. The boot

@@ -8,6 +8,8 @@
  */
 import type { Chart, JudgeLine } from "../../../../../core/global/chart/chart.ts";
 import { groupNames, lineGroupIndex } from "../../../../../core/global/chart/line/lineGroups.ts";
+import { isPlaceholderLine } from "../../../../../core/global/chart/streaming/chartDocument.ts";
+import { registeredChartDocument } from "../../../../../core/global/chart/streaming/chartDocumentRegistry.ts";
 
 /** Stable key for one line while it stays in the current chart. */
 export function lineTreeKey(lines: readonly JudgeLine[], index: number): string {
@@ -75,4 +77,26 @@ export function lineFocusAfterRemoval(
     }
   }
   return best;
+}
+
+/**
+ * Placed note count shown on a judge-line card.
+ *
+ * Uses live document summaries for unloaded placeholders and `line.notes.length`
+ * for materialized lines so Holds and fake notes stay consistent across
+ * placeholder, loaded, and evicted states without reading legacy `numOfNotes`.
+ */
+export function lineCardNoteCount(
+  chart: Chart | undefined,
+  line: JudgeLine | undefined,
+  index: number,
+): number {
+  if (!line) {
+    return 0;
+  }
+  if (isPlaceholderLine(line)) {
+    const document = chart ? registeredChartDocument(chart) : undefined;
+    return document?.summary?.(index)?.noteCount ?? line.numOfNotes ?? 0;
+  }
+  return line.notes?.length ?? 0;
 }

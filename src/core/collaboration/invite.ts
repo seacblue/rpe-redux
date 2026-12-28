@@ -105,11 +105,42 @@ export function parseRoomServerUrlParts(
     const path = `${url.pathname === "/" ? "" : url.pathname}${url.search}`;
     return { address, port: url.port, protocol, path };
   } catch {
+    const scheme = /^\s*([a-z][a-z0-9+.-]*):\/\//i.exec(trimmed)?.[1]?.toLowerCase();
+    const protocol: RoomServerProtocol =
+      scheme === "wss" || scheme === "https"
+        ? "wss"
+        : scheme === "ws" || scheme === "http"
+          ? "ws"
+          : defaultProtocol;
+    const withoutScheme = scheme
+      ? trimmed.slice(trimmed.indexOf("://") + 3).split("#", 1)[0]
+      : trimmed.split("#", 1)[0];
+    const pathStart = withoutScheme.search(/[/?]/u);
+    const authority = pathStart === -1 ? withoutScheme : withoutScheme.slice(0, pathStart);
+    const path = pathStart === -1 ? "" : withoutScheme.slice(pathStart);
+    let address = authority;
+    let port = "";
+    if (authority.startsWith("[")) {
+      const bracket = authority.indexOf("]");
+      if (bracket !== -1) {
+        address = authority.slice(1, bracket);
+        const tail = authority.slice(bracket + 1);
+        if (tail.startsWith(":")) {
+          port = tail.slice(1);
+        }
+      }
+    } else {
+      const colon = authority.lastIndexOf(":");
+      if (colon !== -1 && authority.indexOf(":") === colon) {
+        address = authority.slice(0, colon);
+        port = authority.slice(colon + 1);
+      }
+    }
     return {
-      address: trimmed.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ""),
-      port: "",
-      protocol: defaultProtocol,
-      path: "",
+      address,
+      port,
+      protocol,
+      path,
     };
   }
 }

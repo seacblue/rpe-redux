@@ -25,6 +25,7 @@ func snapshotHTTPChange(
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Redux-Client", "1")
+	attachInternalWriteToken(t, request)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +105,7 @@ func TestSnapshotAPIStoresListsReadsAndRestores(t *testing.T) {
 
 	restoreResponse := snapshotHTTPChange(t, server, http.MethodPost,
 		"/api/snapshots/"+first.ID+"/restore", "")
-	restored := decodeAPI[store.Project](t, restoreResponse, "project")
+	restored := decodeAPI[store.Project](t, restoreResponse, "document")
 	if restored.NoteCount != 1 {
 		t.Fatalf("restored note count = %d, want 1", restored.NoteCount)
 	}

@@ -23,9 +23,11 @@ export function bindEditorSelection(
   getSession: () => EditorSession,
   timeline: SelectionTimeline,
   clipboard: ReturnType<typeof createSelectionClipboard>,
+  subscribeSession?: (listener: () => void) => () => void,
 ): () => void {
   return connectSelectionApi({
     session: getSession,
+    subscribeSession,
     clipboard,
     selectionChanged: (selection) => {
       if (selection.focus !== "events") {

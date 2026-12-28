@@ -146,6 +146,14 @@
   text-align: left;
 }
 
+.redux-extension-field-label {
+  cursor: help;
+  text-decoration-line: underline;
+  text-decoration-style: dashed;
+  text-decoration-color: var(--foreground-muted);
+  text-underline-offset: 0.18em;
+}
+
 .redux-field-description {
   display: block;
   max-width: 72ch;
@@ -224,7 +232,7 @@
   grid-column: 2;
 }
 
-.redux-field-control > :is(.redux-input, .redux-select, textarea) {
+.redux-field-control > :is(.redux-input, .redux-select-shell, .redux-select, textarea) {
   width: 100%;
   min-width: 0;
 }
@@ -252,7 +260,7 @@
   min-width: 0;
 }
 
-.redux-schema-control > :is(.redux-input, .redux-select) {
+.redux-schema-control > :is(.redux-input, .redux-select-shell, .redux-select) {
   flex: 1 1 auto;
   min-width: 0;
 }

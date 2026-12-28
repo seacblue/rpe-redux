@@ -3,7 +3,7 @@
  * diagnostics.
  *
  * Management operations live in the settings surface, and package subscriptions
- * live in the capability-gated `TrustedExtensionContext`. This handle exposes no load,
+ * live in the capability-gated `TrustedExtensionApi`. This handle exposes no load,
  * enable, unload, or run operation.
  */
 import {
@@ -58,17 +58,14 @@ export type {
   ExtensionRuntimeOptions,
   ExtensionStatus,
   ExtensionStatusSnapshot,
-  TrustedExtensionContext,
+  TrustedExtensionApi,
   TrustedExtensionManifest,
 } from "../extensions/extensionRuntime.ts";
 export type {
   SandboxedExtensionDefinition as TrustedExtensionDefinition,
   SandboxElementNode,
-  SandboxExtensionContext,
+  SandboxExtensionApi,
   SandboxPickedImage,
-  SandboxReduxApi,
-  SandboxScriptContext as ExtensionScriptContext,
-  SandboxScriptDefinition as ExtensionScriptDefinition,
   SandboxStore,
   SandboxSurfaceHandle,
   SandboxTextNode,
@@ -76,4 +73,19 @@ export type {
   SandboxUiEvent,
   SandboxUiNode,
 } from "../extensions/sandbox.ts";
-export type { ExtensionScriptResult, ExtensionScriptSnapshot } from "../extensions/scripts.ts";
+export type {
+  ExtendFieldDefinition,
+  ExtendFieldOption,
+  ExtendFieldStatus,
+} from "./extendFields.ts";
+export type {
+  ExpressionEnumOption,
+  ExpressionEvaluationContext,
+  ExpressionFieldDefinition,
+  ExpressionInlineVariableDefinition,
+  ExpressionMethodDefinition,
+  ExpressionObject,
+  ExpressionRegistration,
+  ExpressionRegistrationRef,
+  ExpressionValueType,
+} from "../scripts/expressionRegistry.ts";

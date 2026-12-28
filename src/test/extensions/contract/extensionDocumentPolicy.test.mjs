@@ -68,7 +68,7 @@ function fakeApi(document) {
     transaction: {},
     selection: {},
     document,
-    library: {},
+    project: {},
     playback: {},
     settings: {},
     toolbar: {},

@@ -9,6 +9,7 @@
  */
 import { useEffect, useState } from "react";
 import { useEditorRuntime } from "../runtime/composition/EditorRuntime.tsx";
+import { PresenceCursorPointer } from "./PresenceCursorPointer.tsx";
 import { useCollaboration } from "./collaborationRuntime.tsx";
 
 /** Draws other members' timeline cursors from the current presence snapshot. */
@@ -101,7 +102,7 @@ export function RemoteCursors() {
           className={`collab-cursor is-${marker.area}`}
           style={{ left: marker.left, top: marker.top, color: marker.color }}
         >
-          <span className="collab-cursor-dot" />
+          <PresenceCursorPointer className="collab-cursor-pointer" />
           <span className="collab-cursor-name">{marker.name}</span>
         </div>
       ))}

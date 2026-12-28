@@ -53,6 +53,7 @@ const viewShortcuts: readonly EditorShortcutDefinition[] = [
     id: "view.togglePreviewOnly",
     category: SHORTCUT_CATEGORIES.editorPlayback.id,
     title: "shortcuts.editor.togglePreviewOnly",
+    keywords: "shortcuts.keywords.togglePreviewOnly",
     scope: "editor",
     defaults: [{ key: "SPACE", modifiers: ["CTRL"] }],
   },
@@ -60,6 +61,7 @@ const viewShortcuts: readonly EditorShortcutDefinition[] = [
     id: "view.previewAudition",
     category: SHORTCUT_CATEGORIES.editorPlayback.id,
     title: "shortcuts.editor.previewAudition",
+    keywords: "shortcuts.keywords.previewAudition",
     scope: "editor",
     defaults: [{ key: "T" }],
     hold: true,
@@ -68,6 +70,7 @@ const viewShortcuts: readonly EditorShortcutDefinition[] = [
     id: "view.previewAuditionStay",
     category: SHORTCUT_CATEGORIES.editorPlayback.id,
     title: "shortcuts.editor.previewAuditionStay",
+    keywords: "shortcuts.keywords.previewAuditionStay",
     scope: "editor",
     defaults: [{ key: "U" }],
     hold: true,
@@ -76,6 +79,7 @@ const viewShortcuts: readonly EditorShortcutDefinition[] = [
     id: "view.resetCamera",
     category: SHORTCUT_CATEGORIES.editorPlayback.id,
     title: "shortcuts.editor.resetCamera",
+    keywords: "shortcuts.keywords.resetCamera",
     scope: "editor",
     // F reads as "fit the view"; Ctrl+Shift keeps it beside the left index.
     defaults: [{ key: "F", modifiers: ["CTRL", "SHIFT"] }],
@@ -84,8 +88,17 @@ const viewShortcuts: readonly EditorShortcutDefinition[] = [
     id: "view.toggleGameUi",
     category: SHORTCUT_CATEGORIES.editorPlayback.id,
     title: "shortcuts.editor.toggleGameUi",
+    keywords: "shortcuts.keywords.toggleGameUi",
     scope: "editor",
     defaults: [{ key: "G", modifiers: ["CTRL", "SHIFT"] }],
+  },
+  {
+    id: "view.showLineInfo",
+    category: SHORTCUT_CATEGORIES.editorPlayback.id,
+    title: "shortcuts.editor.showLineInfo",
+    keywords: "shortcuts.keywords.showLineInfo",
+    scope: "editor",
+    defaults: [{ key: "TAB" }],
   },
 ];
 /** Editor shortcuts that change a live editing mode. */
@@ -94,9 +107,20 @@ const interactionShortcuts: readonly EditorShortcutDefinition[] = [
     id: "timeline.toggleSnapX",
     category: SHORTCUT_CATEGORIES.editorEditing.id,
     title: "shortcuts.editor.toggleSnapX",
+    keywords: "shortcuts.keywords.toggleSnapX",
     scope: "editor",
-    // RPE binds its global time-snap toggle here; a fresh install leaves it
-    // unbound and toggles snapping from the timeline controls.
+    // A fresh install leaves this unbound and toggles horizontal snapping from
+    // the timeline control beside the X-axis grid field.
+    defaults: [],
+  },
+  {
+    id: "timeline.toggleSnapY",
+    category: SHORTCUT_CATEGORIES.editorEditing.id,
+    title: "shortcuts.editor.toggleSnapY",
+    keywords: "shortcuts.keywords.toggleSnapY",
+    scope: "editor",
+    // A fresh install leaves this unbound and toggles beat-time snapping from
+    // the timeline control beside the beat-division field.
     defaults: [],
   },
 ];
@@ -113,6 +137,7 @@ const samplingShortcuts: readonly EditorShortcutDefinition[] = [
     id: SAMPLING_SHORTCUT_IDS.start,
     category: SHORTCUT_CATEGORIES.sampling.id,
     title: "shortcuts.editor.sampleStart",
+    keywords: "shortcuts.keywords.sampleStart",
     scope: "editor",
     // V reads as "pick a value"; Shift selects the other anchor of the event.
     // The selected event is the target, so the pointer's current region does
@@ -125,6 +150,7 @@ const samplingShortcuts: readonly EditorShortcutDefinition[] = [
     id: SAMPLING_SHORTCUT_IDS.end,
     category: SHORTCUT_CATEGORIES.sampling.id,
     title: "shortcuts.editor.sampleEnd",
+    keywords: "shortcuts.keywords.sampleEnd",
     scope: "editor",
     defaults: [{ key: "V", modifiers: ["SHIFT"] }],
     enabledFor: (context) =>
@@ -134,6 +160,7 @@ const samplingShortcuts: readonly EditorShortcutDefinition[] = [
     id: SAMPLING_SHORTCUT_IDS.hideGuides,
     category: SHORTCUT_CATEGORIES.sampling.id,
     title: "shortcuts.editor.samplingHideGuides",
+    keywords: "shortcuts.keywords.samplingHideGuides",
     scope: "editor",
     defaults: [{ key: "SHIFT" }],
     passive: true,
@@ -142,6 +169,7 @@ const samplingShortcuts: readonly EditorShortcutDefinition[] = [
     id: SAMPLING_SHORTCUT_IDS.apply,
     category: SHORTCUT_CATEGORIES.sampling.id,
     title: "shortcuts.editor.samplingApply",
+    keywords: "shortcuts.keywords.samplingApply",
     scope: "editor",
     defaults: [{ key: "F" }],
     passive: true,
@@ -154,6 +182,7 @@ const curveShortcuts: readonly EditorShortcutDefinition[] = [
     id: CURVE_QUICK_PICK_SHORTCUT_ID,
     category: SHORTCUT_CATEGORIES.editorCurve.id,
     title: "shortcuts.editor.curveQuickPick",
+    keywords: "shortcuts.keywords.curveQuickPick",
     scope: "editor",
     // The timeline owns the cursor hit test, while the keyboard dispatcher owns
     // the trigger. A key press therefore does not need a second mouse chord.
@@ -164,6 +193,7 @@ const curveShortcuts: readonly EditorShortcutDefinition[] = [
     id: "editor.curve.delete",
     category: SHORTCUT_CATEGORIES.editorCurve.id,
     title: "shortcuts.editor.curveDelete",
+    keywords: "shortcuts.keywords.curveDelete",
     scope: "editor",
     defaults: [{ key: "D" }],
     // D is the curve segment delete while the curve stage is open and the
@@ -178,6 +208,7 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
     id: LINE_JUMP_SHORTCUT_ID,
     category: SHORTCUT_CATEGORIES.editorNavigation.id,
     title: "shortcuts.editor.lineJump",
+    keywords: "shortcuts.keywords.lineJump",
     scope: "editor",
     defaults: [{ key: "CTRL" }],
     // The editor keyboard host observes this binding as a prefix and commits on
@@ -188,6 +219,7 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
     id: TIMELINE_WHEEL_SHORTCUT_IDS.lineNext,
     category: SHORTCUT_CATEGORIES.editorNavigation.id,
     title: "shortcuts.editor.nextJudgeLine",
+    keywords: "shortcuts.keywords.nextJudgeLine",
     scope: "editor",
     // RPE increases the line number on Wheel Down; this direction must match it.
     defaults: [{ key: "WHEELDOWN", modifiers: ["CTRL"] }],
@@ -196,6 +228,7 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
     id: TIMELINE_WHEEL_SHORTCUT_IDS.linePrevious,
     category: SHORTCUT_CATEGORIES.editorNavigation.id,
     title: "shortcuts.editor.previousJudgeLine",
+    keywords: "shortcuts.keywords.previousJudgeLine",
     scope: "editor",
     defaults: [{ key: "WHEELUP", modifiers: ["CTRL"] }],
   },
@@ -203,6 +236,7 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
     id: TIMELINE_WHEEL_SHORTCUT_IDS.fastNext,
     category: SHORTCUT_CATEGORIES.editorNavigation.id,
     title: "shortcuts.editor.timelineFastForward",
+    keywords: "shortcuts.keywords.timelineFastForward",
     scope: "editor",
     defaults: [{ key: "WHEELUP", modifiers: ["ALT"] }],
   },
@@ -210,6 +244,7 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
     id: TIMELINE_WHEEL_SHORTCUT_IDS.fastPrevious,
     category: SHORTCUT_CATEGORIES.editorNavigation.id,
     title: "shortcuts.editor.timelineFastBackward",
+    keywords: "shortcuts.keywords.timelineFastBackward",
     scope: "editor",
     defaults: [{ key: "WHEELDOWN", modifiers: ["ALT"] }],
   },
@@ -217,20 +252,23 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
     id: TIMELINE_WHEEL_SHORTCUT_IDS.timeNext,
     category: SHORTCUT_CATEGORIES.editorNavigation.id,
     title: "shortcuts.editor.timelineForward",
+    keywords: "shortcuts.keywords.timelineForward",
     scope: "editor",
-    defaults: [{ key: "WHEELUP" }],
+    defaults: [{ key: "WHEELUP" }, { key: "WHEELUP", modifiers: ["SHIFT"] }],
   },
   {
     id: TIMELINE_WHEEL_SHORTCUT_IDS.timePrevious,
     category: SHORTCUT_CATEGORIES.editorNavigation.id,
     title: "shortcuts.editor.timelineBackward",
+    keywords: "shortcuts.keywords.timelineBackward",
     scope: "editor",
-    defaults: [{ key: "WHEELDOWN" }],
+    defaults: [{ key: "WHEELDOWN" }, { key: "WHEELDOWN", modifiers: ["SHIFT"] }],
   },
   {
     id: TIMELINE_WHEEL_SHORTCUT_IDS.zoomIn,
     category: SHORTCUT_CATEGORIES.editorNavigation.id,
     title: "shortcuts.editor.timelineZoomIn",
+    keywords: "shortcuts.keywords.timelineZoomIn",
     scope: "editor",
     defaults: [{ key: "WHEELUP", modifiers: ["ALT", "SHIFT"] }],
   },
@@ -238,25 +276,30 @@ const navigationShortcuts: readonly EditorShortcutDefinition[] = [
     id: TIMELINE_WHEEL_SHORTCUT_IDS.zoomOut,
     category: SHORTCUT_CATEGORIES.editorNavigation.id,
     title: "shortcuts.editor.timelineZoomOut",
+    keywords: "shortcuts.keywords.timelineZoomOut",
     scope: "editor",
     defaults: [{ key: "WHEELDOWN", modifiers: ["ALT", "SHIFT"] }],
   },
-];
-/** Editor shortcuts without default keys but available for custom binding. */
-const lineInfoShortcuts: readonly EditorShortcutDefinition[] = [
   {
-    id: "view.showLineInfo",
-    category: SHORTCUT_CATEGORIES.editorPlayback.id,
-    title: "shortcuts.editor.showLineInfo",
+    id: TIMELINE_WHEEL_SHORTCUT_IDS.multiLineLeft,
+    category: SHORTCUT_CATEGORIES.editorNavigation.id,
+    title: "shortcuts.editor.multiLineScrollLeft",
+    keywords: "shortcuts.keywords.multiLineScrollLeft",
     scope: "editor",
-    // Line information remains available through a custom binding; Tab stays
-    // free for focus traversal.
-    defaults: [],
+    defaults: [{ key: "WHEELUP", modifiers: ["CTRL", "SHIFT"] }],
+  },
+  {
+    id: TIMELINE_WHEEL_SHORTCUT_IDS.multiLineRight,
+    category: SHORTCUT_CATEGORIES.editorNavigation.id,
+    title: "shortcuts.editor.multiLineScrollRight",
+    keywords: "shortcuts.keywords.multiLineScrollRight",
+    scope: "editor",
+    defaults: [{ key: "WHEELDOWN", modifiers: ["CTRL", "SHIFT"] }],
   },
 ];
-
 /** The editor's categories, in the order the settings page lists them. */
 const EDITOR_CATEGORIES: readonly ShortcutCategory[] = [
+  SHORTCUT_CATEGORIES.workspace,
   SHORTCUT_CATEGORIES.editorEditing,
   SHORTCUT_CATEGORIES.editorNotes,
   SHORTCUT_CATEGORIES.editorSelection,
@@ -296,7 +339,6 @@ export const EDITOR_SHORTCUTS: readonly EditorShortcutDefinition[] = [
   ...playbackShortcuts,
   ...viewShortcuts,
   ...interactionShortcuts,
-  ...lineInfoShortcuts,
   ...multiLineShortcuts,
 ];
 const EDITOR_SHORTCUT_IDS = new Set(EDITOR_SHORTCUTS.map((shortcut) => shortcut.id));
@@ -347,6 +389,9 @@ function registryDefinition(
     defaults: shortcut.defaults,
     scope: shortcut.scope,
   };
+  if (shortcut.keywords) {
+    definition.keywords = shortcut.keywords;
+  }
   if (shortcut.shared) {
     definition.shared = shortcut.shared;
   }

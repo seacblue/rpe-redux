@@ -125,6 +125,9 @@ function guardValue(value: unknown, path: string, cache: GuardCache): unknown {
       });
     }
   }
+  if (Object.isFrozen(value)) {
+    Object.freeze(guarded);
+  }
   return guarded;
 }
 

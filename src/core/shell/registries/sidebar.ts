@@ -72,7 +72,7 @@ let itemSnapshot: readonly SidebarItem[] = Object.freeze([]);
  * `owner` tags the registration for owner-scoped cleanup; callers without an
  * owner keep the existing unowned behaviour.
  */
-export function registerSidebarItem(item: SidebarItem, owner?: string): () => void {
+export function registerSidebarItem(item: SidebarEntry, owner?: string): () => void {
   return entries.register(item, owner);
 }
 

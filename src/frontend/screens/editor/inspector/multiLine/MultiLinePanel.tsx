@@ -1,19 +1,9 @@
-/**
- * The multi-line pane: a line-selection expression, the line list, and the
- * multi-line window width, with the class owning the render cycle and its revision.
- *
- * Parsing and applying the expression belong to core multi-line edits; the view
- * only keeps drafts and writes the resulting indices onto the session. The list
- * selects on pointer down so a pending expression blur cannot swallow the click;
- * Shift-drag uses the toolbar marquee contract for range selection.
- */
+/** Multi-line pane with an expression field, line list, and timeline window. */
 import { flushSync } from "react-dom";
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
@@ -25,9 +15,9 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { ListRow } from "../../../../../design/components/list/ListRow.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { SliderField } from "../../../../../design/components/slider/SliderField.tsx";
-
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
 import type { Timeline } from "../../workspace/timeline/surface/timeline.ts";
+import { readTimelineNoteMarqueeColors } from "../../canvas/palette.ts";
 import { t } from "../../../../../i18n/index.ts";
 import {
   clampMultiLineWindowWidth,
@@ -62,39 +52,30 @@ import {
 } from "../../lineSelection/preferences.ts";
 import { groupLineEntries } from "../../lineSelection/lineGroupEntries.ts";
 import { toggleGroupSelection } from "../../toolbar/lineSelectionGroupSelection.ts";
-import { LineSelectionGroupHeader } from "../../lineSelection/LineSelectionGroupHeader.tsx";
+import { LineSelectionFolder } from "../../lineSelection/LineSelectionFolder.tsx";
 import {
-  createMarqueeDrag,
-  listContentX,
-  listContentY,
-  marqueeBox,
-  type MarqueeBox,
-  type MarqueeDrag,
-  type MarqueePoint,
+  resolveMarqueeFocusLine,
   type MarqueePreview,
 } from "../../toolbar/lineSelectionMarquee.ts";
-
+import { useListMarquee } from "../../lineSelection/useListMarquee.ts";
+import {
+  createListSelectionState,
+  type ListSelectionModifiers,
+  type ListSelectionState,
+} from "../../../../../design/patterns/list/listSelection.ts";
 import type { MultiLinePanelState } from "./model.ts";
-
 type MultiLineTimeline = Pick<Timeline, "changed" | "cancelPlacement">;
-
-const MARQUEE_EDGE = 28;
-const MARQUEE_SCROLL_STEP = 14;
-
 interface MultiLinePanelOptions {
   state: MultiLinePanelState;
   render?: () => void;
   timeline?: MultiLineTimeline | null;
 }
-
 export interface MultiLinePanelProps {
   session: EditorSession;
   timeline: MultiLineTimeline | null;
   renderSession: () => void;
 }
-
 // This surface edits the existing mutable editor session and timeline models.
-
 /**
  * The editor engine owns the session and timeline. This view only renders the
  * stable multi-line panel structure and sends user actions back to that engine.
@@ -144,21 +125,9 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     return next;
   }, [currentLine, lineSelection]);
   const selectionRef = useRef(selectedSet);
+  const selectionStateRef = useRef<ListSelectionState<number> | null>(null);
   const lineListRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef(new Map<number, HTMLElement>());
-  const marqueeCleanup = useRef<(() => void) | null>(null);
-  const marqueeActive = useRef(false);
-  const marqueePointer = useRef({ x: 0, y: 0 });
-  const marqueeStartContent = useRef<MarqueePoint>({ x: 0, y: 0 });
-  const marqueeDrag = useRef<MarqueeDrag | null>(null);
-  const marqueeFrame = useRef<number | null>(null);
-  const suppressClick = useRef(false);
-  const [marqueeRect, setMarqueeRect] = useState<MarqueeBox | null>(null);
-  const [marqueePreview, setMarqueePreview] = useState<ReadonlySet<number> | null>(null);
-  const [marqueeTouched, setMarqueeTouched] = useState<ReadonlySet<number> | null>(null);
-  useEffect(() => {
-    selectionRef.current = selectedSet;
-  }, [selectedSet]);
   const selectionPreferences = useLineSelectionPreferences();
   const collapsedGroups = useMemo(
     () => new Set(selectionPreferences.collapsedFolders),
@@ -180,16 +149,24 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
       })),
     [lineGroups],
   );
-  // One tab stop for every number, sized by the widest line index.
+  // Inspector line rows reserve a three-character number column. Keep the
+  // embedded selector on the same tab stop, expanding only for a longer index.
   const indexColumn = useMemo(() => {
     const highest = lineOptions.reduce((maximum, option) => Math.max(maximum, option.index), 0);
-    return `${Math.max(1, String(highest).length)}ch`;
+    return `${Math.max(3, String(highest).length)}ch`;
   }, [lineOptions]);
   const lines = session.chart.judgeLineList;
   const available = useMemo(
     () => Array.from({ length: lines?.length ?? 0 }, (unused, index) => index),
     [lines],
   );
+  useEffect(() => {
+    selectionRef.current = selectedSet;
+    const state = selectionStateRef.current;
+    selectionStateRef.current = state
+      ? { ...state, selection: [...selectedSet] }
+      : createListSelectionState(available, [...selectedSet], currentLine);
+  }, [available, currentLine, selectedSet]);
   const authoredTokens = tokensForSelection(
     session.multiLineTokens,
     session.multiLineIndices,
@@ -198,7 +175,6 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
   );
   const lineText =
     formatLineSelectionTokens(authoredTokens, selectionGroups) || String(session.lineIndex);
-
   /** Applies a parsed line-selection expression to the session. */
   const commitLines = (raw: string, input: HTMLInputElement) => {
     const parsed = parseLineSelectionInput(raw, available, selectionGroups);
@@ -213,14 +189,18 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
       (parsed.lines.includes(session.lineIndex)
         ? session.lineIndex
         : (parsed.lines.at(-1) ?? session.lineIndex));
+    selectionStateRef.current = createListSelectionState(available, parsed.lines, focus);
     session.setMultiLineSelection(parsed.lines, { tokens: parsed.tokens });
     editorLine.set(String(focus));
     renderSession();
   };
-
-  /** Applies one line-list click to the session and repaints. */
-  const commitLineClick = (index: number, shiftToggle: boolean) => {
+  /** Applies one line-list click using firstLine as the range origin and focus as the endpoint. */
+  const commitLineClick = (index: number, modifiers: ListSelectionModifiers = {}) => {
     const current = Number(editorLine.get());
+    const active = Number.isInteger(current) ? current : 0;
+    const state =
+      selectionStateRef.current ??
+      createListSelectionState(available, [...selectionRef.current], active);
     const baseTokens = tokensForSelection(
       session.multiLineTokens,
       session.multiLineIndices,
@@ -228,19 +208,24 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
       selectionGroups,
     );
     const next = lineBarSelectionAfterClick(
-      Number.isInteger(current) ? current : 0,
+      active,
       session.multiLineIndices,
       index,
-      shiftToggle,
+      modifiers,
       baseTokens,
       available,
       selectionGroups,
+      state.firstLine,
     );
+    selectionStateRef.current = {
+      selection: next.selection,
+      firstLine: next.firstLine,
+      focus: next.focus,
+    };
     session.setMultiLineSelection(next.selection, { tokens: next.tokens });
     editorLine.set(String(next.current));
     renderSession();
   };
-
   /** Applies one folder-row click: add the folder, or remove its members in place. */
   const commitGroupClick = (groupIndex: number, groupName: string, indices: readonly number[]) => {
     const current = Number(editorLine.get());
@@ -272,29 +257,12 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     const safeTokens = next.length ? tokens : tokensFromLines(safe);
     session.setMultiLineSelection(safe, { tokens: safeTokens });
     editorLine.set(String(result.focus));
+    selectionStateRef.current = createListSelectionState(available, safe, result.focus);
     renderSession();
   };
-
-  /** Cancel a line marquee and remove its global pointer listeners. */
-  const stopMarquee = useCallback(() => {
-    if (marqueeFrame.current !== null) {
-      cancelAnimationFrame(marqueeFrame.current);
-      marqueeFrame.current = null;
-    }
-    marqueeCleanup.current?.();
-    marqueeCleanup.current = null;
-    marqueeDrag.current?.cancel();
-    marqueeDrag.current = null;
-    marqueeActive.current = false;
-    setMarqueeRect(null);
-    setMarqueePreview(null);
-    setMarqueeTouched(null);
-  }, []);
-
-  useEffect(() => stopMarquee, [stopMarquee]);
-
-  /** Commit one marquee block: append additions, splice removals in place. */
-  const applyMarqueeSelection = (preview: MarqueePreview) => {
+  const marquee = useListMarquee({ containerRef: lineListRef, rowRefs });
+  const { rect: marqueeRect, preview: marqueePreview, touched: marqueeTouched } = marquee;
+  const applyMarqueeSelection = (preview: MarqueePreview, modifiers: ListSelectionModifiers) => {
     const baseTokens = tokensForSelection(
       session.multiLineTokens,
       session.multiLineIndices,
@@ -304,177 +272,38 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     const tokens =
       preview.mode === "add"
         ? addLineSelection(baseTokens, preview.lines, available, selectionGroups)
-        : subtractLineSelection(baseTokens, preview.lines, available, selectionGroups);
+        : preview.mode === "remove"
+          ? subtractLineSelection(baseTokens, preview.lines, available, selectionGroups)
+          : tokensFromLines([...preview.selection]);
     const next = resolveLineSelection(tokens, available, selectionGroups);
     const currentNow = Number(editorLine.get());
+    const state =
+      selectionStateRef.current ??
+      createListSelectionState(available, [...selectionRef.current], currentNow);
     const requested = Number.isInteger(preview.focus) ? preview.focus : currentNow;
     const safe = next.length ? next : [requested];
     const safeTokens = next.length ? tokens : tokensFromLines(safe);
-    const focused = safe.includes(requested) ? requested : (safe[0] ?? currentNow);
+    const focused = modifiers.shiftKey
+      ? resolveMarqueeFocusLine(currentNow, preview.lines, currentNow)
+      : (state.focus ?? currentNow);
+    const firstLine = modifiers.shiftKey
+      ? focused
+      : (safe[0] ?? state.firstLine ?? state.focus ?? currentNow);
+    selectionStateRef.current = {
+      selection: safe,
+      firstLine,
+      focus: focused,
+    };
     selectionRef.current = new Set(safe);
     session.setMultiLineSelection(safe, { tokens: safeTokens });
     editorLine.set(String(focused));
     renderSession();
   };
-
-  /** Return visible line rows intersecting a content-space marquee. */
-  const rowsInMarquee = (from: MarqueePoint, to: MarqueePoint): number[] => {
-    const container = lineListRef.current;
-    if (!container) {
-      return [];
-    }
-    const listRect = container.getBoundingClientRect();
-    const originX = listRect.left + container.clientLeft;
-    const originY = listRect.top + container.clientTop;
-    const left = Math.min(from.x, to.x);
-    const right = Math.max(from.x, to.x);
-    const top = Math.min(from.y, to.y);
-    const bottom = Math.max(from.y, to.y);
-    const rows: { index: number; top: number }[] = [];
-    for (const row of rowRefs.current.values()) {
-      const index = Number(row.dataset.lineIndex);
-      const rect = row.getBoundingClientRect();
-      const rowLeft = rect.left - originX;
-      const rowTop = rect.top - originY + container.scrollTop;
-      const rowRight = rowLeft + rect.width;
-      const rowBottom = rowTop + rect.height;
-      if (
-        Number.isInteger(index) &&
-        rowRight >= left &&
-        rowLeft <= right &&
-        rowBottom >= top &&
-        rowTop <= bottom
-      ) {
-        rows.push({ index, top: rowTop });
-      }
-    }
-    return rows.sort((leftRow, rightRow) => leftRow.top - rightRow.top).map((row) => row.index);
-  };
-
-  /** Repaint the preview and optionally scroll when the pointer reaches an edge. */
-  const updateMarquee = (allowScroll: boolean): boolean => {
-    const container = lineListRef.current;
-    const drag = marqueeDrag.current;
-    if (!container || !drag || !marqueeActive.current) {
-      return false;
-    }
-    const rect = container.getBoundingClientRect();
-    const pointer = marqueePointer.current;
-    let delta = 0;
-    if (allowScroll) {
-      if (pointer.y < rect.top + MARQUEE_EDGE) {
-        delta = -MARQUEE_SCROLL_STEP;
-      } else if (pointer.y > rect.bottom - MARQUEE_EDGE) {
-        delta = MARQUEE_SCROLL_STEP;
-      }
-    }
-    let scrolling = false;
-    if (delta) {
-      const before = container.scrollTop;
-      container.scrollTop = Math.max(
-        0,
-        Math.min(container.scrollHeight - container.clientHeight, before + delta),
-      );
-      scrolling = container.scrollTop !== before;
-    }
-    const contentY = listContentY(pointer.y, rect.top, container.clientTop, container.scrollTop);
-    const contentX = listContentX(pointer.x, rect.left, container.clientLeft);
-    const start = marqueeStartContent.current;
-    const rows = rowsInMarquee(start, { x: contentX, y: contentY });
-    const preview = drag.update(rows, contentY >= start.y);
-    setMarqueeRect(marqueeBox(start, { x: contentX, y: contentY }));
-    setMarqueePreview(new Set(preview.selection));
-    setMarqueeTouched(new Set(rows));
-    return scrolling;
-  };
-
-  /** Keep repainting while edge auto-scroll can still advance the list. */
-  const runMarqueeFrame = () => {
-    marqueeFrame.current = null;
-    if (!marqueeActive.current) {
-      return;
-    }
-    if (updateMarquee(true)) {
-      marqueeFrame.current = requestAnimationFrame(runMarqueeFrame);
-    }
-  };
-
-  /** Coalesce pointer movement and scrolling into one animation frame. */
-  const scheduleMarquee = () => {
-    if (marqueeFrame.current === null) {
-      marqueeFrame.current = requestAnimationFrame(runMarqueeFrame);
-    }
-  };
-
-  /** Start the same Shift-drag line marquee used by the toolbar dropdown. */
-  const beginMarquee = (event: ReactPointerEvent<HTMLElement>, index: number): boolean => {
-    if (event.button !== 0 || !event.shiftKey) {
-      return false;
-    }
-    stopMarquee();
-    event.preventDefault();
-    const container = lineListRef.current;
-    if (!container) {
-      return true;
-    }
-    const rect = container.getBoundingClientRect();
-    const drag = createMarqueeDrag(selectionRef.current, index, (preview) => {
-      applyMarqueeSelection(preview);
+  const beginMarquee = (event: ReactPointerEvent<HTMLElement>, index: number): boolean =>
+    marquee.begin(event, index, selectionRef.current, {
+      onPreview: applyMarqueeSelection,
+      onClick: commitLineClick,
     });
-    marqueeActive.current = true;
-    marqueeDrag.current = drag;
-    const start = {
-      x: listContentX(event.clientX, rect.left, container.clientLeft),
-      y: listContentY(event.clientY, rect.top, container.clientTop, container.scrollTop),
-    };
-    marqueeStartContent.current = start;
-    marqueePointer.current = { x: event.clientX, y: event.clientY };
-    suppressClick.current = true;
-    setMarqueePreview(new Set(drag.preview().selection));
-    setMarqueeTouched(new Set([index]));
-    setMarqueeRect(marqueeBox(start, start));
-
-    const pointerId = event.pointerId;
-    const move = (moveEvent: PointerEvent) => {
-      if (moveEvent.pointerId !== pointerId) {
-        return;
-      }
-      marqueePointer.current = { x: moveEvent.clientX, y: moveEvent.clientY };
-      scheduleMarquee();
-    };
-    const finish = (finishEvent: PointerEvent) => {
-      if (finishEvent.pointerId !== pointerId) {
-        return;
-      }
-      const active = marqueeDrag.current;
-      if (active) {
-        marqueePointer.current = { x: finishEvent.clientX, y: finishEvent.clientY };
-        updateMarquee(false);
-        active.finish();
-        suppressClick.current = true;
-        window.setTimeout(() => {
-          suppressClick.current = false;
-        }, 80);
-      }
-      stopMarquee();
-    };
-    const cancel = () => stopMarquee();
-    marqueeCleanup.current = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("blur", cancel);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", cancel);
-    window.addEventListener("blur", cancel);
-    if (updateMarquee(true)) {
-      scheduleMarquee();
-    }
-    return true;
-  };
-
   /** Folds or unfolds one folder, sharing the toolbar picker's persisted state. */
   const toggleGroupFold = (name: string) => {
     const next = new Set(collapsedGroups);
@@ -485,17 +314,7 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     }
     setLineSelectionCollapsedFolders(next);
   };
-
-  /** Index of the row that already committed from the current pointer sequence. */
   const pointerHandledIndexRef = useRef<number | null>(null);
-
-  /**
-   * Selects a row on pointer down, before the focused expression field blurs.
-   *
-   * Focusing the row first makes the field's blur commit run inside this handler;
-   * the row selection then applies after it, so both commits happen once and the
-   * row stays selected. The following click is ignored by `handleLineClick`.
-   */
   const handleLinePointerDown = (event: ReactPointerEvent<HTMLElement>, index: number) => {
     if (event.button !== 0) {
       return;
@@ -505,37 +324,35 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     }
     pointerHandledIndexRef.current = index;
     event.currentTarget.focus();
-    commitLineClick(index, event.shiftKey);
+    commitLineClick(index, {
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey,
+    });
   };
-
-  /**
-   * Handles keyboard and assistive clicks; pointer clicks already committed on
-   * pointer down. A stale pointer marker never blocks a keyboard click because
-   * those arrive with `detail` 0.
-   */
   const handleLineClick = (event: ReactMouseEvent<HTMLElement>, index: number) => {
+    if (event.detail > 0 && marquee.consumeSuppressedClick()) {
+      pointerHandledIndexRef.current = null;
+      return;
+    }
     const handledIndex = pointerHandledIndexRef.current;
     pointerHandledIndexRef.current = null;
     if (handledIndex === index && event.detail > 0) {
       return;
     }
-    commitLineClick(index, event.shiftKey);
+    commitLineClick(index, {
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey,
+    });
   };
-
-  /**
-   * Writes one multi-line window width as the slider moves.
-   *
-   * The settings binding applies the new width to the timeline viewport and
-   * invalidates the frame, so the panels resize during the drag instead of
-   * waiting for the pointer to be released.
-   */
+  /** Writes the multi-line window width and refreshes the timeline during a drag. */
   const applyWindowWidth = (raw: number) => {
     const next = clampMultiLineWindowWidth(raw);
     if (String(next) !== multiLineWindowWidth) {
       displayValues.multiLineWindowWidth.set(String(next));
     }
   };
-
   return (
     <>
       <FieldRow
@@ -574,16 +391,26 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
             }
             event.preventDefault();
           }}
+          onPointerDown={(event) => {
+            const target = event.target;
+            if (!(target instanceof HTMLElement) || !target.closest("[data-line-index]")) {
+              beginMarquee(event, -1);
+            }
+          }}
         >
           {marqueeRect && (
             <span
               className="line-selection-marquee"
-              style={{
-                top: marqueeRect.top,
-                left: marqueeRect.left,
-                width: marqueeRect.width,
-                height: marqueeRect.height,
-              }}
+              style={
+                {
+                  top: marqueeRect.top,
+                  left: marqueeRect.left,
+                  width: marqueeRect.width,
+                  height: marqueeRect.height,
+                  "--line-selection-marquee-fill": readTimelineNoteMarqueeColors().fill,
+                  "--line-selection-marquee-stroke": readTimelineNoteMarqueeColors().stroke,
+                } as CSSProperties
+              }
               aria-hidden="true"
             />
           )}
@@ -600,60 +427,58 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
               { name },
             );
             return (
-              <section className="line-selection-group" key={group.name || "default"}>
-                <LineSelectionGroupHeader
-                  name={name}
-                  folded={folded}
-                  all={all}
-                  picked={picked}
-                  groupAction={groupAction}
-                  onToggle={() => toggleGroupFold(group.name)}
-                  onSelect={() =>
-                    commitGroupClick(
-                      group.index,
-                      group.name,
-                      group.entries.map((item) => item.index),
-                    )
-                  }
-                />
-                {!folded && group.entries.length > 0 && (
-                  <div className="line-selection-children">
-                    {group.entries.map((item) => {
-                      const previewing = marqueePreview !== null;
-                      const previewed = marqueePreview?.has(item.index) ?? false;
-                      const committed = selectedSet.has(item.index);
-                      const touched = marqueeTouched?.has(item.index) ?? false;
-                      const changing = previewing && touched && previewed !== committed;
-                      const removing = changing && committed;
-                      return (
-                        <ListRow
-                          as="button"
-                          type="button"
-                          ref={(row) => {
-                            if (row) {
-                              rowRefs.current.set(item.index, row);
-                            } else {
-                              rowRefs.current.delete(item.index);
-                            }
-                          }}
-                          key={item.index}
-                          className={`line-selection-row multi-line-line-row${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
-                          selected={previewing ? committed && !changing : item.selected}
-                          current={item.current}
-                          aria-pressed={previewing ? previewed : item.selected}
-                          aria-current={item.current ? "true" : undefined}
-                          data-line-index={item.index}
-                          onPointerDown={(event) => handleLinePointerDown(event, item.index)}
-                          onClick={(event) => handleLineClick(event, item.index)}
-                        >
-                          <span className="line-selection-index">{item.index}</span>
-                          <span className="line-selection-name">{item.name}</span>
-                        </ListRow>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
+              <LineSelectionFolder
+                key={group.name || "default"}
+                name={name}
+                folded={folded}
+                all={all}
+                picked={picked}
+                groupAction={groupAction}
+                onToggle={() => toggleGroupFold(group.name)}
+                onSelect={() =>
+                  commitGroupClick(
+                    group.index,
+                    group.name,
+                    group.entries.map((item) => item.index),
+                  )
+                }
+              >
+                {!folded &&
+                  group.entries.length > 0 &&
+                  group.entries.map((item) => {
+                    const previewing = marqueePreview !== null;
+                    const previewed = marqueePreview?.has(item.index) ?? false;
+                    const committed = selectedSet.has(item.index);
+                    const touched = marqueeTouched?.has(item.index) ?? false;
+                    const changing = previewing && touched && previewed !== committed;
+                    const removing = changing && committed;
+                    return (
+                      <ListRow
+                        as="button"
+                        type="button"
+                        ref={(row) => {
+                          if (row) {
+                            rowRefs.current.set(item.index, row);
+                          } else {
+                            rowRefs.current.delete(item.index);
+                          }
+                        }}
+                        key={item.index}
+                        className={`line-row line-selection-item multi-line-line-row${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
+                        selected={previewing ? committed && !changing : item.selected}
+                        current={item.current}
+                        aria-pressed={previewing ? previewed : item.selected}
+                        aria-current={item.current ? "true" : undefined}
+                        data-line-index={item.index}
+                        onPointerDown={(event) => handleLinePointerDown(event, item.index)}
+                        onClick={(event) => handleLineClick(event, item.index)}
+                      >
+                        <span className="line-list-index line-selection-index">{item.index}</span>
+                        <span className="line-list-name line-selection-name">{item.name}</span>
+                      </ListRow>
+                    );
+                  })}
+              </LineSelectionFolder>
             );
           })}
         </div>
@@ -732,7 +557,6 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     </>
   );
 }
-
 /** Publishes the multi-line form snapshot for the host to mount. */
 export class MultiLinePanel {
   private readonly state: MultiLinePanelState;
@@ -741,7 +565,6 @@ export class MultiLinePanel {
   private readonly timeline: MultiLineTimeline | null;
   private renderVersion = 0;
   private disposed = false;
-
   /** Binds the panel to the live session and its render callback. */
   constructor(getSession: () => EditorSession, options: MultiLinePanelOptions) {
     this.state = options.state;
@@ -749,7 +572,6 @@ export class MultiLinePanel {
     this.renderSession = options.render ?? (() => {});
     this.timeline = options.timeline ?? null;
   }
-
   /** Publishes a new snapshot revision for the current session. */
   render(): void {
     if (this.disposed) {
@@ -769,7 +591,6 @@ export class MultiLinePanel {
       },
     });
   }
-
   /** Clears the snapshot and rejects later renders. */
   dispose(): void {
     if (this.disposed) {

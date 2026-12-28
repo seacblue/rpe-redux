@@ -22,6 +22,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { isDesktop } from "../../../../../core/platform/environment.ts";
 import { AssetLibraryPanel } from "./assetLibrary.ts";
 import type { AssetLibraryState } from "./model.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 /**
  * The directory that holds the open chart.
@@ -70,7 +71,7 @@ async function openExternalAsset(
     }
     await invoke("open_asset_external_bytes", { name, bytes });
   } catch (error) {
-    notify(error instanceof Error ? error.message : String(error), "error");
+    notify(errorMessage(error), "error");
   }
 }
 

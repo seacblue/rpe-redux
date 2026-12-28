@@ -1,8 +1,8 @@
 /** Owns the frozen facade for read-only preview and timeline hit testing. */
-import { type ApiAvailability, type ApiResult } from "./contract.ts";
+import type { ApiResult } from "./contract.ts";
 import { getHitTestApi } from "../edit/hitTest/api.ts";
 import { isEventTrack } from "../global/chart/chartVocabulary.ts";
-import { availabilityFor, errorResult, frozenPoint, unavailableResult } from "./support.ts";
+import { errorResult, frozenPoint, unavailableResult } from "./support.ts";
 import type {
   HitTestApiHost,
   HitTestAtRequest,
@@ -13,6 +13,7 @@ import type {
   HitTestResult,
   HitTestValue,
 } from "../edit/hitTest/api.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** Whether a request carries a known surface, finite point, and valid options. */
 function validRequest(request: HitTestRequest): boolean {
@@ -61,11 +62,6 @@ function validAtRequest(request: HitTestAtRequest): boolean {
     includes === undefined ||
     (Array.isArray(includes) &&
       includes.every((kind) => kind === "note" || kind === "judgeLine" || kind === "event"));
-  const includedKinds = Array.isArray(includes)
-    ? includes
-    : includes === undefined
-      ? ["note", "judgeLine", "event"]
-      : [];
   const validIndex = (value: number | undefined): boolean =>
     value === undefined || (Number.isSafeInteger(value) && value >= 0);
   const validLimit =
@@ -75,7 +71,6 @@ function validAtRequest(request: HitTestAtRequest): boolean {
     (Array.isArray(request.eventTypes) &&
       request.eventTypes.length > 0 &&
       request.eventTypes.every((type) => type === "noiseActiveEvents" || isEventTrack(type)));
-  const requiresEventLayer = includedKinds.includes("event");
   return Boolean(
     request &&
     (request.surface === "preview" || request.surface === "timeline") &&
@@ -88,10 +83,8 @@ function validAtRequest(request: HitTestAtRequest): boolean {
     validLimit &&
     validEventTypes &&
     (request.coordinateSpace === undefined || request.coordinateSpace === "chart-time") &&
-    (!requiresEventLayer || request.eventLayer !== undefined) &&
     (request.surface !== "timeline" ||
       ((request.lineIndex !== undefined || request.lineId !== undefined) &&
-        request.eventLayer !== undefined &&
         request.coordinateSpace === "chart-time")),
   );
 }
@@ -189,10 +182,6 @@ function frozenGeometry(geometry: HitTestPreviewGeometry): HitTestPreviewGeometr
 
 /** Preview and timeline hit testing exposed to plugins. */
 export const hitTest = Object.freeze({
-  /** Report whether a hit-test runtime is connected. */
-  availability(): ApiAvailability {
-    return availabilityFor(getHitTestApi(), "No editor hit-test runtime connected");
-  },
   /** Pick objects at one point; returns the topmost hit unless `mode` is "all". */
   pick(request: HitTestRequest): ApiResult<readonly HitTestResult[]> {
     if (!validRequest(request)) {
@@ -216,22 +205,23 @@ export const hitTest = Object.freeze({
     }
   },
   /** Return chart objects active at an explicit time without touching editor state. */
-  queryAt(request: HitTestAtRequest): ApiResult<HitTestAtSnapshot> {
+  queryAt(request: HitTestAtRequest): Promise<ApiResult<HitTestAtSnapshot>> {
     if (!validAtRequest(request)) {
-      return {
+      return Promise.resolve({
         ok: false,
         error: { code: "invalid_request", message: "Invalid hit-test time request" },
-      };
+      });
     }
     const api: HitTestApiHost | null = getHitTestApi();
     if (!api) {
-      return unavailable();
+      return Promise.resolve(unavailable<HitTestAtSnapshot>());
     }
-    try {
-      return { ok: true, value: frozenAtSnapshot(api.queryAt(request)) };
-    } catch (error) {
-      return temporalFailure(error);
-    }
+    return api
+      .queryAt(request)
+      .then(
+        (value) => ({ ok: true, value: frozenAtSnapshot(value) }) as ApiResult<HitTestAtSnapshot>,
+      )
+      .catch((error) => temporalFailure(error));
   },
   /** The latest preview collision geometry, or unavailable when unsupported. */
   geometry(): ApiResult<HitTestPreviewGeometry> {
@@ -258,7 +248,7 @@ export const hitTest = Object.freeze({
         ok: false,
         error: {
           code: "failed",
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         },
       };
     }

@@ -32,6 +32,8 @@ export interface ControlPopupPlacementOptions {
   panelHeight: number;
   /** The open dialog's client box; omit when the control lives in the viewport. */
   dialog?: ControlPopupContainer | null;
+  /** A viewport-relative clipping box for a portaled popup. */
+  boundary?: ControlPopupContainer | null;
   viewport: { width: number; height: number };
   /** Clamp the visible height to the chosen side and emit `maxHeight`. */
   clampHeight?: boolean;
@@ -41,6 +43,10 @@ export interface ControlPopupPlacementOptions {
   preferLargerSide?: boolean;
   /** Choose an automatic side or keep the popup below the anchor. */
   placement?: "auto" | "below";
+  /** Keep the popup aligned to the anchor even when its width crosses a boundary. */
+  clampHorizontal?: boolean;
+  /** Align the popup's left edge with the anchor, or its right edge with the anchor's right edge. */
+  align?: "start" | "end";
   /** Top inset used when measuring the space above for the flip decision. */
   flipAboveInset?: number;
 }
@@ -52,7 +58,8 @@ export interface ControlPopupPlacement {
 }
 
 /** Minimum distance from a dialog or viewport edge. */
-const EDGE = 6;
+export const CONTROL_POPUP_EDGE = 6;
+const EDGE = CONTROL_POPUP_EDGE;
 /** Distance between the anchor and the panel on its chosen side. */
 const GAP = 3;
 /** Space kept free below the anchor before a panel flips above it. */
@@ -72,17 +79,21 @@ export function placeControlPopup({
   panelWidth,
   panelHeight,
   dialog = null,
+  boundary = null,
   viewport,
   clampHeight = false,
   flipThreshold = panelHeight,
   preferLargerSide = false,
   placement = "auto",
+  clampHorizontal = true,
+  align = "start",
   flipAboveInset = FLIP_GAP,
 }: ControlPopupPlacementOptions): ControlPopupPlacement {
-  const containerLeft = dialog?.left ?? 0;
-  const containerTop = dialog?.top ?? 0;
-  const containerWidth = dialog?.width ?? viewport.width;
-  const containerHeight = dialog?.height ?? viewport.height;
+  const container = dialog ?? boundary;
+  const containerLeft = container?.left ?? 0;
+  const containerTop = container?.top ?? 0;
+  const containerWidth = container?.width ?? viewport.width;
+  const containerHeight = container?.height ?? viewport.height;
   const below = Math.max(0, containerTop + containerHeight - anchor.bottom - FLIP_GAP);
   const above = Math.max(0, anchor.top - containerTop - flipAboveInset);
   const flipUp =
@@ -92,22 +103,28 @@ export function placeControlPopup({
   const height = clampHeight
     ? Math.max(1, Math.min(panelHeight, flipUp ? above : below))
     : panelHeight;
-  const left = Math.max(
-    EDGE,
-    Math.min(anchor.left - containerLeft, containerWidth - panelWidth - EDGE),
-  );
-  const top =
+  const idealLeft =
+    align === "end"
+      ? anchor.left + anchor.width - panelWidth - containerLeft
+      : anchor.left - containerLeft;
+  const localLeft = clampHorizontal
+    ? Math.max(EDGE, Math.min(idealLeft, containerWidth - panelWidth - EDGE))
+    : Math.max(EDGE, idealLeft);
+  const localTop =
     placement === "below"
       ? anchor.bottom - containerTop + GAP
       : flipUp
         ? Math.max(EDGE, anchor.top - containerTop - height - GAP)
         : Math.min(anchor.bottom - containerTop + GAP, containerHeight - height - EDGE);
+  const left = localLeft;
+  const top = localTop;
+  const panelLeft = containerLeft + left;
   const originX = Math.min(
-    Math.max(anchor.left + anchor.width / 2 - (containerLeft + left), ORIGIN_INSET),
+    Math.max(anchor.left + anchor.width / 2 - panelLeft, ORIGIN_INSET),
     panelWidth - ORIGIN_INSET,
   );
   const style = {
-    position: dialog ? "absolute" : "fixed",
+    position: dialog || boundary ? "absolute" : "fixed",
     left,
     top,
     width: panelWidth,

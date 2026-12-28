@@ -8,15 +8,18 @@
  * offered to a new install.
  */
 export default {
-  "settings.extensions.capability.scripts.label": "运行扩展脚本",
+  "settings.extensions.capability.scripts.label": "注册表达式扩展",
   "settings.extensions.capability.scripts.description":
-    "注册并运行扩展自己的脚本，包括声明式步骤。",
+    "注册扩展自有的谱面字段、表达式方法和内联变量。",
   "settings.extensions.capability.chart.read.label": "读取谱面数据",
   "settings.extensions.capability.chart.read.description":
     "读取谱面元数据、判定线、音符、事件和资源。",
   "settings.extensions.capability.chart.write.label": "编辑谱面数据",
   "settings.extensions.capability.chart.write.description":
     "通过校验过的事务修改谱面元数据、判定线、音符和事件。",
+  "settings.extensions.capability.chart.extend-fields.label": "添加可扩展字段",
+  "settings.extensions.capability.chart.extend-fields.description":
+    "注册会显示在原生编辑器界面中的谱面对象属性。",
   "settings.extensions.capability.selection.read.label": "读取选择",
   "settings.extensions.capability.selection.read.description": "读取当前选中的音符和事件。",
   "settings.extensions.capability.selection.write.label": "修改选择",
@@ -27,10 +30,10 @@ export default {
     "读取当前文档的名称、路径、快照和指纹。",
   "settings.extensions.capability.document.write.label": "管理文档",
   "settings.extensions.capability.document.write.description": "创建、打开、保存和关闭文档。",
-  "settings.extensions.capability.library.read.label": "读取谱面库",
-  "settings.extensions.capability.library.read.description": "读取谱面库项目、资源和修订。",
-  "settings.extensions.capability.library.write.label": "修改谱面库",
-  "settings.extensions.capability.library.write.description":
+  "settings.extensions.capability.project.read.label": "读取谱面库",
+  "settings.extensions.capability.project.read.description": "读取谱面库项目、资源和修订。",
+  "settings.extensions.capability.project.write.label": "修改谱面库",
+  "settings.extensions.capability.project.write.description":
     "创建、更新、复制和删除谱面库项目及修订。",
   "settings.extensions.capability.assets.write.label": "修改库资源",
   "settings.extensions.capability.assets.write.description":
@@ -45,6 +48,9 @@ export default {
     "播放、暂停、跳转、设置倍率并运行预览测量。",
   "settings.extensions.capability.ui.notice.label": "显示通知",
   "settings.extensions.capability.ui.notice.description": "在宿主界面显示通知和进度消息。",
+  "settings.extensions.capability.audio.play.label": "播放界面音效",
+  "settings.extensions.capability.audio.play.description":
+    "播放受宿主控制、使用自定义音效音量的短音效提示。",
   "settings.extensions.capability.ui.dialog.label": "询问用户",
   "settings.extensions.capability.ui.dialog.description":
     "打开宿主的确认、输入、选择、引导和图片选择对话框。",
@@ -61,6 +67,12 @@ export default {
   "settings.extensions.capability.ui.toolbar.label": "添加工具栏条目",
   "settings.extensions.capability.ui.toolbar.description":
     "注册工具栏动作、字段、控件、分隔线和占位。",
+  "settings.extensions.capability.ui.layout.label": "注册布局预设",
+  "settings.extensions.capability.ui.layout.description":
+    "注册并应用工具栏、侧栏和外壳区域的命名布局预设与缩放。",
+  "settings.extensions.capability.ui.theme.label": "贡献并应用主题",
+  "settings.extensions.capability.ui.theme.description":
+    "注册经过校验的主题贡献并切换当前主题，包括颜色、字体、图标、背景、布局预设和已发布的 UI 树。",
   "settings.extensions.capability.ui.contextMenu.label": "添加右键菜单",
   "settings.extensions.capability.ui.contextMenu.description": "为宿主界面注册右键菜单行。",
   "settings.extensions.capability.shortcuts.label": "注册快捷键",
@@ -93,6 +105,9 @@ export default {
   "settings.extensions.capability.preview.read.label": "读取预览几何",
   "settings.extensions.capability.preview.read.description":
     "读取已绘制的预览对象、拾取几何和布局锚点。",
+  "settings.extensions.capability.preview.shader.label": "注册运行时着色器",
+  "settings.extensions.capability.preview.shader.description":
+    "在实时预览中注册临时全屏 GLSL pass 并更新 uniform。",
   "settings.extensions.capability.host.patch.label": "旧版宿主补丁（已弃用）",
   "settings.extensions.capability.host.patch.description":
     "为兼容旧 manifest 保留的宿主专用名称；不授予任何 handle，新安装不会再展示。",

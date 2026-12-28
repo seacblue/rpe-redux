@@ -4,12 +4,26 @@
  * elements stay the value holders.
  */
 import { createValue } from "../../core/state/values.ts";
+import type { ReactNode } from "react";
 
 export interface PopupAnchor {
   left: number;
   top: number;
   right: number;
   bottom: number;
+  width: number;
+  height: number;
+  /** Optional viewport box that constrains the portaled popup. */
+  boundary?: PopupBoundary;
+  /** Optional open modal that owns the control. */
+  modal?: PopupBoundary;
+  /** Optional stacking policy for a popup that escapes its owning surface. */
+  stack?: "above-sidebar" | "below-sidebar";
+}
+export interface PopupBoundary {
+  element: HTMLElement;
+  left: number;
+  top: number;
   width: number;
   height: number;
 }
@@ -21,6 +35,8 @@ interface PopupBase {
 export interface SelectPopupState extends PopupBase {
   kind: "select";
   element: HTMLSelectElement;
+  /** Optional action area owned by the select and rendered below its options. */
+  footer?: ReactNode;
 }
 export interface ColorPopupState extends PopupBase {
   kind: "color";
@@ -41,10 +57,16 @@ export interface StepperPopupState extends PopupBase {
 export type ControlPopupState = SelectPopupState | ColorPopupState | StepperPopupState;
 /** The one popup currently attached to a control, if any. */
 const popup = createValue<ControlPopupState | null>({ initial: null });
+/** Last opened popup, retained after `popup` clears so the host can play its exit motion. */
+const retainedPopup = createValue<ControlPopupState | null>({ initial: null });
 /** Subscribe to popup changes. */
 export const subscribePopup = popup.subscribe;
 /** The active control popup, or `null`. */
 export const getPopup = popup.get;
+/** Subscribe to the last opened popup, including while it is closing. */
+export const subscribeRetainedPopup = retainedPopup.subscribe;
+/** The active or most recently opened control popup. */
+export const getRetainedPopup = retainedPopup.get;
 /** Client box of the open dialog that contains `element`, or `null` for the viewport. */
 export function popupDialogBoxOf(element: Element): {
   left: number;
@@ -76,6 +98,12 @@ export function popupAnchorVisible(element: Element): boolean {
 /** Measure an element as a viewport-relative popup anchor. */
 export function popupAnchorOf(element: Element): PopupAnchor {
   const box = element.getBoundingClientRect();
+  const boundaryElement = element.closest<HTMLElement>("[data-control-popup-boundary]");
+  const boundaryBox = boundaryElement?.getBoundingClientRect();
+  const boundaryMode = boundaryElement?.dataset.controlPopupBoundary;
+  const stack = boundaryElement?.dataset.controlPopupStack;
+  const modalElement = element.closest<HTMLDialogElement>("dialog[open]");
+  const modalBox = modalElement?.getBoundingClientRect();
   return {
     left: box.left,
     top: box.top,
@@ -83,10 +111,36 @@ export function popupAnchorOf(element: Element): PopupAnchor {
     bottom: box.bottom,
     width: box.width,
     height: box.height,
+    ...(stack === "above-sidebar" || stack === "below-sidebar" ? { stack } : {}),
+    ...(modalElement && modalBox
+      ? {
+          modal: {
+            element: modalElement,
+            left: modalBox.left,
+            top: modalBox.top,
+            width: modalBox.width,
+            height: modalBox.height,
+          },
+        }
+      : {}),
+    ...(boundaryElement && boundaryBox && boundaryMode === "clip"
+      ? {
+          boundary: {
+            element: boundaryElement,
+            left: boundaryBox.left,
+            top: boundaryBox.top,
+            width: boundaryBox.width,
+            height: boundaryBox.height,
+          },
+        }
+      : {}),
   };
 }
-/** Publish the active control popup. */
-export const openPopup = popup.set;
+/** Publish the active control popup and retain it for the host's exit pass. */
+export function openPopup(next: ControlPopupState): void {
+  retainedPopup.set(next);
+  popup.set(next);
+}
 /** Clear the active popup without moving focus. */
 export function closePopup(): void {
   if (popup.get()) {
@@ -100,7 +154,7 @@ export function editableSelect(select: HTMLSelectElement): boolean {
 }
 
 /** Opens the React popup while retaining the native select as its value owner. */
-export function openControlSelect(select: HTMLSelectElement): void {
+export function openControlSelect(select: HTMLSelectElement, footer?: ReactNode): void {
   const current = getPopup();
   if (current?.kind === "select" && current.element === select) {
     closeControlPopup();
@@ -112,6 +166,7 @@ export function openControlSelect(select: HTMLSelectElement): void {
     seq: openPopupSequence++,
     element: select,
     anchor: popupAnchorOf(select),
+    ...(footer === undefined ? {} : { footer }),
   });
 }
 

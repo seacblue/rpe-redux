@@ -45,8 +45,8 @@ interface ExtensionCapabilityError extends Error {
 
 ```js
 export default {
-  activate(context) {
-    context.scripts.register({
+  activate(redux) {
+    redux.scripts.register({
       id: "inspect",
       label: "检查选区",
       async run({ api, ui }) {
@@ -66,6 +66,14 @@ export default {
 
 ## 进阶用法
 
+短促的界面反馈可以请求宿主提供的命名音效，并声明 `audio.play`：
+
+```js
+redux.ui.playSound({ cue: "boop", volume: 0.8 });
+```
+
+支持 `boop`、`sparkle`、`pop` 和 `whoosh`。宿主会应用自定义音效音量并限制调用频率；扩展不能提供任意音频文件或 Web Audio 图。
+
 ### 按功能拆分能力
 
 | 功能                 | 需要的能力                               |
@@ -77,8 +85,8 @@ export default {
 | 修改选区             | `selection.write`                        |
 | 读取文档             | `document.read`                          |
 | 新建/打开/保存/关闭  | `document.write`                         |
-| 读取曲库             | `library.read`                           |
-| 写入曲库             | `library.write`                          |
+| 读取曲库             | `project.read`                           |
+| 写入曲库             | `project.write`                          |
 | 写入资源             | `assets.write`                           |
 | 读取包内媒体         | `assets.read`                            |
 | 播放控制             | `playback.read` / `playback.control`     |
@@ -86,6 +94,7 @@ export default {
 | 确认/输入/选择/引导  | `ui.dialog`                              |
 | 面板 / 侧栏 / 覆盖层 | `ui.panel` / `ui.sidebar` / `ui.overlay` |
 | 工具栏 / 右键菜单    | `ui.toolbar` / `ui.contextMenu`          |
+| 布局预设             | `ui.layout`                              |
 | 快捷键               | `shortcuts`                              |
 | 读取快捷键文本       | `shortcuts.read`                         |
 | 设置行               | `settings`                               |
@@ -96,6 +105,9 @@ export default {
 | 计时器               | `timers`                                 |
 | 诊断                 | `diagnostics`                            |
 | 预览快照 / 命中测试  | `preview.read`                           |
+| 运行时着色器         | `preview.shader`                         |
+
+运行时预览着色器需要 `preview.shader`。pass 注册、uniform 更新和按所有者隔离的运行时音符字段都是临时状态：不会修改谱面、进入撤销历史或随谱面导出。“下一个可游玩音符”等选择规则由插件自己读取 `chart.read` 与 `playback.read` 后计算，渲染器不内置此类语义。
 
 ### 读取能力使用情况
 
@@ -109,7 +121,7 @@ export default {
 
 ### 能力总表
 
-下表由构建脚本从 `src/core/extensions/capabilities.ts` 和 `capabilityCatalog.ts` 生成；风险等级取自运行时目录。共 30 项：29 项可授予，`host.patch` 已退役、不可授予。
+下表由构建脚本从 `src/core/extensions/capabilities.ts` 和 `capabilityCatalog.ts` 生成；风险等级取自运行时目录。共 40 项：39 项可授予，`host.patch` 已退役、不可授予。
 
 {{CAPABILITY_TABLE}}
 
@@ -119,7 +131,7 @@ export default {
 | --- | --- | --- |
 | `read` | 只读宿主状态 | `chart.read`、`selection.read`、`preview.read` |
 | `write` | 改变编辑器内状态或注册表 | `chart.write`、`ui.panel`、`timers` |
-| `sensitive` | 跨文档、跨项目或影响用户文件 | `document.write`、`library.write`、`assets.write`、`ui.dialog` |
+| `sensitive` | 跨文档、跨项目或影响用户文件 | `document.write`、`project.write`、`assets.write`、`ui.dialog` |
 
 ### 同意规则
 
@@ -131,20 +143,19 @@ export default {
 
 ## 错误与恢复
 
-| 错误                  | 含义                           | 恢复                             |
-| --------------------- | ------------------------------ | -------------------------------- |
-| `capabilityDenied`    | 清单没有请求，或用户没有授予   | 补能力并重新确认；避免循环重试   |
-| `methodNotRegistered` | 宿主门面暴露了未登记的方法     | 宿主缺陷；换用已登记方法         |
-| `eventNotAllowed`     | 订阅了白名单外的事件           | 使用已发布事件名                 |
-| `unavailable`         | 运行时尚未挂载                 | 先查 `availability()` 或等待事件 |
-| `bridge.limit`        | 跨桥数据超过层级/节点/字节上限 | 分页、裁剪或改用摘要             |
-| 同意变为 `stale`      | 包字节改变                     | 让用户重新确认                   |
+| 错误 | 含义 | 恢复 |
+| --- | --- | --- |
+| `capabilityDenied` | 清单没有请求，或用户没有授予 | 补能力并重新确认；避免循环重试 |
+| `methodNotRegistered` | 宿主门面暴露了未登记的方法 | 宿主缺陷；换用已登记方法 |
+| `eventNotAllowed` | 订阅了白名单外的事件 | 使用已发布事件名 |
+| `unavailable` | 运行时尚未挂载 | 直接读取 `ApiResult.error`，等待生命周期事件后重试 |
+| `bridge.limit` | 跨桥数据超过层级/节点/字节上限 | 分页、裁剪或改用摘要 |
+| 同意变为 `stale` | 包字节改变 | 让用户重新确认 |
 
 `capabilityDenied` 会计入包的失败预算；`methodNotRegistered` 属于宿主注册缺口，不应归咎于包。
 
 ## 相关接口
 
 - [快速开始](getting-started.md)：清单与激活流程。
-- [安全模型](security.md)：沙箱边界、信任状态和资源预算。
-- 左侧 **API** 树：每个方法对应的能力、参数、风险和写状态；异步约定见[API 约定](api-reference.md)。
+- 左侧 **API** 树：每个方法对应自己的能力、参数、风险、写状态和错误处理。
 - [数据持久化](persistence.md)：`storage`、`settings`、`values` 的实际用法。

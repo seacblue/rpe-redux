@@ -2,11 +2,11 @@
  * The tempo map: conversion between beats and seconds across a chart's `BPMList`.
  *
  * Construction validates and sorts tempo points once, so later reads are pure
- * lookups. Every chart time is measured against this one map; a judge line's
- * `bpmfactor` is not a time scale and never reaches these conversions.
+ * lookups. A line-local wrapper can apply its `bpmfactor` while retaining this
+ * chart-wide map as the single source of BPM changes.
  */
 import { t } from "../../../../i18n/index.ts";
-import { beatValue } from "./beat.ts";
+import { beatValue, fromNumber } from "./beat.ts";
 import { upperBound } from "../../../utils/search.ts";
 
 /** One `BPMList` entry: a tempo in beats per minute starting at `startTime`. */
@@ -14,6 +14,42 @@ export interface TempoEntry {
   bpm: number;
   startTime: number[];
   [extra: string]: unknown;
+}
+
+/** The beat/second conversion surface shared by the chart runtime and editors. */
+export interface TempoSource {
+  seconds(beat: number | readonly number[]): number;
+  beat?(seconds: number): number;
+}
+
+/** A scaled source with both forward and inverse conversion available. */
+export interface ScaledTempoSource {
+  seconds(beat: number | readonly number[]): number;
+  beat(seconds: number): number;
+}
+
+/**
+ * Scale one line's authored beat axis against the chart BPM map.
+ *
+ * A judge-line `bpmfactor` makes the line BPM equal to the chart BPM divided by
+ * the factor. A local beat therefore reaches the global clock at `beat * factor`; the inverse
+ * mapping exposes the corresponding local beat to callers that sample by time.
+ */
+export function tempoForBpmFactor(tempo: TempoSource, factor: number): ScaledTempoSource {
+  const safeFactor = Number.isFinite(factor) && factor > 0 ? factor : 1;
+  return {
+    seconds(beat) {
+      const value = Array.isArray(beat) ? beatValue(beat) : Number(beat);
+      const scaled = value * safeFactor;
+      return tempo.seconds(Array.isArray(beat) ? fromNumber(scaled) : scaled);
+    },
+    beat(seconds) {
+      if (!tempo.beat) {
+        throw new Error("Tempo source does not provide inverse beat conversion");
+      }
+      return tempo.beat(seconds) / safeFactor;
+    },
+  };
 }
 
 /** A validated tempo point with its beat and elapsed seconds. */

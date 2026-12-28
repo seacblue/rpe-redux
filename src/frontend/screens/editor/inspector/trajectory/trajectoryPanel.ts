@@ -461,7 +461,7 @@ export class TrajectoryPanel {
   }
 
   /** Writes the current trajectory into the chart as a move event. */
-  apply(): void {
+  apply(): string | null {
     try {
       const { session } = this.getContext();
       if (this.presetDraft) {
@@ -495,8 +495,11 @@ export class TrajectoryPanel {
       this.renderPresets();
       this.refresh();
       this.notify(t("editorPanels.trajectory.generated"), "success");
+      return null;
     } catch (error) {
+      const message = errorMessage(error);
       this.error(error);
+      return message;
     }
   }
 

@@ -7,33 +7,89 @@ export default {
   "settings.field.backend-port.label": "后端端口",
   "settings.field.backend-port.description": "本地谱面服务使用的端口。",
   "settings.field.ai-port.label": "AI 服务端口",
-  "settings.field.ai-port.description": "代码单元桥接服务使用的本机回环端口。",
+  "settings.field.ai-port.description": "MCP 服务使用的本机回环端口。",
   "settings.restartRequired": "重启应用后生效",
-  "settings.field.code-execution-enabled.label": "允许 AI 代码单元",
-  "settings.field.code-execution-enabled.description":
-    "允许沙箱中的 JavaScript 代码单元编辑当前谱面及其所属库项目的素材；代码单元不能读取或修改其他库项目，也不能保存或删除文档。",
-  "settings.codeCell.enableWarning.title": "允许代码单元",
-  "settings.codeCell.enableWarning.description":
-    "代码单元在沙箱中运行 JavaScript，可编辑当前谱面及其所属库项目的素材，但无法读取或修改其他库项目，也无法访问网络、宿主 DOM 或保存、删除文档。请仅在你信任代码时启用。",
-  "settings.codeCell.enableWarning.confirm": "允许代码单元",
-  "settings.field.code-cell-access.label": "AI 接入信息",
-  "settings.codeCell.cellGuide": "代码单元指南",
-  "settings.codeCell.cellRun": "代码单元运行地址",
-  "settings.codeCell.nothingEnabled": "启用 AI 代码单元后才会显示端点。",
-  "settings.codeCell.copyPrompt": "复制 AI 提示",
-  "settings.codeCell.copyPromptSuccess": "提示已复制",
-  "settings.codeCell.copyPromptFailed": "无法复制 AI 提示",
-  "settings.codeCell.promptEdit": "调整提示",
-  "settings.codeCell.promptTitle": "AI 提示",
-  "settings.codeCell.aiPrompt":
-    "你正在通过本地代码单元 API 协助编辑 RPE Redux 中的谱面。\n" +
-    "1. 读取指南 {guide}，其中包含可读写 SDK、谱面字段名和当前安装可用的 transaction 语法。\n" +
-    '2. 用 POST {run} 执行代码单元，请求头为 "Content-Type: application/json"，请求体为 {"source":"..."}。检查 ok；事务结果还要检查 value.status 和 value.issues。\n' +
-    "3. 先调用 redux.document.state() 和 redux.chart.snapshot() 了解谱面，检查 BPMList 和 META.offset，并把 redux.document.state().fingerprint 作为当前修订；需要让过期写入在开始前失败时，把它作为 expected.chartFingerprint 放进运行请求体。\n" +
-    "4. 需要修改时，在代码单元里调用 redux.transaction.apply(request)。它可以替换 timing.bpmList、修改 metadata、新增判定线，并插入/更新/删除音符与事件；不能删除判定线，也不能创建、打开、保存、关闭或删除文档。音符和事件使用拍数三元组，不是秒数。\n" +
-    "5. 需要管理素材时，使用 redux.library.current 取得当前打开文档所属库项目的句柄，再调用它的 addAsset / removeAsset。其他库项目不可读也不可写。素材提交前请用户先保存文档；素材变化后要在事务中更新 metadata 或判定线 Texture 引用。代码单元不能删除项目。\n" +
-    "6. 检查返回的 status 和 issues，重新读取修改过的对象，然后总结修改内容。conflict 表示谱面已经变化：重新读取并重建请求，不要重试旧的请求。",
-  "settings.codeCell.desktopOnly": "AI 辅助开发仅在桌面应用中可用。",
+  "settings.field.mcp-enabled.label": "允许 MCP 接入",
+  "settings.field.mcp-enabled.description":
+    "允许已连接的 MCP 客户端按所选访问模式读取或编辑当前谱面。MCP 不能打开、保存或删除文档。",
+  "settings.field.mcp-access-mode.label": "AI 访问模式",
+  "settings.field.mcp-access-mode.description":
+    "控制 MCP 工具可用的最高权限档位；切换为关闭时会立即停止新的 MCP 调用。",
+  "settings.option.mcp-access-mode.off": "关闭",
+  "settings.option.mcp-access-mode.read": "仅只读",
+  "settings.option.mcp-access-mode.write": "可读可写",
+  "settings.field.mcp-proposal-accept-scope.label": "AI 提案接受范围",
+  "settings.field.mcp-proposal-accept-scope.description":
+    "规定点击「接受」时授予的范围：仅此次、当前审阅的 AI 上下文、当前谱面内自动接受，或全局自动接受。会话与谱面信任在点击接受时记录，切换回其他范围时清除。",
+  "settings.option.mcp-proposal-accept-scope.once": "单次接受",
+  "settings.option.mcp-proposal-accept-scope.session": "针对本 AI 上下文接受",
+  "settings.option.mcp-proposal-accept-scope.chart": "针对整张谱面接受",
+  "settings.option.mcp-proposal-accept-scope.global": "针对全局接受",
+  "settings.field.mcp-allow-line-deletion.label": "允许 AI 删除谱面内容",
+  "settings.field.mcp-allow-line-deletion.description":
+    "允许 AI 事务删除现有谱面内容；关闭时谱面内容删除会被直接拒绝。",
+  "settings.keywords.mcp-allow-line-deletion": "AI 删除谱面内容，MCP 删除",
+  "settings.field.mcp-allow-asset-mutation.label": "允许 AI 修改项目素材",
+  "settings.field.mcp-allow-asset-mutation.description":
+    "允许 AI 工具在当前库项目中新增或删除曲绘、音频等素材。",
+  "settings.mcp.enableWarning.title": "允许 MCP 接入",
+  "settings.mcp.enableWarning.description":
+    "已连接的 MCP 客户端可按你选择的访问模式读取或编辑当前谱面，并可查看预览与谱面检查结果。请仅对你信任的客户端启用。",
+  "settings.mcp.enableWarning.confirm": "允许 MCP 接入",
+  "settings.field.mcp-access.label": "AI 接入信息",
+  "settings.mcp.onboarding.title": "接入外部 AI Agent（2 步上手）",
+  "settings.mcp.onboarding.description":
+    "这里的本地接口是给外部 AI Agent（如 Claude Code、Codex 等）调用的，接入后 Agent 即可按你授予的权限读取并协作编辑当前打开的谱面。",
+  "settings.mcp.onboarding.step1.title": "保持应用运行并打开目标谱面",
+  "settings.mcp.onboarding.step1.detail":
+    "在上方开启「允许 MCP 接入」并选择权限档位，然后在编辑器中打开要协作的谱面。",
+  "settings.mcp.onboarding.step2.title": "将 MCP 配置粘贴到你的 AI Agent",
+  "settings.mcp.onboarding.step2.detail":
+    "点击下方「复制 MCP 配置」，粘贴到对应 Agent 的 MCP 配置文件中。",
+  "settings.mcp.onboarding.step3.title": "把完整提示词发给 Agent 开始协作",
+  "settings.mcp.onboarding.step3.detail":
+    "点击「复制给 Agent 的完整提示词」发给对方，帮助它了解工具用法、权限边界与安全写谱流程。",
+  "settings.mcp.copyMcpConfig": "复制 MCP 配置",
+  "settings.mcp.copyMcpConfigSuccess": "MCP 配置已复制",
+  "settings.mcp.copyMcpConfigFailed": "无法复制 MCP 配置",
+  "settings.mcp.mcpConfigPreviewLabel": "MCP JSON 配置（Streamable HTTP）",
+  "settings.mcp.mcpAuthNote":
+    "复制的配置已包含 MCP 客户端凭据（Authorization: Bearer 请求头）。请妥善保管，缺少有效凭据的请求会被拒绝。",
+  "settings.mcp.clientTokenLoading": "正在读取 MCP 客户端凭据…",
+  "settings.mcp.clientTokenUnavailable":
+    "MCP 客户端凭据不可用。请确认本地服务正在运行后重新打开此页面。",
+  "settings.mcp.stdioNote":
+    "仅支持 stdio 的 MCP 客户端可启动 redux-service --mcp-stdio（会自动发现当前端口与数据库旁的客户端凭据）。",
+  "settings.mcp.advancedEndpoints.title": "高级 / 手动地址",
+  "settings.mcp.advancedEndpoints.count": "{count} 个本机地址",
+  "settings.mcp.advancedEndpoints.description":
+    "仅用于脚本、curl 或不支持导入 MCP JSON 的客户端手动对接，无需在浏览器中直接打开。",
+  "settings.mcp.cellGuide": "代码单元指南",
+  "settings.mcp.cellRun": "代码单元运行地址",
+  "settings.mcp.cellFrame": "预览截帧地址",
+  "settings.mcp.cellFrameData": "预览帧数据地址",
+  "settings.mcp.mcpEndpoint": "MCP 接入地址（Streamable HTTP）",
+  "settings.mcp.copyEndpoint": "复制{label}",
+  "settings.mcp.copyEndpointSuccess": "已复制{label}",
+  "settings.mcp.copyEndpointFailed": "无法复制{label}",
+  "settings.mcp.editingPermissionsSummary": "已允许 AI 写入 {enabled} / {total} 项高级编辑字段",
+  "settings.mcp.openEditingPermissions": "管理高级编辑 AI 权限",
+  "settings.mcp.nothingEnabled":
+    "请先在上方开启「允许 MCP 接入」，以启用本机 MCP 地址与一键复制配置。",
+  "settings.mcp.copyPrompt": "复制给 Agent 的完整提示词",
+  "settings.mcp.copyPromptSuccess": "提示已复制",
+  "settings.mcp.copyPromptFailed": "无法复制 AI 提示",
+  "settings.mcp.promptEdit": "自定义提示词",
+  "settings.mcp.promptTitle": "AI 提示",
+  "settings.mcp.promptCopyDraft": "复制草稿",
+  "settings.mcp.promptRequired": "请先填写提示词，再复制草稿。",
+  "settings.mcp.promptSaveRequired": "请先填写提示词，再保存。",
+  "settings.mcp.promptReset": "恢复默认",
+  "settings.mcp.promptSaved": "自定义 AI 提示已保存",
+  "settings.mcp.promptResetSuccess": "已恢复默认 AI 提示",
+  "settings.mcp.aiPrompt":
+    '你正在通过本地 MCP 服务（{mcp}）协助编辑 RPE Redux 中的谱面。\n开始编辑前，调用 redux_guide 并传 {"section":"index"}，阅读「How to work」以及和当前任务匹配的 Playbook。只有三个工具：redux_guide、redux_read、redux_edit。\n1. 使用复制的 MCP 配置建立连接。用 redux_read 无参数（view context）读取文档状态、编辑器选择/历史与审阅状态（保存的接受范围与待审提案）。\n2. 用 redux_read view:"summary" 与 view:"page" 读取谱面（metadata、timing、lines、notes、events）；用 view:"inspect" 检查固定结构问题（不含密度），用 view:"frame" 查看包含 visible/alpha 的计算后帧数据。拍/秒窗口匹配所有重叠区间，不只包含完全落入窗口的项。\n3. 需要反复读取或聚合时，用本地脚本或 PTC，只允许调用 redux_guide 与 redux_read，原始分页留在本地，只返回精简结果。在脚本之外拼好一个原子事务，只调用一次 redux_edit action:"apply"；它会自动校验。若访问模式为只读，它不会提交，而是自动生成待审提案（fallback:"proposal"、applied:false、proposalId、review）。用户接受后调用 redux_edit action:"accept"（带 proposalId），拒绝则调用 action:"reject"。不要在脚本里循环 apply/accept/reject。音符和事件使用拍数三元组，不是秒数；conflict 或 stale 表示需要重新读取并重建。\n4. 用户要求撤销时用 redux_edit action:"undo"：没有选择器时，若存在待审提案则取消它，否则撤销最新已应用的 AI 修改，不影响人类编辑；显式 entryId、requestId 或 clientId 则定向撤销已应用编辑。\n5. 做「演出」或其他重风格编辑前，先确认范围、强度、对称性、淡入淡出和参考风格；有用户偏好就遵循，否则用克制、可撤销的方案并标明假设，绝不声称知道用户的默认审美。改完重新读取变更对象，用 redux_read view:"frame" 在开始/中段/结束拍取样验证 visible/alpha，只报告实际验证过的内容。\n6. 高级字段写入遵循高级编辑 AI 权限；谱面内容删除遵循「允许 AI 删除谱面内容」设置。设置项、快捷键、已保存脚本、扩展/插件和谱面文件都是用户资产，不在 MCP 修改范围内。不能创建、打开、保存、关闭或删除文档。\n7. 每次成功应用写入后，检查 status、受影响对象与 issues，重新读取修改后的谱面并总结改动。',
+  "settings.mcp.desktopOnly": "AI 辅助开发仅在桌面应用中可用。",
   "settings.startup.reportTitle": "RPE Redux — 启动失败",
   "settings.startup.reportTime": "时间：{time}",
   "settings.startup.reportRuntime": "运行环境：{runtime}",
@@ -57,7 +113,7 @@ export default {
 
   "settings.group.files": "文件与数据",
   "settings.group.webStorage": "浏览器存储",
-  "settings.group.libraryBackup": "谱面库备份",
+  "settings.group.projectBackup": "谱面库备份",
   "settings.group.display": "显示",
   "settings.group.pointer": "指针与输入",
   "settings.group.advancedEditing": "高级编辑",
@@ -70,7 +126,6 @@ export default {
   "settings.group.editingNoteFeatures": "音符属性",
   "settings.group.editingEventFeatures": "事件属性",
   "settings.group.editingLineFeatures": "判定线属性",
-
   "settings.field.editing-note-speed-enabled.label": "音符速度",
   "settings.field.editing-note-y-offset-enabled.label": "Y 偏移",
   "settings.field.editing-note-visible-time-enabled.label": "可见时间",
@@ -94,7 +149,7 @@ export default {
   "settings.field.editing-line-anchor-enabled.label": "锚点",
   "settings.editingAccess.aiUse": "AI 使用",
   "settings.editingAccess.visible": "显示",
-  "settings.editingAccess.aiUseCheckbox": "允许 AI 读写：{field}",
+  "settings.editingAccess.aiUseCheckbox": "允许 AI 写入：{field}",
   "settings.editingAccess.visibleCheckbox": "在编辑器中显示并允许编辑：{field}",
 
   "settings.group.background": "背景",
@@ -139,10 +194,10 @@ export default {
   "settings.extensions.disclaimer.label": "我已了解扩展会在隔离沙箱中运行",
   "settings.extensions.disclaimer.description":
     "扩展在沙箱中运行，无法访问宿主 DOM、IPC 或网络；请只启用可信扩展。",
+  "settings.extensions.disclaimer.required": "请先确认上方的沙盒运行说明，再启用扩展。",
   "settings.extensions.risk": "扩展在隔离沙箱中运行，只能访问宿主暴露的能力白名单。",
   "settings.extensions.empty": "当前没有加载扩展。",
   "settings.extensions.reorderHandle": "拖动 {name} 以调整加载顺序",
-  "settings.extensions.dataOnly.label": "数据包（无代码）",
   "settings.extensions.error.unknown": "扩展操作失败。",
   "settings.extensions.error.detail": "扩展错误：{value}",
   "settings.extensions.error.entryActivateRequired": "扩展入口必须提供 activate 函数。",
@@ -161,20 +216,23 @@ export default {
   "settings.extensions.error.dependencyCycle": "扩展依赖关系存在循环：{value}。",
   "settings.extensions.error.conflictEnabled": "这个扩展与已启用的扩展冲突：{value}。",
   "settings.extensions.error.dependentEnabled": "已启用的扩展依赖这个扩展：{value}。",
+  "settings.extensions.error.builtinProtected": "内置扩展为只读且默认保持启用。",
+  "settings.extensions.error.recentFailures": "最近失败记录",
   "settings.extensions.installed.title": "扩展",
   "settings.extensions.install.github": "从 Github 安装",
-  "settings.extensions.install.safeModeHint":
-    "扩展安全模式已启用；请在不带安全模式参数的情况下重启后再安装扩展包。",
+  "settings.extensions.install.extensionsDisabledHint":
+    "所有扩展已关闭；请正常重启后再安装扩展包。",
+  "settings.extensions.install.safeModeHint": "所有扩展已关闭；请正常重启后再安装扩展包。",
   "settings.extensions.install.localArchive": "选择 ZIP",
   "settings.extensions.install.localArchiveTitle": "选择扩展 ZIP 包",
   "settings.extensions.install.source": "Github 链接",
+  "settings.extensions.install.sourceRequired": "请填写 Github 链接或扩展包来源。",
   "settings.extensions.install.inspect": "检查扩展包",
   "settings.extensions.install.inspecting": "正在检查…",
   "settings.extensions.install.reviewTitle": "安装 {name}？",
-  "settings.extensions.install.reviewDescription":
-    "这是宿主即将写入并启用的确切扩展包。继续前请检查作者、描述、来源、宿主版本范围、能力和文件列表。",
+  "settings.extensions.install.reviewDescription": "查看下面的请求，然后点击“添加”。",
   "settings.extensions.install.back": "返回",
-  "settings.extensions.install.confirm": "安装并启用",
+  "settings.extensions.install.confirm": "添加",
   "settings.extensions.install.installing": "正在安装…",
   "settings.extensions.install.successTitle": "扩展已安装",
   "settings.extensions.install.success": "{id} 已安装并启用。",
@@ -193,7 +251,6 @@ export default {
   "settings.extensions.install.codeContent": "代码扩展包",
   "settings.extensions.install.files": "{count} 个包文件",
   "settings.extensions.install.bytes": "{count} 字节",
-  "settings.extensions.install.risk": "仅当你信任该作者并愿意运行这段代码时才安装并启用。{notice}",
   "settings.extensions.install.error.code": "错误代码",
   "settings.extensions.install.error.phase": "失败阶段",
   "settings.extensions.install.error.source": "请求",
@@ -222,7 +279,7 @@ export default {
   "settings.extensions.install.error.shadowed": "另一个目录已经提供了相同 id 的扩展。",
   "settings.extensions.install.error.enableFailed": "扩展包已安装，但无法启用。",
   "settings.extensions.install.error.removeFailed": "扩展仍在使用中，未移除。",
-  "settings.extensions.install.error.safeMode": "扩展安全模式启用时不能安装扩展。",
+  "settings.extensions.install.error.safeMode": "所有扩展已关闭时不能安装扩展。",
   "settings.extensions.install.error.notInstalled": "该扩展尚未安装。",
   "settings.extensions.install.error.marketplaceInvalid": "插件市场 URL 或 JSON 文档无效。",
   "settings.extensions.install.error.catalogTooLarge": "插件市场目录过大。",
@@ -237,29 +294,28 @@ export default {
   "settings.extensions.install.phase.persist": "写入扩展包",
   "settings.extensions.install.phase.load": "运行时注册",
   "settings.extensions.install.phase.enable": "激活",
-  "settings.extensions.consent.title": "请求的权限",
-  "settings.extensions.consent.description":
-    "此扩展声明了以下能力。只读权限默认勾选；写入和敏感权限默认不勾选，全部勾选后才能安装。",
-  "settings.extensions.consent.empty": "此扩展未声明任何能力。",
-  "settings.extensions.consent.required": "尚未勾选：",
-  "settings.extensions.consent.groups.read": "只读",
-  "settings.extensions.consent.groups.write": "写入宿主状态",
-  "settings.extensions.consent.groups.sensitive": "敏感",
-  "settings.extensions.consent.sensitiveConfirm.title": "允许敏感权限？",
-  "settings.extensions.consent.sensitiveConfirm.description": "此扩展请求 {capability}。",
-  "settings.extensions.consent.sensitiveConfirm.detail":
-    "敏感权限可以代表你修改文档、谱面库资源或宿主对话框。仅当你信任此扩展时才允许。",
-  "settings.extensions.consent.sensitiveConfirm.confirm": "允许此权限",
-  "settings.extensions.consent.sensitiveConfirm.cancel": "保持未勾选",
-  "settings.extensions.review.safeMode": "扩展安全模式已启用：{value}",
-  "settings.extensions.safeMode.query": "启动 URL 请求了安全模式",
-  "settings.extensions.safeMode.flag": "桌面宿主请求了安全模式",
-  "settings.extensions.safeMode.interrupted": "上次扩展启动没有完成",
-  "settings.extensions.safeMode.unknown": "已跳过扩展代码",
+  "settings.extensions.consent.title": "请求的内容",
+  "settings.extensions.consent.description": "此插件会请求以下内容。",
+  "settings.extensions.consent.empty": "此插件未声明任何能力。",
+  "settings.extensions.review.extensionsDisabled": "所有扩展已关闭。",
+  "settings.extensions.review.safeMode": "所有扩展已关闭：{value}",
+  "settings.extensions.safeMode.query": "启动 URL 请求关闭所有扩展",
+  "settings.extensions.safeMode.flag": "桌面宿主请求关闭所有扩展",
+  "settings.extensions.safeMode.interrupted": "上次扩展启动没有完成，已关闭所有扩展",
+  "settings.extensions.safeMode.unknown": "已关闭所有扩展代码",
   "settings.extensions.action.enable": "启用",
+  "settings.extensions.action.retry": "重试启用",
+  "settings.extensions.action.reviewChanges": "审查变更",
+  "settings.extensions.action.acceptAndEnable": "确认并启用",
+  "settings.extensions.action.exitSafeMode": "退出安全模式并重新载入",
   "settings.extensions.action.disable": "停用",
   "settings.extensions.action.reload": "重新载入",
   "settings.extensions.action.remove": "移除",
+  "settings.extensions.dialog.confirmTitle": "{name}（扩展）",
+  "settings.extensions.recovery.disabledCount":
+    "紧急恢复已停用 {count} 个第三方扩展；内置工具保持可用。",
+  "settings.extensions.recovery.noneActive":
+    "紧急恢复已检查运行中的扩展；当前没有启用中的第三方扩展。",
   "settings.extensions.remove.title": "移除扩展？",
   "settings.extensions.remove.description":
     "确定要从已加载的扩展中移除 {name} 吗？扩展包文件仍保留在磁盘上；如果 manifest 发生变化或重新安装，它会再次出现。",
@@ -347,8 +403,7 @@ export default {
   "settings.field.highlight-notes.label": "同时音符高亮",
   "settings.field.highlight-notes.description": "高亮击打时刻相同的音符。",
   "settings.field.event-cut-density.label": "事件切割密度",
-  "settings.field.event-cut-density.description":
-    "切割事件时按当前横线数乘以该倍数；数值越大切得越细。",
+  "settings.field.event-cut-density.description": "切割事件时按当前横线数乘以该倍数。",
   "settings.field.xy-binding.label": "全局 X/Y 绑定",
   "settings.field.xy-binding.description":
     "创建、删除或粘贴 X/Y 事件时，自动同步另一轴上时间区间相同的事件。",
@@ -367,6 +422,9 @@ export default {
   "settings.field.timeline-stretch-bar-enabled.label": "显示纵向拉伸条",
   "settings.field.timeline-stretch-bar-enabled.description":
     "在进度条下方显示纵向拉伸条，拖动可调整每拍占用的纵向长度。",
+  "settings.field.timeline-scrubber-waveform-enabled.label": "显示进度条波形",
+  "settings.field.timeline-scrubber-waveform-enabled.description":
+    "在右上角进度条上绘制音频分析波形。默认关闭；关闭时进度条与纵向拉伸轨道使用同一高度。",
   "settings.field.multi-edit-history-limit.label": "批量编辑历史条数",
   "settings.field.multi-edit-history-limit.description": "保留的可复用参数组数量；最新的排在末尾。",
   "settings.field.multi-line-merge-notes.label": "合并音符",
@@ -390,6 +448,10 @@ export default {
   "settings.field.note-merge-distance.label": "音符合并距离",
   "settings.field.note-merge-distance.description":
     "将同一拍内相距小于该值的音符合并为一个视觉重叠组。",
+  "settings.field.timeline-grid-color-preset.label": "网格颜色预设",
+  "settings.keywords.timeline-grid-color-preset": "网格颜色 配色 预设 经典 RPE 经典",
+  "settings.option.timeline-grid-color-preset.classic": "经典",
+  "settings.option.timeline-grid-color-preset.rpeClassic": "RPE 经典",
   "settings.field.timeline-grid-color-1.label": "1/1 节拍线颜色",
   "settings.field.timeline-grid-color-2.label": "1/2 节拍线颜色",
   "settings.field.timeline-grid-color-3.label": "1/3 节拍线颜色",
@@ -427,10 +489,10 @@ export default {
   "settings.field.pick-preview-lines.label": "点击预览判定线切换编辑线",
   "settings.field.preview-non-current-opacity.label": "非当前线透明度",
 
-  "settings.field.preserve-pitch.label": "变速是否保持音高",
-  "settings.field.audio-visual-lead.label": "画面提前量",
-  "settings.field.audio-visual-lead.description":
-    "画面相对声音提前的毫秒数。若鼓点听起来偏早，调大这个值。",
+  "settings.field.preserve-pitch.label": "播放速度",
+  "settings.field.audio-compensation.label": "音频补偿量",
+  "settings.field.audio-compensation.description":
+    "内部从音频时间中减去的毫秒数；时间轴和播放头仍显示谱面原始时间。",
   "settings.unit.milliseconds": "毫秒",
   "settings.unit.seconds": "秒",
   "settings.unit.issues": "处",
@@ -466,11 +528,11 @@ export default {
   "settings.field.autosave-limit.label": "每谱保留备份数",
   "settings.field.open-data-folder.label": "打开应用数据文件夹",
   "settings.field.open-data-folder.description": "打开包含数据库、日志和缓存资源的目录。",
-  "settings.field.library-backup-auto.label": "自动快照",
-  "settings.field.library-backup-auto.description":
+  "settings.field.project-backup-auto.label": "自动快照",
+  "settings.field.project-backup-auto.description":
     "编辑时写入整库快照。关闭后会完全停止后台计时器；手动快照仍然可用。",
-  "settings.field.library-backup-interval-seconds.label": "快照间隔（秒）",
-  "settings.field.library-backup-interval-seconds.description":
+  "settings.field.project-backup-interval-seconds.label": "快照间隔（秒）",
+  "settings.field.project-backup-interval-seconds.description":
     "编辑时两次自动快照之间的最长等待时间。间隔越短，占用空间越多。",
   "settings.reset.label": "将{name}恢复为默认值",
   "settings.reset.tooltip": "恢复默认值",
@@ -543,6 +605,12 @@ export default {
   "settings.theme.trait.customRail": "自定义侧栏结构",
   "settings.theme.trait.customMenu": "自定义菜单触发器",
   "settings.theme.trait.customWindow": "自定义窗口按钮",
+  "settings.theme.trait.customStatusInfo": "自定义状态栏信息",
+  "settings.theme.trait.customStatusActions": "自定义状态栏操作",
+  "settings.theme.trait.customToolbar": "自定义工具栏按钮",
+  "settings.theme.trait.customHeader": "自定义检查器标题",
+  "settings.theme.trait.customFonts": "自定义界面字体",
+  "settings.theme.trait.customRegions": "自定义外壳区域图层",
   "settings.theme.customUi.badge": "自定义 UI",
   "settings.theme.customUi.title": "安装该主题的自定义 UI？",
   "settings.theme.customUi.description":
@@ -655,7 +723,7 @@ export default {
     "RPE Redux 仍在测试中，可能出现显示异常或偶尔不稳定；遇到问题请通过“帮助 > 问卷调查”反馈。",
   "settings.startup.testWarning.dontShow": "不再提示",
   // --------------------------------------------------------------- Updates
-  "settings.updates.autoCheck.label": "自动检查更新",
+  "settings.updates.autoDownload.label": "自动下载更新",
   "settings.updates.task.label": "更新包体",
   "settings.updates.downloadPolicy.label": "更新包体下载策略",
   "settings.updates.downloadPolicy.description": "发现新版本后在后台下载更新包体，但不会自动安装。",

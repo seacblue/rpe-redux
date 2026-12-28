@@ -14,7 +14,13 @@ import {
   subtractBeats,
   type Beat,
 } from "../../../../../core/global/chart/timing/beat.ts";
-import { noteIsAbove, type JudgeLineNote } from "../../../../../core/global/chart/chart.ts";
+import type { JudgeLineNote } from "../../../../../core/global/chart/chart.ts";
+import {
+  NOTE_ABOVE,
+  noteBelowValue,
+  noteDirectionValue,
+  noteIsAbove,
+} from "../../../../../core/global/chart/noteDirection.ts";
 import {
   noteHasColor,
   noteHasCustomAlpha,
@@ -23,6 +29,7 @@ import {
   noteHasCustomVisibleTime,
   noteHasCustomYOffset,
   noteHasHitSound,
+  noteIsFake,
 } from "../../../../../core/global/chart/optionalFeatures.ts";
 import {
   visibleBeats,
@@ -48,6 +55,7 @@ import {
   type NotePropertyField,
   type PropertyControl,
 } from "./model.ts";
+import { extendFields } from "../../../../../core/global/chart/extendFields.ts";
 
 type FieldName =
   | "type"
@@ -66,7 +74,29 @@ type FieldName =
 type FieldKind = NotePropertyField["kind"];
 type FieldOptions = object | number;
 
-let revision = 0;
+/**
+ * Identity and displayed values the property form seeds its drafts from.
+ *
+ * Every publication rebuilds the descriptors, but only a new focus note or an
+ * external value change makes the mounted controls stale: their uncontrolled
+ * inputs and local drafts were seeded at mount. Changing how many notes are
+ * selected does not, so a sweep over one note keeps its form mounted.
+ */
+function noteFormKey(
+  entry: NoteCaptureEntry | undefined,
+  fields: readonly NotePropertyField[],
+): string {
+  if (!entry) {
+    return "empty";
+  }
+  const values = fields
+    .map((field) => {
+      const beat = field.beat ? `@${field.beat.join("/")}` : "";
+      return `${field.key}=${field.value}${field.present ? "!" : ""}${beat}`;
+    })
+    .join("\u0000");
+  return `${entry.lineIndex}:${entry.index}\u0000${values}`;
+}
 
 /** Present an authored RGB triple as the hex value the text control edits. */
 function colorHex(value: unknown): string {
@@ -107,15 +137,19 @@ interface PropertiesRenderContext {
   multiLineActive: boolean;
   multiLineMode: string;
   language: string;
-  entries: NoteCaptureEntry[];
+  selectionProjectionRevision: number;
+  focusLineIndex: number | null;
+  focusIndex: number | null;
+  focusNote: JudgeLineNote | undefined;
   hitSoundNames: string[];
+  noteFieldRevision: number;
 }
 
 /**
  * The last published context per inspector state.
  *
  * Session notifications also fire for event selection and other UI state. When
- * none of the note fields can have changed, rebuilding the same row descriptors
+ * none of the extend fields can have changed, rebuilding the same row descriptors
  * only wakes React for another identical render.
  */
 const renderContexts = new WeakMap<NotesInspectorState, PropertiesRenderContext>();
@@ -149,19 +183,6 @@ function currentDraftSelection(session: EditorSession): SelectionSnapshot | null
   return notes.length ? { ...saved, chart: session.chart, notes } : null;
 }
 
-/** Compares two note selections by line, index, and note identity. */
-function sameEntries(left: NoteCaptureEntry[], right: NoteCaptureEntry[]): boolean {
-  return (
-    left.length === right.length &&
-    left.every(
-      (entry, index) =>
-        entry.lineIndex === right[index]?.lineIndex &&
-        entry.index === right[index]?.index &&
-        entry.note === right[index]?.note,
-    )
-  );
-}
-
 /** Compares project hit-sound names without making asset-map order observable. */
 function sameNames(left: string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((name, index) => name === right[index]);
@@ -190,6 +211,44 @@ function selectedNoteEntries(session: EditorSession): NoteCaptureEntry[] {
       ? { ...entry, note: preview.note }
       : entry,
   );
+}
+
+/** Resolve only the first note and count for the inspector header. */
+function selectedNoteSummary(session: EditorSession): { entry?: NoteCaptureEntry; count: number } {
+  const preview = timelineDragPreview();
+  const withPreview = (entry: NoteCaptureEntry | undefined) =>
+    preview?.kind === "note" &&
+    entry &&
+    entry.lineIndex === preview.lineIndex &&
+    entry.index === preview.index
+      ? { ...entry, note: preview.note }
+      : entry;
+  if (session.multiLineActive && session.multiLineMode === "notes") {
+    let count = 0;
+    let first: NoteCaptureEntry | undefined;
+    for (const [lineIndex, indices] of session.multiLineSelection) {
+      count += indices.size;
+      if (first) {
+        continue;
+      }
+      for (const index of indices) {
+        const note = session.chart.judgeLineList?.[lineIndex]?.notes?.[index];
+        if (note) {
+          first = { lineIndex, index, note };
+          break;
+        }
+      }
+    }
+    return { entry: withPreview(first), count };
+  }
+  const count = session.selection.size;
+  for (const index of session.selection) {
+    const note = session.notes[index];
+    if (note) {
+      return { entry: withPreview({ lineIndex: session.lineIndex, index, note }), count };
+    }
+  }
+  return { count };
 }
 
 /** Applies a note transform through the active selection edit path. */
@@ -234,10 +293,13 @@ export function renderProperties(
   if (session.noteDraftActive && !forceRefresh) {
     return;
   }
-  const entries = selectedNoteEntries(session);
   const language = getLanguage();
   const previous = renderContexts.get(state);
   const hitSoundNames = [...hitSoundOptions.names()];
+  const summary = selectedNoteSummary(session);
+  const focusLineIndex = summary.entry?.lineIndex ?? null;
+  const focusIndex = summary.entry?.index ?? null;
+  const focusNote = summary.entry?.note;
   if (
     previous &&
     previous.chart === session.chart &&
@@ -247,8 +309,12 @@ export function renderProperties(
     previous.multiLineActive === session.multiLineActive &&
     previous.multiLineMode === session.multiLineMode &&
     previous.language === language &&
-    sameEntries(previous.entries, entries) &&
-    sameNames(previous.hitSoundNames, hitSoundNames)
+    previous.selectionProjectionRevision === session.selectionProjectionRevision &&
+    previous.focusLineIndex === focusLineIndex &&
+    previous.focusIndex === focusIndex &&
+    previous.focusNote === focusNote &&
+    sameNames(previous.hitSoundNames, hitSoundNames) &&
+    previous.noteFieldRevision === extendFields.getRevision()
   ) {
     return;
   }
@@ -260,11 +326,15 @@ export function renderProperties(
     multiLineActive: session.multiLineActive,
     multiLineMode: session.multiLineMode,
     language,
-    entries,
+    selectionProjectionRevision: session.selectionProjectionRevision,
+    focusLineIndex,
+    focusIndex,
+    focusNote,
     hitSoundNames,
+    noteFieldRevision: extendFields.getRevision(),
   });
-  state.selectedCount.set(entries.length);
-  const selectedEntry = entries[0];
+  state.selectedCount.set(summary.count);
+  const selectedEntry = summary.entry;
   const selectedLineIndex = selectedEntry?.lineIndex ?? session.lineIndex;
   const note = selectedEntry?.note;
   const fields: NotePropertyField[] = [];
@@ -279,7 +349,11 @@ export function renderProperties(
       ["3", t("editorPanels.inspector.noteType.flick")],
       ["2", t("editorPanels.inspector.noteType.hold")],
     ];
-    const directionOptions = note.type === 2 ? { 0: below, 1: above } : { 1: above, 2: below };
+    // Above precedes below in both value domains so the opened list follows the canvas axis.
+    const directionOptions: [string, string][] = [
+      [String(NOTE_ABOVE), above],
+      [String(noteBelowValue(note.type)), below],
+    ];
     const selectedLine = session.chart.judgeLineList?.[selectedLineIndex] ?? session.line;
     void selectedLine;
     const definitions: [FieldName, string, FieldKind, FieldOptions?][] = [
@@ -291,12 +365,24 @@ export function renderProperties(
       ["isFake", t("editorPanels.inspector.field.isFake"), "boolean"],
       ["speed", t("editorPanels.inspector.field.speed"), "number", 1],
       ["size", t("editorPanels.inspector.field.size"), "number", 1],
-      ["alpha", t("editorPanels.inspector.field.alpha"), "slider", 255],
+      ["alpha", t("editorPanels.inspector.field.alpha"), "number", 255],
       ["yOffset", t("editorPanels.inspector.field.yOffset"), "number", 0],
       ["visibleTime", t("editorPanels.inspector.field.visibleTime"), "duration", 999999],
       ["hitSound", t("editorPanels.inspector.field.hitSound"), "text"],
       ["color", t("editorPanels.inspector.field.color"), "color"],
     ];
+    const focus = () => {
+      session.noteDraftActive = true;
+      captureNoteDraftSelection(session);
+    };
+    const blur = () => {
+      session.noteDraftActive = false;
+      queueMicrotask(() => {
+        if (!session.noteDraftActive) {
+          renderProperties(session, state, tempo, reportError, nudgeBeatInput);
+        }
+      });
+    };
 
     for (const [key, label, kind, options] of definitions) {
       const duration = key === "visibleTime";
@@ -308,18 +394,6 @@ export function renderProperties(
             : key === "positionX" || key === "yOffset"
               ? 5
               : 1;
-      const focus = () => {
-        session.noteDraftActive = true;
-        captureNoteDraftSelection(session);
-      };
-      const blur = () => {
-        session.noteDraftActive = false;
-        queueMicrotask(() => {
-          if (!session.noteDraftActive) {
-            renderProperties(session, state, tempo, reportError, nudgeBeatInput);
-          }
-        });
-      };
       if (kind === "beat") {
         const defaultBeat =
           key === "startTime"
@@ -480,6 +554,7 @@ export function renderProperties(
           preservesDraft: false,
           value: key === "color" ? colorHex(tinted.color ?? tinted.tint) : selectedHitSound,
           options: hitSoundChoices,
+          selectTone: key === "hitSound" && selectedHitSound === defaultValue ? "muted" : undefined,
           present,
           placeholder: key === "color" ? "#RRGGBB" : undefined,
           dirty: present,
@@ -492,10 +567,10 @@ export function renderProperties(
       }
       let value = String(note[key] ?? (typeof options === "number" ? options : 0));
       if (key === "isFake") {
-        value = Number(note.isFake ?? 0) === 1 ? "1" : "0";
+        value = noteIsFake(note) ? "1" : "0";
       }
       if (key === "above") {
-        value = String(noteIsAbove(note) ? 1 : note.type === 2 ? 0 : 2);
+        value = String(noteDirectionValue(note.type, noteIsAbove(note)));
       }
       // Visible time is always seconds: display and parse share the chart's unit.
       const apply = (control: PropertyControl) => {
@@ -516,14 +591,14 @@ export function renderProperties(
                 [key]: duration ? Math.max(0, numberValue) : numberValue,
               };
               if (key === "above") {
-                next.above = numberValue === 1 ? 1 : current.type === 2 ? 0 : 2;
+                next.above = noteDirectionValue(current.type, numberValue === NOTE_ABOVE);
               }
               if (key === "type") {
                 next.endTime =
                   numberValue === 2
                     ? maxBeat(current.endTime, addBeatFraction(current.startTime, 1, 1))
                     : beatCopy(current.startTime);
-                next.above = noteIsAbove(current) ? 1 : numberValue === 2 ? 0 : 2;
+                next.above = noteDirectionValue(numberValue, noteIsAbove(current));
                 // A built-in sound already follows the type; drop a stale
                 // keyword so the new type selects its own sound. Custom sound
                 // files stay attached to the note.
@@ -541,7 +616,7 @@ export function renderProperties(
           }
         } catch (error) {
           reportError(error);
-          control.value = String(note[key] ?? 0);
+          control.value = value;
         }
       };
       const optional =
@@ -553,7 +628,7 @@ export function renderProperties(
       const preservesDraft = kind === "number" || kind === "duration" || kind === "text";
       const present =
         key === "isFake"
-          ? Number(note.isFake ?? 0) === 1
+          ? noteIsFake(note)
           : key === "speed"
             ? noteHasCustomSpeed(note)
             : key === "size"
@@ -576,7 +651,13 @@ export function renderProperties(
                 ? !noteIsAbove(note)
                 : false;
       const defaultText =
-        key === "type" ? "1" : key === "positionX" ? "0" : key === "above" ? "1" : "0";
+        key === "type"
+          ? "1"
+          : key === "positionX"
+            ? "0"
+            : key === "above"
+              ? String(NOTE_ABOVE)
+              : "0";
       const reset = optional
         ? () => {
             try {
@@ -606,7 +687,7 @@ export function renderProperties(
               ? (options as [string, string][])
               : Object.entries((options ?? {}) as Record<string, string>)
             : undefined,
-        step: kind === "number" || kind === "slider" ? step : undefined,
+        step: kind === "number" ? step : undefined,
         min: key === "size" ? String(0.01) : key === "alpha" || duration ? String(0) : undefined,
         max: key === "alpha" ? String(255) : undefined,
         present,
@@ -634,10 +715,49 @@ export function renderProperties(
           : undefined,
       });
     }
+    for (const definition of extendFields.list()) {
+      if (fields.some((field) => field.key === definition.field)) {
+        continue;
+      }
+      const authored = (note as Record<string, unknown>)[definition.field];
+      const value = authored === undefined || authored === null ? "" : String(authored);
+      const present = value !== "";
+      const apply = (control: PropertyControl) => {
+        applyNoteTransform(
+          session,
+          t("editorPanels.inspector.modify", { field: definition.label }),
+          (current) => {
+            const next = { ...current } as Record<string, unknown>;
+            if (control.value === "" || control.value === String(definition.clearValue ?? "")) {
+              delete next[definition.field];
+            } else {
+              next[definition.field] =
+                definition.kind === "number" ? Number(control.value) : control.value;
+            }
+            return next as JudgeLineNote;
+          },
+        );
+      };
+      fields.push({
+        key: definition.field,
+        label: definition.label,
+        sourceOwner: definition.owner,
+        kind: definition.kind,
+        value,
+        preservesDraft: definition.kind !== "select",
+        options: definition.options?.map(([option, optionLabel]) => [option, optionLabel]),
+        present,
+        dirty: present,
+        reset: () => apply({ value: "" }),
+        apply,
+        focus,
+        blur,
+      });
+    }
   }
 
   state.properties.set({
-    revision: ++revision,
+    formKey: noteFormKey(selectedEntry, fields),
     fields,
     empty: !note,
     emptyHint: t("editorPanels.inspector.emptyHint"),

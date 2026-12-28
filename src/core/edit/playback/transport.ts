@@ -35,8 +35,8 @@ export interface PlaybackSounds {
 /**
  * Why a transport report was published.
  *
- * A pause keeps the picture at its last drawn position; a seek releases that
- * position so the picture follows the transport to its new time.
+ * A pause and a seek report the transport's exact position through the same callback.
+ * Audio time remains owned by the transport; render lead is not part of this contract.
  */
 export type PlaybackSeekReason = "pause" | "seek";
 
@@ -45,7 +45,6 @@ export class EditorPlayback {
   audio: PlaybackAudio;
   sounds: PlaybackSounds;
   onSeek: (reason: PlaybackSeekReason) => void;
-  onStateChange: () => void;
   request: number;
   pending: boolean;
   private starting: Promise<void> | null;
@@ -55,12 +54,10 @@ export class EditorPlayback {
     audio: PlaybackAudio,
     sounds: PlaybackSounds,
     onSeek: (reason: PlaybackSeekReason) => void,
-    onStateChange: () => void = () => {},
   ) {
     this.audio = audio;
     this.sounds = sounds;
     this.onSeek = onSeek;
-    this.onStateChange = onStateChange;
     this.request = 0;
     this.pending = false;
     this.starting = null;
@@ -68,33 +65,25 @@ export class EditorPlayback {
   /**
    * Stop audio and hitsounds and invalidate any pending start.
    *
-   * The pause reports the held drawn position as well as a state change. The
-   * transport freezes `position` at the authoritative audio time, while the
-   * timeline's viewport origin was last published from the drawn time of the frame
-   * before, which leads the audible position by the picture lead. Nothing
-   * republishes the origin once `playing` is false, so the grid would keep the
-   * drawn anchor while the playhead snapped to the audible one — a visible jump by
-   * the lead at the moment playback stops. The pause report re-anchors both to the
-   * held drawn position.
+   * The picture clock freezes its last rendered picture as the transport stops, while
+   * the authoritative playhead remains the transport position.
    */
   pause(): void {
     this.request++;
     this.pending = false;
     this.audio.pause();
     this.sounds.stop();
-    this.onStateChange();
     this.onSeek("pause");
   }
   /** Seeks the transport, stopping hitsounds and notifying the seek listener. */
   seek(seconds: number, pause = true): void {
     if (pause) {
-      // A seek releases the held picture and publishes its own final position;
-      // the intermediate pause report would describe the position it leaves.
+      // A seek publishes its own final position; the intermediate pause report
+      // would describe the position it leaves.
       this.request++;
       this.pending = false;
       this.audio.pause();
       this.sounds.stop();
-      this.onStateChange();
     }
     this.audio.seek(seconds);
     this.sounds.stop();
@@ -142,7 +131,6 @@ export class EditorPlayback {
         if (this.request === request) {
           this.pending = false;
           this.starting = null;
-          this.onStateChange();
         }
       }
     })();
@@ -165,6 +153,7 @@ export const playbackShortcuts: readonly EditorShortcutDefinition[] = [
     id: "playback.pause",
     category: "editor.playback",
     title: "shortcuts.editor.pause",
+    keywords: "shortcuts.keywords.pause",
     scope: "workspace",
     defaults: [{ key: "SPACE" }],
   },
@@ -172,6 +161,7 @@ export const playbackShortcuts: readonly EditorShortcutDefinition[] = [
     id: "playback.start",
     category: "editor.playback",
     title: "shortcuts.editor.startPlayback",
+    keywords: "shortcuts.keywords.startPlayback",
     scope: "editor",
     // Start without toggling: an RPE migration binds it to RPE's start key.
     defaults: [],
@@ -180,6 +170,7 @@ export const playbackShortcuts: readonly EditorShortcutDefinition[] = [
     id: "playback.stop",
     category: "editor.playback",
     title: "shortcuts.editor.stopPlaybackRestore",
+    keywords: "shortcuts.keywords.stopPlaybackRestore",
     scope: "editor",
     defaults: [],
   },
@@ -187,6 +178,7 @@ export const playbackShortcuts: readonly EditorShortcutDefinition[] = [
     id: "playback.stopStay",
     category: "editor.playback",
     title: "shortcuts.editor.stopPlaybackStay",
+    keywords: "shortcuts.keywords.stopPlaybackStay",
     scope: "editor",
     defaults: [],
   },
@@ -194,6 +186,7 @@ export const playbackShortcuts: readonly EditorShortcutDefinition[] = [
     id: "playback.replay",
     category: "editor.playback",
     title: "shortcuts.editor.replayPlayback",
+    keywords: "shortcuts.keywords.replayPlayback",
     scope: "editor",
     defaults: [],
   },
@@ -202,6 +195,7 @@ export const playbackShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.playback",
     title: "shortcuts.editor.lastBeat",
+    keywords: "shortcuts.keywords.lastBeat",
     scope: "editor",
     // Z/X keep line stepping on the left hand; the arrows stay as the familiar
     // second binding.
@@ -213,6 +207,7 @@ export const playbackShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.playback",
     title: "shortcuts.editor.nextBeat",
+    keywords: "shortcuts.keywords.nextBeat",
     scope: "editor",
     defaults: [{ key: "X" }, { key: "RIGHTARROW" }],
     enabledFor: (context) => !context.hasSelection,

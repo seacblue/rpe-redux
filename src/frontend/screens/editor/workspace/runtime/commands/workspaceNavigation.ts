@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Owns leaving and re-entering the workspace: the home view, the unsaved-document
  * decision, and the reset work that must precede it. Document persistence stays
  * in the document service.
@@ -37,12 +37,12 @@ export interface WorkspaceNavigationOptions {
   reportError(error: unknown): void;
 }
 
-/** Whether returning to the library also releases the open document. */
-interface LeaveLibraryOptions {
+/** Whether returning to the Project document store also releases the open document. */
+interface LeaveProjectListOptions {
   releaseDocument: boolean;
 }
 
-/** Owns the editor-to-library transition and its unsaved-document decision. */
+/** Owns the editor-to-Project-list transition and its unsaved-document decision. */
 export function createWorkspaceNavigation(options: WorkspaceNavigationOptions) {
   /** Shows or hides the home view and resets the editor chrome for it. */
   const setHome = (visible: boolean) => {
@@ -67,20 +67,22 @@ export function createWorkspaceNavigation(options: WorkspaceNavigationOptions) {
     options.invalidate();
   };
 
-  /** Guards against a second library request while the confirmation is open. */
+  /** Guards against a second Project-list request while the confirmation is open. */
   let leaving = false;
 
   /**
-   * Pauses the editor and returns to the library after one confirmation.
+   * Pauses the editor and returns to the Project document store after one confirmation.
    *
    * Every path asks first, even a saved document. The prompt gains Save and
    * Discard only when the document is dirty, and it names the room outcome when
    * returning would also close or leave a collaboration session. `releaseDocument`
    * closes the open chart once the answer leaves the editor; without it the chart
-   * stays open behind the library. Returns true when the library is showing and
+   * stays open behind the Project document store. Returns true when the Project document store is showing and
    * false when the user stayed.
    */
-  const leaveLibrary = async ({ releaseDocument }: LeaveLibraryOptions): Promise<boolean> => {
+  const leaveProjectList = async ({
+    releaseDocument,
+  }: LeaveProjectListOptions): Promise<boolean> => {
     if (options.atHome()) {
       return true;
     }
@@ -139,18 +141,18 @@ export function createWorkspaceNavigation(options: WorkspaceNavigationOptions) {
     }
   };
 
-  /** Shows the library and leaves the chart open behind it. */
-  const openLibrary = (): Promise<boolean> => leaveLibrary({ releaseDocument: false });
+  /** Shows the Project document store and leaves the chart open behind it. */
+  const openProjectList = (): Promise<boolean> => leaveProjectList({ releaseDocument: false });
 
-  /** Closes the chart and shows the library through the same confirmation. */
-  const closeLibrary = (): Promise<boolean> => leaveLibrary({ releaseDocument: true });
+  /** Closes the chart and shows the Project document store through the same confirmation. */
+  const closeProjectList = (): Promise<boolean> => leaveProjectList({ releaseDocument: true });
 
   /**
    * Leave for an address change without prompting when nothing blocks it.
    *
    * History navigation is not an explicit quit gesture, so a clean document
    * with no room hides the workspace directly. Dirty edits and room ownership
-   * still use the one library prompt, which can save, discard, or cancel.
+   * still use the one Project-list prompt, which can save, discard, or cancel.
    */
   const leaveForRoute = async (): Promise<boolean> => {
     if (options.atHome()) {
@@ -167,13 +169,13 @@ export function createWorkspaceNavigation(options: WorkspaceNavigationOptions) {
       setHome(true);
       return true;
     }
-    return openLibrary();
+    return openProjectList();
   };
 
-  return { setHome, openLibrary, closeLibrary, leaveForRoute };
+  return { setHome, openProjectList, closeProjectList, leaveForRoute };
 }
 
-// ------------------------------------------------------------ the library trip
+// ------------------------------------------------------------ the Project document store trip
 
 const navigationBinding = createLateBound<ReturnType<typeof createWorkspaceNavigation>>();
 
@@ -189,14 +191,14 @@ export function bindWorkspaceNavigation(options: WorkspaceNavigationOptions): {
   return { navigation, dispose: navigationBinding.bind(navigation) };
 }
 
-/** The library trip, as the Page menu, the rail and the editor's own lifecycle see it. */
+/** The Project-list transition, as the Page menu, the rail and the editor's own lifecycle see it. */
 export const navigation = Object.freeze({
   setHome: (visible: boolean): void => navigationBinding.value()?.setHome(visible),
-  openLibrary: (): void => {
-    void navigationBinding.value()?.openLibrary();
+  openProjectList: (): void => {
+    void navigationBinding.value()?.openProjectList();
   },
-  /** File → Return to chart library: one prompt, then the document is released. */
-  closeLibrary: (): void => {
-    void navigationBinding.value()?.closeLibrary();
+  /** File → Return to Project list: one prompt, then the document is released. */
+  closeProjectList: (): void => {
+    void navigationBinding.value()?.closeProjectList();
   },
 });

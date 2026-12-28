@@ -29,7 +29,7 @@ function fakeApi() {
     transaction: {},
     selection: {},
     document: {},
-    library: {},
+    project: {},
     playback: {},
     settings: {},
     toolbar: {},
@@ -169,9 +169,9 @@ test("theme.subscribe follows host changes and stops after package disposal", as
   const host = createThemeHost();
   const { runtime, context } = await enableContext(["styles"], id);
   try {
-    assert.equal(context.api.theme.tokens().theme.id, "dark");
+    assert.equal(context.theme.tokens().theme.id, "dark");
     let calls = 0;
-    const returned = context.api.theme.subscribe(() => {
+    const returned = context.theme.subscribe(() => {
       calls += 1;
     });
     assert.equal(returned, undefined, "the package must not receive a cancellation hook");

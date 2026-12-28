@@ -1,20 +1,19 @@
 /**
  * Toolbar judge-line selector with folder groups.
  *
- * A plain click replaces the selection, shift-click toggles one line, and
- * shift-drag previews a marquee that commits on release. A folder row batch
- * toggles its lines; its disclosure only folds. Folder disclosure persists;
- * selection is document state and never becomes empty.
+ * A plain click replaces the selection, Ctrl/Cmd-click toggles one line, and
+ * Shift-click extends a range from firstLine and moves focus to the click. Any left drag previews a
+ * marquee that commits on release. A folder row batch toggles its lines; its
+ * disclosure only folds. Folder disclosure persists; selection is document
+ * state and never becomes empty.
  */
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
-  type MouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
@@ -22,16 +21,19 @@ import { createPortal } from "react-dom";
 import { IconButton } from "../../../../design/components/button/IconButton.tsx";
 import { ListRow } from "../../../../design/components/list/ListRow.tsx";
 import { useAnchoredPopover } from "../../../../design/patterns/useAnchoredPopover.ts";
+import { usePresence } from "../../../../design/patterns/usePresence.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { values } from "../../../../core/state/values.ts";
 import type { EditorLineOption } from "../../../../core/edit/state/publishedValues.ts";
+import { readTimelineNoteMarqueeColors } from "../canvas/palette.ts";
 import { setSelectedLineIndices } from "../../global/sections/lines/lineSelectionMode.ts";
-import { LineSelectionGroupHeader } from "../lineSelection/LineSelectionGroupHeader.tsx";
+import { LineSelectionFolder } from "../lineSelection/LineSelectionFolder.tsx";
 import { groupLineEntries, type LineGroupEntries } from "../lineSelection/lineGroupEntries.ts";
 import {
   setLineSelectionCollapsedFolders,
   useLineSelectionPreferences,
 } from "../lineSelection/preferences.ts";
+import { useListMarquee } from "../lineSelection/useListMarquee.ts";
 import { toggleGroupSelection } from "./lineSelectionGroupSelection.ts";
 import { lineBarSelectionAfterClick } from "../multiLine/multiLineLineBar.ts";
 import {
@@ -44,17 +46,13 @@ import {
   type LineSelectionGroup,
   type LineSelectionToken,
 } from "../../../../core/edit/state/lineSelectionTokens.ts";
-import {
-  createMarqueeDrag,
-  listContentX,
-  listContentY,
-  marqueeBox,
-  type MarqueeBox,
-  type MarqueeDrag,
-  type MarqueePoint,
-} from "./lineSelectionMarquee.ts";
+import { resolveMarqueeFocusLine } from "./lineSelectionMarquee.ts";
+import type {
+  ListSelectionModifiers,
+  ListSelectionState,
+} from "../../../../design/patterns/list/listSelection.ts";
 
-type RowKeys = Pick<MouseEvent<HTMLButtonElement>, "shiftKey">;
+type RowKeys = ListSelectionModifiers;
 
 type LineGroup = LineGroupEntries<EditorLineOption>;
 
@@ -62,8 +60,7 @@ const EMPTY_OPTIONS: readonly EditorLineOption[] = Object.freeze([]);
 const EMPTY_GROUP_NAMES: readonly string[] = Object.freeze([]);
 const EMPTY_SELECTION: readonly number[] = Object.freeze([]);
 const EMPTY_TOKENS: readonly LineSelectionToken[] = Object.freeze([]);
-const MARQUEE_EDGE = 28;
-const MARQUEE_SCROLL_STEP = 14;
+const LINE_SELECTION_POPOVER_DURATION = 180;
 
 /** Toolbar judge-line selector with folders, shift-toggle, and marquee selection. */
 export function LineSelectionPicker({
@@ -82,18 +79,11 @@ export function LineSelectionPicker({
   const list = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<number, HTMLElement>());
   const initialScrollIndex = useRef<number | null>(null);
-  const marqueeCleanup = useRef<(() => void) | null>(null);
-  const marqueeActive = useRef(false);
-  const marqueePointer = useRef({ x: 0, y: 0 });
-  const marqueeStartContent = useRef<MarqueePoint>({ x: 0, y: 0 });
-  const marqueeDrag = useRef<MarqueeDrag | null>(null);
-  const marqueeFrame = useRef<number | null>(null);
-  const suppressClick = useRef(false);
+  const selectionStateRef = useRef<ListSelectionState<number> | null>(null);
   const [open, setOpen] = useState(false);
+  const presence = usePresence(open, LINE_SELECTION_POPOVER_DURATION);
+  const [uiScale, setUiScale] = useState("1");
   const anchorElement = useRef<HTMLElement | null>(null);
-  const [marqueeRect, setMarqueeRect] = useState<MarqueeBox | null>(null);
-  const [marqueePreview, setMarqueePreview] = useState<ReadonlySet<number> | null>(null);
-  const [marqueeTouched, setMarqueeTouched] = useState<ReadonlySet<number> | null>(null);
   const options = useSyncExternalStore(
     (listener) => values.byId.subscribe("editor.lineOptions", listener),
     () => values.byId.get<readonly EditorLineOption[]>("editor.lineOptions") ?? EMPTY_OPTIONS,
@@ -133,23 +123,8 @@ export function LineSelectionPicker({
     selectionRef.current = selectedSet;
   }, [selectedSet]);
 
-  /** Cancel the marquee frame loop and clear its preview state. */
-  const stopMarquee = useCallback(() => {
-    if (marqueeFrame.current !== null) {
-      cancelAnimationFrame(marqueeFrame.current);
-      marqueeFrame.current = null;
-    }
-    marqueeCleanup.current?.();
-    marqueeCleanup.current = null;
-    marqueeDrag.current?.cancel();
-    marqueeDrag.current = null;
-    marqueeActive.current = false;
-    setMarqueeRect(null);
-    setMarqueePreview(null);
-    setMarqueeTouched(null);
-  }, []);
-
-  useEffect(() => stopMarquee, [stopMarquee]);
+  const marquee = useListMarquee({ containerRef: list, rowRefs });
+  const { rect: marqueeRect, preview: marqueePreview, touched: marqueeTouched } = marquee;
 
   const groups = useMemo(() => groupLineEntries(options, groupNames), [groupNames, options]);
   const available = useMemo(() => options.map((option) => option.index), [options]);
@@ -164,14 +139,15 @@ export function LineSelectionPicker({
       })),
     [groups, t],
   );
-  // One column width for every line number, sized by the widest index, so names
-  // start on the same tab stop regardless of each row's label.
+  // Inspector line rows reserve a three-character number column. Keep the
+  // picker on that same tab stop so names line up across both surfaces, while
+  // expanding only when an unusually long index needs more room.
   const indexColumn = useMemo(() => {
     let highest = 0;
     for (const option of options) {
       highest = Math.max(highest, option.index);
     }
-    return `${Math.max(1, String(highest).length)}ch`;
+    return `${Math.max(3, String(highest).length)}ch`;
   }, [options]);
 
   /** Open the popover anchored to the line input and remember the current row. */
@@ -183,16 +159,26 @@ export function LineSelectionPicker({
       return;
     }
     const currentNow = Number(values.byId.get<string>("editor.line") ?? 0);
+    const focus = Number.isInteger(currentNow) ? currentNow : 0;
+    selectionStateRef.current = {
+      selection: [...selectionRef.current],
+      firstLine: focus,
+      focus,
+    };
     initialScrollIndex.current = Number.isFinite(currentNow) ? currentNow : null;
     anchorElement.current = target;
+    setUiScale(getComputedStyle(target).getPropertyValue("--ui-scale").trim() || "1");
     setOpen(true);
   };
   const popover = useAnchoredPopover({
-    open,
+    // Wait for the presence wrapper to mount the portal before measuring. The
+    // hook's layout effect cannot observe a ref that is attached one render
+    // later, so opening against `open` alone leaves the first panel at 0,0.
+    open: open && presence.mounted,
     anchor: anchorElement,
     panel: popup,
     onClose: () => {
-      stopMarquee();
+      marquee.stop();
       setOpen(false);
     },
     focusTarget: button,
@@ -249,34 +235,36 @@ export function LineSelectionPicker({
     values.byId.set<string>("editor.line", String(focused));
   };
 
-  /**
-   * Toggle one row. The only selected line is protected: asking to remove it
-   * behaves as an add instead, so the selector can never become empty.
-   */
-  const toggleLine = (index: number) => {
+  /** Apply one pointer click using plain, Ctrl/Cmd, and Shift list semantics. */
+  const pick = (index: number, keys: RowKeys) => {
     const baseSelection = [...selectionRef.current];
+    const currentNow = Number(values.byId.get<string>("editor.line") ?? current);
+    const state =
+      selectionStateRef.current ??
+      ({
+        selection: baseSelection,
+        firstLine: currentNow,
+        focus: currentNow,
+      } satisfies ListSelectionState<number>);
     const latestTokens =
       values.byId.get<readonly LineSelectionToken[]>("editor.lineTokens") ?? tokens;
     const baseTokens = tokensForSelection(latestTokens, baseSelection, available, selectionGroups);
     const next = lineBarSelectionAfterClick(
-      current,
+      currentNow,
       baseSelection,
       index,
-      true,
+      keys,
       baseTokens,
       available,
       selectionGroups,
+      state.firstLine,
     );
+    selectionStateRef.current = {
+      selection: next.selection,
+      firstLine: next.firstLine,
+      focus: next.focus,
+    };
     applySelection(new Set(next.selection), next.current, next.tokens);
-  };
-
-  /** Plain click: this line is the whole selection. Shift: toggle it. */
-  const pick = (index: number, keys: RowKeys) => {
-    if (keys.shiftKey) {
-      toggleLine(index);
-      return;
-    }
-    applySelection(new Set([index]), index, [{ kind: "line", line: index }]);
   };
 
   /** Toggle one folder's disclosure and persist the collapsed set. */
@@ -320,190 +308,45 @@ export function LineSelectionPicker({
     applySelection(new Set(safe), result.focus, safeTokens);
   };
 
-  /** Rows intersecting the content-space rectangle, in document order. */
-  const rowsInMarquee = (from: MarqueePoint, to: MarqueePoint): number[] => {
-    const container = list.current;
-    if (!container) {
-      return [];
-    }
-    const listRect = container.getBoundingClientRect();
-    // The rectangle is absolutely positioned in the list's padding box, so row
-    // hit testing starts from the same origin rather than the border box. Both
-    // axes matter: the drag follows the pointer horizontally as well as down.
-    const originX = listRect.left + container.clientLeft;
-    const originY = listRect.top + container.clientTop;
-    const left = Math.min(from.x, to.x);
-    const right = Math.max(from.x, to.x);
-    const top = Math.min(from.y, to.y);
-    const bottom = Math.max(from.y, to.y);
-    const rows: { index: number; top: number }[] = [];
-    for (const row of rowRefs.current.values()) {
-      const index = Number(row.dataset.lineIndex);
-      const rect = row.getBoundingClientRect();
-      const rowLeft = rect.left - originX;
-      const rowTop = rect.top - originY + container.scrollTop;
-      const rowRight = rowLeft + rect.width;
-      const rowBottom = rowTop + rect.height;
-      if (
-        Number.isInteger(index) &&
-        rowRight >= left &&
-        rowLeft <= right &&
-        rowBottom >= top &&
-        rowTop <= bottom
-      ) {
-        rows.push({ index, top: rowTop });
-      }
-    }
-    return rows.sort((leftRow, rightRow) => leftRow.top - rightRow.top).map((row) => row.index);
-  };
-
-  /**
-   * Paint the marquee at the pointer's current content position.
-   *
-   * `allowScroll` advances edge auto-scroll before measuring. Returns whether
-   * the list moved, so the frame loop keeps ticking only while it can still do
-   * useful work.
-   */
-  const updateMarquee = (allowScroll: boolean): boolean => {
-    const container = list.current;
-    const drag = marqueeDrag.current;
-    if (!container || !drag || !marqueeActive.current) {
-      return false;
-    }
-    const rect = container.getBoundingClientRect();
-    const pointer = marqueePointer.current;
-    let delta = 0;
-    if (allowScroll) {
-      if (pointer.y < rect.top + MARQUEE_EDGE) {
-        delta = -MARQUEE_SCROLL_STEP;
-      } else if (pointer.y > rect.bottom - MARQUEE_EDGE) {
-        delta = MARQUEE_SCROLL_STEP;
-      }
-    }
-    let scrolling = false;
-    if (delta) {
-      const before = container.scrollTop;
-      container.scrollTop = Math.max(
-        0,
-        Math.min(container.scrollHeight - container.clientHeight, before + delta),
-      );
-      scrolling = container.scrollTop !== before;
-    }
-    const contentY = listContentY(pointer.y, rect.top, container.clientTop, container.scrollTop);
-    const contentX = listContentX(pointer.x, rect.left, container.clientLeft);
-    const start = marqueeStartContent.current;
-    const rows = rowsInMarquee(start, { x: contentX, y: contentY });
-    const preview = drag.update(rows, contentY >= start.y);
-    setMarqueeRect(marqueeBox(start, { x: contentX, y: contentY }));
-    setMarqueePreview(new Set(preview.selection));
-    setMarqueeTouched(new Set(rows));
-    return scrolling;
-  };
-
-  /** One drag frame: repaint, then keep scrolling while the pointer is at an edge. */
-  const runMarqueeFrame = () => {
-    marqueeFrame.current = null;
-    if (!marqueeActive.current) {
-      return;
-    }
-    if (updateMarquee(true)) {
-      marqueeFrame.current = requestAnimationFrame(runMarqueeFrame);
-    }
-  };
-
-  /** Coalesce pointer moves and auto-scroll into one repaint per frame. */
-  const scheduleMarquee = () => {
-    if (marqueeFrame.current === null) {
-      marqueeFrame.current = requestAnimationFrame(runMarqueeFrame);
-    }
-  };
-
-  /**
-   * Shift+press starts a preview drag. The pressed row decides whether the drag
-   * paints rows in or out, but no selection is written until release. Pointer
-   * moves coalesce into one repaint per frame, and release captures the final
-   * pointer position even when no pointermove preceded it.
-   */
   const beginMarquee = (event: ReactPointerEvent<HTMLElement>, index: number) => {
-    if (event.button !== 0 || !event.shiftKey) {
-      return;
-    }
-    stopMarquee();
-    event.preventDefault();
-    const container = list.current;
-    if (!container) {
-      return;
-    }
-    const rect = container.getBoundingClientRect();
-    const drag = createMarqueeDrag(selectionRef.current, index, (preview) => {
-      const baseTokens = tokensForSelection(
-        tokens,
-        [...selectionRef.current],
-        available,
-        selectionGroups,
-      );
-      const nextTokens =
-        preview.mode === "add"
-          ? addLineSelection(baseTokens, preview.lines, available, selectionGroups)
-          : subtractLineSelection(baseTokens, preview.lines, available, selectionGroups);
-      const resolved = resolveLineSelection(nextTokens, available, selectionGroups);
-      const safe = resolved.length ? resolved : [preview.focus];
-      const safeTokens = resolved.length ? nextTokens : tokensFromLines(safe);
-      applySelection(new Set(safe), preview.focus, safeTokens);
+    marquee.begin(event, index, selectionRef.current, {
+      onPreview: (preview, modifiers) => {
+        const baseTokens = tokensForSelection(
+          tokens,
+          [...selectionRef.current],
+          available,
+          selectionGroups,
+        );
+        const nextTokens =
+          preview.mode === "add"
+            ? addLineSelection(baseTokens, preview.lines, available, selectionGroups)
+            : preview.mode === "remove"
+              ? subtractLineSelection(baseTokens, preview.lines, available, selectionGroups)
+              : tokensFromLines([...preview.selection]);
+        const resolved = resolveLineSelection(nextTokens, available, selectionGroups);
+        const safe = resolved.length ? resolved : [preview.focus];
+        const safeTokens = resolved.length ? nextTokens : tokensFromLines(safe);
+        const currentNow = Number(values.byId.get<string>("editor.line") ?? preview.focus);
+        const state =
+          selectionStateRef.current ??
+          ({
+            selection: [...selectionRef.current],
+            firstLine: currentNow,
+            focus: currentNow,
+          } satisfies ListSelectionState<number>);
+        const firstLine = modifiers.shiftKey
+          ? resolveMarqueeFocusLine(currentNow, preview.lines, currentNow)
+          : (safe[0] ?? state.firstLine ?? state.focus ?? currentNow);
+        const focused = modifiers.shiftKey ? firstLine : (state.focus ?? currentNow);
+        selectionStateRef.current = {
+          selection: safe,
+          firstLine,
+          focus: focused,
+        };
+        applySelection(new Set(safe), focused, safeTokens);
+      },
+      onClick: pick,
     });
-    marqueeActive.current = true;
-    marqueeDrag.current = drag;
-    const start = {
-      x: listContentX(event.clientX, rect.left, container.clientLeft),
-      y: listContentY(event.clientY, rect.top, container.clientTop, container.scrollTop),
-    };
-    marqueeStartContent.current = start;
-    marqueePointer.current = { x: event.clientX, y: event.clientY };
-    suppressClick.current = true;
-    setMarqueePreview(new Set(drag.preview().selection));
-    setMarqueeTouched(new Set([index]));
-    setMarqueeRect(marqueeBox(start, start));
-
-    const pointerId = event.pointerId;
-    const move = (moveEvent: PointerEvent) => {
-      if (moveEvent.pointerId !== pointerId) {
-        return;
-      }
-      marqueePointer.current = { x: moveEvent.clientX, y: moveEvent.clientY };
-      scheduleMarquee();
-    };
-    const finish = (finishEvent: PointerEvent) => {
-      if (finishEvent.pointerId !== pointerId) {
-        return;
-      }
-      const active = marqueeDrag.current;
-      if (active) {
-        marqueePointer.current = { x: finishEvent.clientX, y: finishEvent.clientY };
-        updateMarquee(false);
-        active.finish();
-        suppressClick.current = true;
-        window.setTimeout(() => {
-          suppressClick.current = false;
-        }, 80);
-      }
-      stopMarquee();
-    };
-    const cancel = () => {
-      stopMarquee();
-    };
-    marqueeCleanup.current = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("blur", cancel);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", cancel);
-    window.addEventListener("blur", cancel);
-    if (updateMarquee(true)) {
-      scheduleMarquee();
-    }
   };
 
   return (
@@ -520,14 +363,14 @@ export function LineSelectionPicker({
         aria-expanded={open}
         onClick={() => {
           if (open) {
-            stopMarquee();
+            marquee.stop();
             setOpen(false);
           } else {
             show();
           }
         }}
       />
-      {open &&
+      {presence.mounted &&
         createPortal(
           <div
             ref={popup}
@@ -537,11 +380,13 @@ export function LineSelectionPicker({
             style={
               {
                 ...popover.style,
+                "--ui-scale": uiScale,
                 "--line-selection-index-width": indexColumn,
               } as CSSProperties
             }
             data-placement={popover.side}
             data-line-selection-popover
+            data-closing={presence.closing ? "true" : undefined}
           >
             <div
               ref={list}
@@ -556,16 +401,26 @@ export function LineSelectionPicker({
                   event.preventDefault();
                 }
               }}
+              onPointerDown={(event) => {
+                const target = event.target;
+                if (!(target instanceof HTMLElement) || !target.closest("[data-line-index]")) {
+                  beginMarquee(event, -1);
+                }
+              }}
             >
               {marqueeRect && (
                 <span
                   className="line-selection-marquee"
-                  style={{
-                    top: marqueeRect.top,
-                    left: marqueeRect.left,
-                    width: marqueeRect.width,
-                    height: marqueeRect.height,
-                  }}
+                  style={
+                    {
+                      top: marqueeRect.top,
+                      left: marqueeRect.left,
+                      width: marqueeRect.width,
+                      height: marqueeRect.height,
+                      "--line-selection-marquee-fill": readTimelineNoteMarqueeColors().fill,
+                      "--line-selection-marquee-stroke": readTimelineNoteMarqueeColors().stroke,
+                    } as CSSProperties
+                  }
                   aria-hidden="true"
                 />
               )}
@@ -582,63 +437,62 @@ export function LineSelectionPicker({
                   { name },
                 );
                 return (
-                  <section className="line-selection-group" key={group.name || "default"}>
-                    <LineSelectionGroupHeader
-                      name={name}
-                      folded={folded}
-                      all={all}
-                      picked={picked}
-                      groupAction={groupAction}
-                      onToggle={() => toggleGroup(group.name)}
-                      onSelect={() => selectGroup(group)}
-                    />
-                    {!folded && group.entries.length > 0 && (
-                      <div className="line-selection-children">
-                        {group.entries.map((entry) => {
-                          const previewing = marqueePreview !== null;
-                          const previewed = marqueePreview?.has(entry.index) ?? false;
-                          const committed = selectedSet.has(entry.index);
-                          const touched = marqueeTouched?.has(entry.index) ?? false;
-                          // Only rows whose committed state would change get the
-                          // dashed preview edge. Already-selected rows stay solid
-                          // and untouched rows keep their normal surface.
-                          const changing = previewing && touched && previewed !== committed;
-                          const removing = changing && committed;
-                          return (
-                            <ListRow
-                              as="button"
-                              type="button"
-                              ref={(row) => {
-                                if (row) {
-                                  rowRefs.current.set(entry.index, row);
-                                } else {
-                                  rowRefs.current.delete(entry.index);
-                                }
-                              }}
-                              selected={previewing ? committed && !changing : committed}
-                              current={entry.index === current}
-                              className={`line-selection-row${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
-                              key={entry.index}
-                              data-line-index={entry.index}
-                              aria-pressed={previewing ? previewed : committed}
-                              aria-current={entry.index === current ? "true" : undefined}
-                              onPointerDown={(event) => beginMarquee(event, entry.index)}
-                              onClick={(event) => {
-                                if (suppressClick.current) {
-                                  suppressClick.current = false;
-                                  return;
-                                }
-                                pick(entry.index, event);
-                              }}
-                            >
-                              <span className="line-selection-index">{entry.index}</span>
-                              <span className="line-selection-name">{entry.name}</span>
-                            </ListRow>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </section>
+                  <LineSelectionFolder
+                    key={group.name || "default"}
+                    name={name}
+                    folded={folded}
+                    all={all}
+                    picked={picked}
+                    groupAction={groupAction}
+                    onToggle={() => toggleGroup(group.name)}
+                    onSelect={() => selectGroup(group)}
+                  >
+                    {!folded &&
+                      group.entries.length > 0 &&
+                      group.entries.map((entry) => {
+                        const previewing = marqueePreview !== null;
+                        const previewed = marqueePreview?.has(entry.index) ?? false;
+                        const committed = selectedSet.has(entry.index);
+                        const touched = marqueeTouched?.has(entry.index) ?? false;
+                        // Only rows whose committed state would change get the
+                        // dashed preview edge. Already-selected rows stay solid
+                        // and untouched rows keep their normal surface.
+                        const changing = previewing && touched && previewed !== committed;
+                        const removing = changing && committed;
+                        return (
+                          <ListRow
+                            as="button"
+                            type="button"
+                            ref={(row) => {
+                              if (row) {
+                                rowRefs.current.set(entry.index, row);
+                              } else {
+                                rowRefs.current.delete(entry.index);
+                              }
+                            }}
+                            selected={previewing ? committed && !changing : committed}
+                            current={entry.index === current}
+                            className={`line-row line-selection-item${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
+                            key={entry.index}
+                            data-line-index={entry.index}
+                            aria-pressed={previewing ? previewed : committed}
+                            aria-current={entry.index === current ? "true" : undefined}
+                            onPointerDown={(event) => beginMarquee(event, entry.index)}
+                            onClick={(event) => {
+                              if (marquee.consumeSuppressedClick()) {
+                                return;
+                              }
+                              pick(entry.index, event);
+                            }}
+                          >
+                            <span className="line-list-index line-selection-index">
+                              {entry.index}
+                            </span>
+                            <span className="line-list-name line-selection-name">{entry.name}</span>
+                          </ListRow>
+                        );
+                      })}
+                  </LineSelectionFolder>
                 );
               })}
             </div>

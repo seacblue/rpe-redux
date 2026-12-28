@@ -25,6 +25,13 @@ export function isBeat(value: unknown): value is Beat {
   );
 }
 
+/** Whether a beat triple has all three own entries, rejecting sparse array holes. */
+export function isDenseBeat(value: unknown): value is Beat {
+  return (
+    isBeat(value) && Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
+  );
+}
+
 /** Whether two beat values form a drawable range, allowing zero duration. */
 export function isOrderedBeatRange(start: unknown, end: unknown): boolean {
   if (typeof start === "number" && typeof end === "number") {
@@ -82,17 +89,66 @@ export function normalizeBeat(beat: readonly number[]): Beat {
 }
 
 /**
- * A beat from a number, reduced over `denominator`.
+ * Find the best rational approximation `numerator / denom` to `fraction` in `[0, 1]`
+ * with `1 <= denom <= maxDenominator` using continued fractions.
+ */
+function bestRationalFraction(fraction: number, maxDenominator: number): readonly [number, number] {
+  if (fraction <= 1e-12) {
+    return [0, 1];
+  }
+  if (1 - fraction <= 1e-12) {
+    return [1, 1];
+  }
+  let pPrev = 0;
+  let pCurr = 1;
+  let qPrev = 1;
+  let qCurr = 0;
+  let value = fraction;
+  for (let step = 0; step < 32; step += 1) {
+    const integer = Math.floor(value);
+    const pNext = integer * pCurr + pPrev;
+    const qNext = integer * qCurr + qPrev;
+    if (qNext > maxDenominator) {
+      const k = Math.floor((maxDenominator - qPrev) / qCurr);
+      if (k > 0) {
+        const pSemi = k * pCurr + pPrev;
+        const qSemi = k * qCurr + qPrev;
+        if (Math.abs(fraction - pSemi / qSemi) < Math.abs(fraction - pCurr / qCurr)) {
+          return [pSemi, qSemi];
+        }
+      }
+      return [pCurr, qCurr];
+    }
+    pPrev = pCurr;
+    qPrev = qCurr;
+    pCurr = pNext;
+    qCurr = qNext;
+    if (Math.abs(fraction - pCurr / qCurr) <= 1e-11) {
+      return [pCurr, qCurr];
+    }
+    const remainder = value - integer;
+    if (remainder <= 1e-12) {
+      return [pCurr, qCurr];
+    }
+    value = 1 / remainder;
+  }
+  return [pCurr, qCurr];
+}
+
+/**
+ * A beat from a number, converted to the best reduced rational up to `denominator`.
  *
- * `denominator` sets the resolution for a value that did not come from a triple;
- * the default is 10000.
+ * `denominator` caps the search resolution for a continuous value that did not
+ * arrive as an exact triple; the default is 10000.
  */
 export function fromNumber(value: number, denominator = 10000): Beat {
   if (!Number.isFinite(value) || !Number.isSafeInteger(denominator) || denominator <= 0) {
     throw new Error(t("model.beat.invalid"));
   }
   const whole = Math.floor(value);
-  return normalizeBeat([whole, Math.floor((value - whole) * denominator), denominator]);
+  const fraction = value - whole;
+  const [numerator, resolvedDenominator] = bestRationalFraction(fraction, denominator);
+  return normalizeBeat([whole, numerator, resolvedDenominator]);
 }
 
 /**
@@ -110,8 +166,7 @@ export function toBeat(value: number | readonly number[]): Beat {
 export function addBeats(left: readonly number[], right: readonly number[]): Beat {
   const [a, b, c] = left.map((value: number) => BigInt(value));
   const [d, e, f] = right.map((value: number) => BigInt(value));
-  const result = [a + d, b * f + e * c, c * f];
-  return normalizeBeat(result.map((value) => Number(value)));
+  return beatFromBigFraction((a * c + b) * f + (d * f + e) * c, c * f);
 }
 
 /**
@@ -185,6 +240,46 @@ export function subtractBeats(left: readonly number[], right: readonly number[])
   return addBeats(left, [-right[0], -right[1], right[2]]);
 }
 
+/** Negate a beat exactly and return the reduced triple. */
+export function negateBeat(beat: readonly number[]): Beat {
+  const [a, b, c] = beat.map((value: number) => BigInt(value));
+  return beatFromBigFraction(-(a * c + b), c);
+}
+
+/** Exact floored remainder of `left % right` in the beat triple domain, matching `mod`. */
+export function moduloBeats(left: readonly number[], right: readonly number[]): Beat {
+  const [a, b, c] = left.map((value: number) => BigInt(value));
+  const [d, e, f] = right.map((value: number) => BigInt(value));
+  const leftNum = (a * c + b) * f;
+  const rightNum = (d * f + e) * c;
+  if (rightNum === 0n) {
+    throw new Error(t("model.beat.invalid"));
+  }
+  const remainder = ((leftNum % rightNum) + rightNum) % rightNum;
+  return beatFromBigFraction(remainder, c * f);
+}
+
+/** Multiply two beats exactly and return the reduced triple. */
+export function multiplyBeats(left: readonly number[], right: readonly number[]): Beat {
+  const [a, b, c] = left.map((value: number) => BigInt(value));
+  const [d, e, f] = right.map((value: number) => BigInt(value));
+  return beatFromBigFraction((a * c + b) * (d * f + e), c * f);
+}
+
+/** Divide two beats exactly and return the reduced triple. */
+export function divideBeats(left: readonly number[], right: readonly number[]): Beat {
+  const [a, b, c] = left.map((value: number) => BigInt(value));
+  const [d, e, f] = right.map((value: number) => BigInt(value));
+  const numerator = (a * c + b) * f;
+  const denominator = (d * f + e) * c;
+  if (denominator === 0n) {
+    throw new Error(t("model.beat.invalid"));
+  }
+  return denominator > 0n
+    ? beatFromBigFraction(numerator, denominator)
+    : beatFromBigFraction(-numerator, -denominator);
+}
+
 /**
  * Compare two beats by value without going through a float: `-1`, `0` or `1`.
  *
@@ -201,6 +296,20 @@ export function compareBeats(left: readonly number[], right: readonly number[]):
   const a = (aw * ad + an) * bd;
   const b = (bw * bd + bn) * ad;
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Whether two beat fields match by reference or represent the same valid rational beat. */
+export function sameBeatTuple(left: unknown, right: unknown): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!isDenseBeat(left) || !isDenseBeat(right)) {
+    return false;
+  }
+  return (
+    (left[0] === right[0] && left[1] === right[1] && left[2] === right[2]) ||
+    compareBeats(left, right) === 0
+  );
 }
 
 /** The smaller of two beats, normalized to a triple. */

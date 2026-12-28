@@ -10,6 +10,7 @@
  */
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isDesktop } from "../environment.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 /** Whether the URL parses and uses HTTPS. */
 function isWebUrl(url: string): boolean {
@@ -52,7 +53,7 @@ export async function openExternalUrl(url: string): Promise<void> {
   try {
     await openUrl(url);
   } catch (reason) {
-    const detail = reason instanceof Error ? reason.message : String(reason);
+    const detail = errorMessage(reason);
     throw new Error(`The system opener failed: ${detail}`, { cause: reason });
   }
 }

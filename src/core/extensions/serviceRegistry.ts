@@ -2,6 +2,7 @@
 
 import type { ExtensionDisposer } from "./registry.ts";
 import { decodeExtensionStorageJson, encodeExtensionStorageJson } from "./extensionStorageJson.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 
 /** A callable operation published by one Extension service. */
 export type ExtensionServiceMethod = (...args: readonly unknown[]) => unknown | Promise<unknown>;
@@ -43,13 +44,13 @@ export type ExtensionServiceErrorCode =
   "serviceUnavailable" | "serviceMethodUnavailable" | "serviceAlreadyProvided" | "serviceInvalid";
 
 /** A service operation failure that callers can branch on. */
-export class ExtensionServiceError extends Error {
+export class ExtensionServiceError extends ApiProtocolError {
   readonly code: ExtensionServiceErrorCode;
   readonly serviceId: string;
 
   /** Build one stable service failure. */
   constructor(code: ExtensionServiceErrorCode, serviceId: string, message: string) {
-    super(message);
+    super(code, message, { details: { serviceId } });
     this.name = "ExtensionServiceError";
     this.code = code;
     this.serviceId = serviceId;
@@ -286,11 +287,11 @@ export function provideExtensionData<T>(
 ): ExtensionDisposer {
   const id = checkServiceId(definition.id);
   if (typeof definition.version !== "string" || !definition.version.trim()) {
-    throw new Error("Extension provider version is required");
+    throw new ApiProtocolError("invalid_request", "Extension provider version is required");
   }
   const current = dataProviders.get(id);
   if (current && current.owner !== owner) {
-    throw new Error(`Extension provider is already provided: ${id}`);
+    throw new ApiProtocolError("invalid_request", `Extension provider is already provided: ${id}`);
   }
   if (current) {
     dataProviders.delete(id);
@@ -346,10 +347,16 @@ export function updateExtensionData(owner: string, id: string, value: unknown): 
   const serviceId = checkServiceId(id);
   const provider = dataProviders.get(serviceId);
   if (!provider) {
-    throw new Error(`Extension data provider is unavailable: ${serviceId}`);
+    throw new ApiProtocolError(
+      "unavailable",
+      `Extension data provider is unavailable: ${serviceId}`,
+    );
   }
   if (provider.owner !== owner) {
-    throw new Error(`Extension data provider does not own ${serviceId}: ${owner}`);
+    throw new ApiProtocolError(
+      "invalid_request",
+      `Extension data provider does not own ${serviceId}: ${owner}`,
+    );
   }
   provider.value = cloneProviderData(value);
   provider.epoch += 1;

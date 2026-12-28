@@ -142,7 +142,7 @@ export function normalizeFailure(error: unknown, context: FailureContext = {}): 
   const source =
     context.source ??
     readSource(error) ??
-    (error instanceof Error && error.name === "LocalLibraryError" ? "backend" : "frontend");
+    (error instanceof Error && error.name === "LocalDocumentError" ? "backend" : "frontend");
   return {
     source,
     code,

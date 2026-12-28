@@ -20,6 +20,7 @@ import { DEFAULT_BUNDLED_LINE_TEXTURE_URL } from "../../../../platform/noteSkinB
 import { editLineField, type LineField } from "./lineFieldEdits.ts";
 import { lineFolderIndices } from "./lineTreeModel.ts";
 import type { LinePanelState } from "./model.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 const DEFAULT_TEXTURE = "line.png";
 const IMAGE_NAME = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
@@ -309,7 +310,7 @@ export class LinePanel {
       );
       return true;
     } catch (error) {
-      this.notify(error instanceof Error ? error.message : String(error), "error");
+      this.notify(errorMessage(error), "error");
       return false;
     }
   }
@@ -354,7 +355,7 @@ export class LinePanel {
     try {
       result = editLinePurpose(source, targets, target);
     } catch (error) {
-      this.notify(error instanceof Error ? error.message : String(error), "error");
+      this.notify(errorMessage(error), "error");
       return false;
     }
     const textSkipped = result.skipped.filter((entry) => entry.reason === "text").length;
@@ -427,7 +428,7 @@ export class LinePanel {
         );
         this.afterTexture();
       } catch (error) {
-        this.notify(error instanceof Error ? error.message : String(error), "error");
+        this.notify(errorMessage(error), "error");
         return false;
       }
     }
@@ -484,14 +485,14 @@ export class LinePanel {
           try {
             this.applyLineField(form, field, indices);
           } catch (error) {
-            this.notify(error instanceof Error ? error.message : String(error), "error");
+            this.notify(errorMessage(error), "error");
           }
         },
         onResetField: (field, indices) => {
           try {
             this.resetLineField(field, indices);
           } catch (error) {
-            this.notify(error instanceof Error ? error.message : String(error), "error");
+            this.notify(errorMessage(error), "error");
           }
         },
         onSetTexture: (name, indices) => this.setTexture(name, indices),

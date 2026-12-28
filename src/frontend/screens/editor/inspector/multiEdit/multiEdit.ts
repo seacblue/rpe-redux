@@ -13,7 +13,21 @@ import { NOISE_ACTIVE_EVENTS } from "../../../../../core/edit/events/eventTracks
 import { captureSelection } from "../../../../../core/edit/selection/snapshot.ts";
 import type { SelectionSnapshot } from "../../../../../core/edit/selection/snapshot.ts";
 import { commitSelectionEdit } from "../../../../../core/edit/selection/edits.ts";
-import { previewMultiEdit } from "../../../../../core/edit/multiEdit/plan.ts";
+import { previewMultiEdit, sameBatchItem } from "../../../../../core/edit/multiEdit/plan.ts";
+import { eventTypesForSelection } from "../../../../../core/edit/multiEdit/eventTargets.ts";
+import { stickSelectedEvents } from "../../../../../core/edit/events/eventTools.ts";
+import { eventKey, eventListAt } from "../../../../../core/edit/events/eventTracks.ts";
+import { commitEventListsByLine } from "../../../../../core/edit/events/eventEdits.ts";
+import { fitEventList } from "../../../../../core/edit/events/eventFit.ts";
+import {
+  replaceSelectedTangentEvents,
+  tangentRotationEvents,
+} from "../../../../../core/edit/events/eventTangent.ts";
+import {
+  replaceSelectedTraceEvents,
+  selectTracePair,
+  traceMovementToSpeed,
+} from "../../../../../core/edit/events/eventTrace.ts";
 import { previewEventClone } from "../../../../../core/edit/multiEdit/clone.ts";
 import { EVENT_BATCH_FIELDS } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
 import type {
@@ -21,6 +35,8 @@ import type {
   MultiEditResult,
 } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
 import { beatValue } from "../../../../../core/global/chart/timing/beat.ts";
+import { TempoMap } from "../../../../../core/global/chart/timing/tempo.ts";
+import { freshRandomSeed } from "../../../../../core/utils/random.ts";
 import type {
   Chart,
   JudgeLineEvent,
@@ -39,6 +55,7 @@ import { canvasFont } from "../../canvas/text.ts";
 import { fitNumericText } from "../../canvas/numericText.ts";
 import {
   MultiEditParameters,
+  type BatchParameters,
   type CloneParameters,
   type MultiEditKind,
 } from "../../../../../core/edit/multiEdit/parameters.ts";
@@ -46,6 +63,7 @@ import { PREFERENCE_SECTIONS, preferenceStorage } from "../../../../../core/stat
 import { t } from "../../../../../i18n/index.ts";
 import type { MultiEditFormValues } from "./MultiEditForm.tsx";
 import type { MultiEditMode, MultiEditPaneHandle } from "./MultiEditPane.tsx";
+import type { MultiEditToolAction } from "./MultiEditToolDock.tsx";
 import type { MultiEditState } from "./model.ts";
 import type { EditorFeedback } from "../../workspace/runtime/session/feedback.ts";
 import { eventColumnForTrack } from "../../workspace/timeline/events/eventColumns.ts";
@@ -59,6 +77,7 @@ import {
   selectedEventTypes,
   sourceLineIndex,
 } from "./multiEditCommit.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 type MultiEditTimeline = Pick<
   Timeline,
@@ -92,6 +111,9 @@ type MultiEditTimeline = Pick<
   >;
 };
 
+/** Default value tolerance shared by the first multi-edit fit action. */
+const MULTI_EDIT_FIT_TOLERANCE = 1;
+
 /** Batch-edit panel model for the inspector. */
 export class MultiEditPanel {
   readonly state: MultiEditState;
@@ -103,7 +125,8 @@ export class MultiEditPanel {
   parameters: MultiEditParameters;
   /** `open()` always writes the real value; the initializer keeps the field typed. */
   kind: MultiEditKind = "notes";
-  seed?: number;
+  /** Seed shared by the current preview and its apply; cleared after a commit. */
+  private randomSeed?: number;
   result: MultiEditResult | null = null;
   signature?: string | null;
   chart?: Chart;
@@ -130,7 +153,7 @@ export class MultiEditPanel {
   /** These closures are assigned inside `open()` before any caller invokes them. */
   updateHistory?: (event?: Event) => void;
   load?: (
-    value: MultiEditFormValues | Partial<CloneParameters>,
+    value: BatchParameters | Partial<CloneParameters>,
     options?: { preserveCurrent?: boolean },
   ) => void;
   read?: () => MultiEditFormValues | CloneParameters;
@@ -170,6 +193,255 @@ export class MultiEditPanel {
     this.selectionSnapshotRevision = undefined;
   }
 
+  /** Runs a multi-edit dock action and never leaves a button silently inert. */
+  private handleToolAction(action: MultiEditToolAction): void {
+    if (action === "bond") {
+      const { changed } = stickSelectedEvents(this.getSession(), "previous");
+      this.notify(
+        changed
+          ? t("editorPanels.inspector.eventTools.stick", { changed })
+          : t("editorPanels.inspector.eventTools.nothing"),
+        changed ? "success" : "warning",
+      );
+      this.invalidate();
+      return;
+    }
+    if (action === "fit") {
+      this.fitSelectedEvents();
+      return;
+    }
+    if (action === "tangent") {
+      this.tangentSelectedEvents();
+      return;
+    }
+    if (action === "trace") {
+      this.traceSelectedEvents();
+      return;
+    }
+    this.notify(t("editorPanels.multiEdit.tools.unavailable", { tool: action }), "warning");
+  }
+
+  /** Fits each selected numeric event track and commits all touched lines once. */
+  private fitSelectedEvents(): void {
+    const session = this.getSession();
+    const snapshot = captureSelection(session);
+    const grouped = new Map<number, Map<string, SelectionSnapshot["events"]>>();
+    for (const entry of snapshot.events) {
+      const byType = grouped.get(entry.lineIndex) ?? new Map();
+      const entries = byType.get(entry.type) ?? [];
+      entries.push(entry);
+      byType.set(entry.type, entries);
+      grouped.set(entry.lineIndex, byType);
+    }
+    if (!grouped.size) {
+      this.notify(t("editorPanels.inspector.eventTools.nothing"), "warning");
+      return;
+    }
+    const updatesByLine = new Map<number, Map<string, JudgeLineEvent[]>>();
+    const selectionByLine = new Map<number, Set<string>>();
+    let fitted = 0;
+    let bridges = 0;
+    try {
+      for (const [lineIndex, byType] of grouped) {
+        const updates = new Map<string, JudgeLineEvent[]>();
+        const selectedKeys = new Set<string>();
+        for (const [type, entries] of byType) {
+          const selectedIndexes = new Set(entries.map((entry) => entry.index));
+          const fittedResult = fitEventList({
+            lineIndex,
+            eventType: type,
+            layer: session.eventLayer,
+            events: entries.map((entry) => entry.event),
+            tolerance: MULTI_EDIT_FIT_TOLERANCE,
+          });
+          const track = eventListAt(session, lineIndex, type).filter(
+            (_event, index) => !selectedIndexes.has(index),
+          );
+          track.push(...fittedResult.events);
+          track.sort((left, right) => beatValue(left.startTime) - beatValue(right.startTime));
+          updates.set(type, track);
+          fitted += fittedResult.events.length;
+          bridges += fittedResult.bridgeCount;
+          for (const event of fittedResult.events) {
+            const index = track.indexOf(event);
+            if (index >= 0) {
+              selectedKeys.add(eventKey(type, index));
+            }
+          }
+        }
+        updatesByLine.set(lineIndex, updates);
+        selectionByLine.set(lineIndex, selectedKeys);
+      }
+      commitEventListsByLine(
+        session,
+        t("editorPanels.multiEdit.tools.fitCommit"),
+        updatesByLine,
+        selectionByLine,
+      );
+      this.notify(
+        t("editorPanels.multiEdit.tools.fitApplied", { count: fitted, bridges }),
+        "success",
+      );
+      this.invalidate();
+    } catch (error) {
+      this.notify(errorMessage(error), "error");
+    }
+  }
+
+  /** Computes tangent angles for selected rotation events and commits one edit. */
+  private tangentSelectedEvents(): void {
+    const session = this.getSession();
+    const snapshot = captureSelection(session);
+    const grouped = new Map<number, SelectionSnapshot["events"]>();
+    for (const entry of snapshot.events) {
+      if (entry.type !== "rotateEvents") {
+        continue;
+      }
+      const entries = grouped.get(entry.lineIndex) ?? [];
+      entries.push(entry);
+      grouped.set(entry.lineIndex, entries);
+    }
+    if (!grouped.size) {
+      this.notify(t("editorPanels.multiEdit.tools.tangentRequiresRotation"), "warning");
+      return;
+    }
+    const updatesByLine = new Map<number, Map<string, JudgeLineEvent[]>>();
+    const selectionByLine = new Map<number, Set<string>>();
+    let changed = 0;
+    let skipped = 0;
+    for (const [lineIndex, entries] of grouped) {
+      const rotationTrack = eventListAt(session, lineIndex, "rotateEvents");
+      const result = tangentRotationEvents({
+        lineIndex,
+        layer: session.eventLayer,
+        selectedRotationEvents: entries.map((entry) => entry.event),
+        rotationTrack,
+        moveXEvents: eventListAt(session, lineIndex, "moveXEvents"),
+        moveYEvents: eventListAt(session, lineIndex, "moveYEvents"),
+      });
+      changed += result.changed;
+      skipped += result.skipped;
+      updatesByLine.set(
+        lineIndex,
+        new Map([
+          [
+            "rotateEvents",
+            replaceSelectedTangentEvents(
+              rotationTrack,
+              entries.map((entry) => entry.event),
+              result.events,
+            ),
+          ],
+        ]),
+      );
+      selectionByLine.set(
+        lineIndex,
+        new Set(entries.map((entry) => eventKey("rotateEvents", entry.index))),
+      );
+    }
+    if (!changed) {
+      this.notify(
+        skipped
+          ? t("editorPanels.multiEdit.tools.tangentNoMotion")
+          : t("editorPanels.multiEdit.tools.tangentRequiresRotation"),
+        "warning",
+      );
+      return;
+    }
+    try {
+      commitEventListsByLine(
+        session,
+        t("editorPanels.multiEdit.tools.tangentCommit"),
+        updatesByLine,
+        selectionByLine,
+      );
+      this.notify(t("editorPanels.multiEdit.tools.tangentApplied", { count: changed }), "success");
+      this.invalidate();
+    } catch (error) {
+      this.notify(errorMessage(error), "error");
+    }
+  }
+
+  /** Derives one selected speed event from one selected X/Y movement event. */
+  private traceSelectedEvents(): void {
+    const session = this.getSession();
+    const snapshot = captureSelection(session);
+    const entries = snapshot.events.map((entry) => ({
+      ...entry,
+      layer: snapshot.eventLayer,
+    }));
+    let pair;
+    try {
+      pair = selectTracePair(entries);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      const message =
+        code === "eventTrace.selection.line"
+          ? t("editorPanels.multiEdit.tools.traceRequiresSingleLine")
+          : code === "eventTrace.selection.layer"
+            ? t("editorPanels.multiEdit.tools.traceRequiresSingleLayer")
+            : code === "eventTrace.selection.movement"
+              ? t("editorPanels.multiEdit.tools.traceRequiresMovement")
+              : code === "eventTrace.selection.speed"
+                ? t("editorPanels.multiEdit.tools.traceRequiresSpeed")
+                : t("editorPanels.multiEdit.tools.traceRequiresPair");
+      this.notify(message, "warning");
+      return;
+    }
+
+    const speedTrack = eventListAt(session, pair.lineIndex, "speedEvents");
+    const tempo = new TempoMap(session.chart.BPMList);
+    let result;
+    try {
+      result = traceMovementToSpeed({
+        lineIndex: pair.lineIndex,
+        layer: pair.layer,
+        axis: pair.axis,
+        movementEvent: pair.movement.event,
+        speedEvent: pair.speed.event,
+        secondsAt: (beat) => tempo.seconds(beat),
+      });
+    } catch (error) {
+      this.notify(errorMessage(error), "error");
+      return;
+    }
+    if (!result.changed) {
+      this.notify(t("editorPanels.multiEdit.tools.traceNoMotion"), "warning");
+      return;
+    }
+
+    try {
+      commitEventListsByLine(
+        session,
+        t("editorPanels.multiEdit.tools.traceCommit"),
+        new Map([
+          [
+            pair.lineIndex,
+            new Map([
+              [
+                "speedEvents",
+                replaceSelectedTraceEvents(speedTrack, [pair.speed.event], [result.event]),
+              ],
+            ]),
+          ],
+        ]),
+        new Map([
+          [
+            pair.lineIndex,
+            new Set([
+              eventKey(pair.movement.type, pair.movement.index),
+              eventKey(pair.speed.type, pair.speed.index),
+            ]),
+          ],
+        ]),
+      );
+      this.notify(t("editorPanels.multiEdit.tools.traceApplied"), "success");
+      this.invalidate();
+    } catch (error) {
+      this.notify(errorMessage(error), "error");
+    }
+  }
+
   /** Opens the form for notes or events and installs its live bindings. */
   open(kind: MultiEditKind): void {
     if (this.active && this.kind === kind) {
@@ -178,7 +450,7 @@ export class MultiEditPanel {
     }
     this.active = true;
     this.kind = kind;
-    this.seed = 1;
+    this.randomSeed = undefined;
     this.result = null;
     this.ghostChanges = undefined;
     this.ghostRanges = undefined;
@@ -192,12 +464,12 @@ export class MultiEditPanel {
       mode: "edit",
       ...this.parameters.read(kind),
       eventApplicationMode: "per-line",
-      eventType: selectedEventTypes(this.getSession())[0] ?? "",
+      eventTypes: eventTypesForSelection(selectedEventTypes(this.getSession())).slice(0, 1),
     });
     this.updateHistory = () => this.renderForm(kind);
     this.read = () => this.form?.read() ?? editFallback();
     this.load = (
-      value: MultiEditFormValues | Partial<CloneParameters>,
+      value: BatchParameters | Partial<CloneParameters>,
       options?: { preserveCurrent?: boolean },
     ) => {
       if ((value as Partial<CloneParameters>).mode === "clone") {
@@ -223,13 +495,12 @@ export class MultiEditPanel {
         ...(value as Partial<MultiEditFormValues>),
         mode: "edit" as const,
       };
-      if (kind === "events" && !EVENT_BATCH_FIELDS.some(([key]) => key === next.field)) {
+      if (kind === "events" && !EVENT_BATCH_FIELDS.some((entry) => entry.key === next.field)) {
         next.field = "both";
       }
       if (this.noiseActivationSelected && !["t1", "t2"].includes(next.field)) {
         next.field = "t1";
       }
-      this.seed = next.seed ?? this.seed;
       this.form?.load(next, options);
       this.parameters.update(kind, next);
       this.refresh(next);
@@ -249,13 +520,14 @@ export class MultiEditPanel {
       const noiseActivation =
         kind === "events" &&
         captureSelection(session).events.some((entry) => entry.type === NOISE_ACTIVE_EVENTS);
-      const eventTypes = kind === "events" ? selectedEventTypes(session) : [];
+      const availableEventTypes =
+        kind === "events" ? eventTypesForSelection(selectedEventTypes(session)) : [];
       this.noiseActivationSelected = noiseActivation;
       const view = createElement(MultiEditPane, {
         key: `${kind}:${noiseActivation}`,
         kind,
         noiseActivation,
-        eventTypes,
+        availableEventTypes,
         multiEventEdit:
           kind === "events" && session.multiLineActive && session.multiLineMode === "events",
         editHistory: this.parameters.history[kind],
@@ -292,30 +564,50 @@ export class MultiEditPanel {
             this.load?.(entries[position], { preserveCurrent: true });
           }
         },
-        onApply: () => {
-          this.refresh();
+        onApply: (): string | null => {
+          // Reuse the preview's seed so the committed values are exactly the
+          // ghost the author just inspected.
+          const validationError = this.refresh(undefined, true);
           if (!this.result) {
-            return;
+            return validationError;
           }
           const result = this.result;
           const amount = result.changes.length;
+          const skipped = result.skipped ?? 0;
+          const skippedNotice = t("editorPanels.multiEdit.skippedNotify", {
+            applied: amount,
+            skipped,
+          });
+          if (!amount) {
+            // Nothing in the selection could store the result, so the chart stays
+            // as it is and the notice reports how many objects were left alone.
+            this.notify(skippedNotice, "success");
+            return null;
+          }
           this.committing = true;
           try {
             const session = this.getSession();
             const visibleEventLayer = session.eventLayer;
-            const commitResult =
-              result.eventLayer === visibleEventLayer
-                ? result
-                : { ...result, eventLayer: visibleEventLayer };
             const values =
               this.read?.() ??
               ({
                 mode: "edit",
                 ...this.parameters.read(kind),
                 eventApplicationMode: "per-line",
-                eventType: selectedEventTypes(session)[0] ?? "",
+                eventTypes: eventTypesForSelection(selectedEventTypes(session)).slice(0, 1),
               } satisfies MultiEditFormValues);
             const isClone = values.mode === "clone";
+            // A layer batch names the layer it writes, so the commit keeps that
+            // layer and the editor follows it. Every other batch keeps the layer
+            // the timeline shows, even when the user switched it mid-edit.
+            const movedLayer =
+              values.mode === "edit" &&
+              values.field === "layer" &&
+              result.eventLayer !== visibleEventLayer;
+            const commitResult =
+              result.eventLayer === visibleEventLayer || movedLayer
+                ? result
+                : { ...result, eventLayer: visibleEventLayer };
             const name = recipeName(values);
             commitSelectionEdit(
               session,
@@ -327,12 +619,15 @@ export class MultiEditPanel {
                   id: isClone ? "builtin.multi-edit.clone" : `builtin.multi-edit.${kind}`,
                   name,
                   version: 1,
-                  params: structuredClone(values),
+                  params: {
+                    ...structuredClone(values),
+                    ...(isClone ? { division: this.timeline.viewport.division } : {}),
+                  },
                 },
               },
               { normalized: true },
             );
-            if (result.eventLayer !== visibleEventLayer) {
+            if (!movedLayer && result.eventLayer !== visibleEventLayer) {
               // The retained selection belongs to the edited layer, while the
               // active timeline still shows the layer the user switched to.
               session.eventSelection.clear();
@@ -345,6 +640,7 @@ export class MultiEditPanel {
             }
             this.updateHistory?.();
             this.form?.selectHistory("");
+            this.randomSeed = undefined;
             this.result = null;
             this.ghostChanges = undefined;
             this.ghostRanges = undefined;
@@ -353,23 +649,28 @@ export class MultiEditPanel {
             this.signature = this.selectionSignature();
             this.form?.setResult("", false);
             this.form?.setReady?.(false);
-            this.form?.setWarning?.("");
+
             const lineCount = new Set(result.changes.map((change) => change.lineIndex)).size;
+            // A batch the chart only partly accepts keeps its applied objects and
+            // reports the rest, so the notice names the objects that stayed put.
             this.notify(
-              isClone
-                ? t("editorPanels.multiEdit.clone.appliedNotify", {
-                    count: amount,
-                    lines: lineCount,
-                  })
-                : t("editorPanels.multiEdit.appliedNotify", { count: amount }),
+              skipped
+                ? skippedNotice
+                : isClone
+                  ? t("editorPanels.multiEdit.clone.appliedNotify", {
+                      count: amount,
+                      lines: lineCount,
+                    })
+                  : t("editorPanels.multiEdit.appliedNotify", { count: amount }),
               "success",
             );
             this.invalidate();
           } catch (error) {
-            this.notify(error instanceof Error ? error.message : String(error), "error");
+            this.notify(errorMessage(error), "error");
           } finally {
             this.committing = false;
           }
+          return null;
         },
         onModeChange: () => {
           // A mode switch changes which form `read()` returns; drop the old
@@ -380,6 +681,7 @@ export class MultiEditPanel {
           this.clearSelectionSnapshot();
           this.refresh();
         },
+        onToolAction: (action) => this.handleToolAction(action),
       });
       flushSync(() =>
         this.state.set({
@@ -395,6 +697,7 @@ export class MultiEditPanel {
   /** Deactivates the panel and drops its preview. */
   hide(): void {
     this.active = false;
+    this.randomSeed = undefined;
     this.result = null;
     this.ghostChanges = undefined;
     this.ghostRanges = undefined;
@@ -410,16 +713,18 @@ export class MultiEditPanel {
   resetForDocument(): void {
     this.parameters.clearHistory();
     this.form?.selectHistory("");
+    this.randomSeed = undefined;
     this.result = null;
     this.clearSelectionSnapshot();
     this.form?.setReady?.(false);
-    this.form?.setWarning?.("");
+
     this.updateHistory?.();
     this.invalidate();
   }
 
   /** Drop a stale inspector proposal after another editor command owns the chart. */
   clearPreview(): void {
+    this.randomSeed = undefined;
     this.result = null;
     this.ghostChanges = undefined;
     this.ghostRanges = undefined;
@@ -432,13 +737,14 @@ export class MultiEditPanel {
     this.signature = this.selectionSignature();
     this.form?.setResult("", false);
     this.form?.setReady?.(false);
-    this.form?.setWarning?.("");
+
     this.invalidate();
   }
 
   /** Releases the form and clears the published snapshot. */
   dispose(): void {
     this.active = false;
+    this.randomSeed = undefined;
     this.form = undefined;
     this.previewEnabled = undefined;
     this.hiddenSourceEvents = undefined;
@@ -457,13 +763,25 @@ export class MultiEditPanel {
       return;
     }
     const session = this.getSession();
+    const liveSelection = captureSelection(session);
     const noiseActivation =
       this.kind === "events" &&
-      captureSelection(session).events.some((entry) => entry.type === NOISE_ACTIVE_EVENTS);
+      liveSelection.events.some((entry) => entry.type === NOISE_ACTIVE_EVENTS);
     if (noiseActivation !== this.noiseActivationSelected) {
       this.noiseActivationSelected = noiseActivation;
       this.signature = null;
       this.renderForm(this.kind);
+      return;
+    }
+    const previewEnabled = this.form?.isPreviewEnabled() ?? this.previewEnabled?.checked ?? false;
+    if (!previewEnabled) {
+      this.result = null;
+      this.ghostChanges = undefined;
+      this.ghostRanges = undefined;
+      this.clearSelectionSnapshot();
+      this.syncHiddenEvents(undefined, false);
+      this.syncHiddenNotes(undefined, false);
+      this.form?.setReady?.(false);
       return;
     }
     const signature = this.selectionSignature();
@@ -471,7 +789,9 @@ export class MultiEditPanel {
       return;
     }
     if (this.kind === "events") {
-      this.form?.setEventTypes(selectedEventTypes(session));
+      this.form?.setAvailableEventTypes(
+        eventTypesForSelection(liveSelection.events.map((entry) => entry.type)),
+      );
     }
     this.chart = session.chart;
     this.signature = signature;
@@ -485,15 +805,30 @@ export class MultiEditPanel {
       session.multiLineActive && session.multiLineMode === "events"
         ? []
         : [...session.eventSelection];
+    const multiNotes =
+      session.multiLineActive && session.multiLineMode === "notes"
+        ? [...(session.multiLineSelection ?? new Map())]
+            .map(([line, values]) => `${line}:${[...values].sort((a, b) => a - b).join(",")}`)
+            .sort()
+            .join("|")
+        : "";
     const multiEvents = [...(session.multiEventSelection ?? new Map())]
       .map(([line, values]) => `${line}:${[...values].sort().join(",")}`)
       .sort()
       .join("|");
-    return `${session.lineIndex}:${this.timeline.viewport.division}:${[...session.selection]}:${currentEventSelection}:${multiEvents}`;
+    return `${session.lineIndex}:${this.timeline.viewport.division}:${[...session.selection]}:${currentEventSelection}:${multiNotes}:${multiEvents}`;
   }
 
-  /** Recomputes the active preview and reports any error to the form. */
-  refresh(values?: MultiEditFormValues | CloneParameters): void {
+  /**
+   * Recomputes the active preview and reports any error to the form.
+   *
+   * A new preview draws a fresh seed so every edit is a new random sample.
+   * `reuseRandom` keeps the preview's seed for the apply that follows it, which
+   * is what makes the committed values match the ghost the author just saw.
+   */
+  refresh(values?: MultiEditFormValues | CloneParameters, reuseRandom = false): string | null {
+    const seed = reuseRandom && this.randomSeed !== undefined ? this.randomSeed : freshRandomSeed();
+    this.randomSeed = seed;
     this.result = null;
     this.ghostChanges = undefined;
     this.ghostRanges = undefined;
@@ -538,10 +873,10 @@ export class MultiEditPanel {
           mode: "edit",
           ...this.parameters.read(this.kind),
           eventApplicationMode: "per-line",
-          eventType: selectedEventTypes(session)[0] ?? "",
+          eventTypes: eventTypesForSelection(selectedEventTypes(session)).slice(0, 1),
         } satisfies MultiEditFormValues);
       if (this.kind === "events" && options.mode === "clone") {
-        const preview = previewEventClone(snapshot, options, this.timeline.viewport.division);
+        const preview = previewEventClone(snapshot, options, this.timeline.viewport.division, seed);
         this.result = preview.result;
         // Without keep-source the result drops the selection; the ghost alone
         // shows the copies, so the real source bars must leave the canvas.
@@ -550,16 +885,22 @@ export class MultiEditPanel {
             ? new Set(snapshot.events.map((entry) => entry.event))
             : undefined;
         this.form?.setReady?.(true);
-        this.form?.setWarning?.(
-          options.retainSource && preview.overlapsSource
-            ? t("editorPanels.multiEdit.clone.overlapWarning")
-            : "",
-        );
       } else {
-        this.result = previewMultiEdit(snapshot, this.kind, options as MultiEditFormValues);
+        const previewOptions =
+          this.kind === "events" && this.noiseActivationSelected
+            ? { ...options, eventTypes: undefined }
+            : options;
+        this.result = previewMultiEdit(snapshot, this.kind, {
+          ...(previewOptions as MultiEditFormValues),
+          seed,
+        });
         const changedSources = this.result.changes.filter(
           (change) =>
-            !change.copy && JSON.stringify(change.before) !== JSON.stringify(change.after),
+            !change.copy &&
+            ((change.sourceLineIndex !== undefined &&
+              change.sourceLineIndex !== change.lineIndex) ||
+              (change.eventLayer !== undefined && change.eventLayer !== snapshot.eventLayer) ||
+              !sameBatchItem(change.before, change.after)),
         );
         if (this.kind === "notes") {
           this.hiddenSourceNotes = new Set(
@@ -571,13 +912,15 @@ export class MultiEditPanel {
           );
         }
         this.form?.setReady?.(false);
-        this.form?.setWarning?.("");
       }
     } catch (error) {
-      message = error instanceof Error ? error.message : String(error);
-      isError = true;
+      message = errorMessage(error);
+      if (message === t("editor.commands.multiEdit.error.noMatch")) {
+        message = "";
+      } else {
+        isError = true;
+      }
       this.form?.setReady?.(false);
-      this.form?.setWarning?.("");
     }
     this.form?.setResult(message, isError);
     const previewOn = this.form?.isPreviewEnabled() ?? this.previewEnabled?.checked ?? false;
@@ -587,6 +930,7 @@ export class MultiEditPanel {
     // repaints the timeline with the same proposal the form now shows.
     this.timeline.changed?.();
     this.invalidate();
+    return isError ? message : null;
   }
 
   /**

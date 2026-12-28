@@ -10,10 +10,14 @@ import { setLongTaskBootState } from "../../core/state/longTasks.ts";
 
 import { activeTheme, setActiveTheme, subscribeActiveTheme } from "../../core/theme/activeTheme.ts";
 import { applyTheme } from "../../core/theme/applyTheme.ts";
+import { subscribeThemePackages, themePackagesRevision } from "../../core/theme/registry.ts";
 import { refreshExternalThemes } from "./externalThemeCatalog.ts";
 import { syncNativeWindowTheme } from "../platform/desktop/windowTheme.ts";
-import { waitForLocalService } from "../../core/global/library/service.ts";
-import { createDesktopPreferenceClient } from "../platform/preferencesClient.ts";
+import { waitForLocalService } from "../../core/global/documentStore/service.ts";
+import {
+  createDesktopPreferenceClient,
+  installDesktopDocumentStoreAuth,
+} from "../platform/preferencesClient.ts";
 import {
   adoptRuntimePortSettings,
   initializeRuntimePorts,
@@ -97,6 +101,11 @@ export function App() {
 /** Owns startup readiness, theme application, the backend handshake, and the window. */
 function AppContent() {
   const theme = useSyncExternalStore(subscribeActiveTheme, activeTheme, activeTheme);
+  const themePackages = useSyncExternalStore(
+    subscribeThemePackages,
+    themePackagesRevision,
+    themePackagesRevision,
+  );
   const setTheme = setActiveTheme;
   const [error, setError] = useState("");
   const [errorSource, setErrorSource] = useState<StartupFailureSource>("unknown");
@@ -126,7 +135,7 @@ function AppContent() {
   useEffect(() => {
     applyTheme(theme);
     syncNativeWindowTheme(theme);
-  }, [theme]);
+  }, [theme, themePackages]);
 
   // Discover external packages once at startup so a persisted theme or skin
   // is available for the first paint. Continuous folder polling belongs to the
@@ -142,6 +151,7 @@ function AppContent() {
     let cancelled = false;
 
     // Construct the provider tree only after the owned backend is healthy.
+    const uninstallLibraryAuth = installDesktopDocumentStoreAuth();
     initializeRuntimePorts()
       .then(() => startBackend())
       .then(async () => {
@@ -154,7 +164,7 @@ function AppContent() {
         if (!found) {
           throw new Error("The local library service did not become ready during startup.");
         }
-        await preferences.attach(createDesktopPreferenceClient(found.library));
+        await preferences.attach(createDesktopPreferenceClient(found.project));
         // A crash between saving a replacement image and committing its
         // setting can leave an unreferenced file behind. Reconcile the
         // dedicated folder once the stored value is readable; a failed read
@@ -194,6 +204,7 @@ function AppContent() {
 
     return () => {
       document.removeEventListener("contextmenu", suppressNativeMenus, true);
+      uninstallLibraryAuth();
       cancelled = true;
     };
   }, [attempt]);

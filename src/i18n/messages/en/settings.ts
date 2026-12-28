@@ -26,34 +26,90 @@ export default {
   "settings.field.backend-port.label": "Backend port",
   "settings.field.backend-port.description": "Port used by the local chart service.",
   "settings.field.ai-port.label": "AI service port",
-  "settings.field.ai-port.description": "Loopback port used by the Code Cell bridge.",
+  "settings.field.ai-port.description": "Loopback port used by the MCP server.",
   "settings.restartRequired": "Takes effect after restarting the application",
-  "settings.field.code-execution-enabled.label": "Allow AI code cells",
-  "settings.field.code-execution-enabled.description":
-    "Allow sandboxed JavaScript cells to edit this chart and the assets of its library project; they cannot read or change other library projects, or save or delete documents.",
-  "settings.codeCell.enableWarning.title": "Allow code cells",
-  "settings.codeCell.enableWarning.description":
-    "Code cells run sandboxed JavaScript that can edit this chart and the assets of its library project, but cannot read or change other library projects, access the network or host DOM, or save or delete documents. Enable only if you trust the code.",
-  "settings.codeCell.enableWarning.confirm": "Allow code cells",
-  "settings.field.code-cell-access.label": "AI access details",
-  "settings.codeCell.cellGuide": "Code-cell guide",
-  "settings.codeCell.cellRun": "Code-cell run",
-  "settings.codeCell.nothingEnabled": "Enable AI code cells to expose an endpoint.",
-  "settings.codeCell.copyPrompt": "Copy AI prompt",
-  "settings.codeCell.copyPromptSuccess": "Prompt copied",
-  "settings.codeCell.copyPromptFailed": "Could not copy the prompt",
-  "settings.codeCell.promptEdit": "Adjust prompt",
-  "settings.codeCell.promptTitle": "AI prompt",
-  "settings.codeCell.aiPrompt":
-    "You are helping edit a chart in RPE Redux through the local code-cell API.\n" +
-    "1. Read the guide at {guide}; it contains the read/write SDK, chart field names, and the transaction grammar available to this installation.\n" +
-    '2. Run a cell with POST {run}, header "Content-Type: application/json", body {"source":"..."}. Inspect ok; for a transaction inspect value.status and value.issues.\n' +
-    "3. Read the chart first with redux.document.state() and redux.chart.snapshot(); check BPMList and META.offset. Use redux.document.state().fingerprint as the revision you are editing, and pass it as expected.chartFingerprint in the run body when a stale write must fail before it starts.\n" +
-    "4. To edit, call redux.transaction.apply(request) inside the cell. It can replace timing.bpmList, patch metadata, insert judge lines, and insert/update/delete notes and events; it cannot delete judge lines or create/open/save/close/delete the document. Notes and events use beat triples, not seconds.\n" +
-    "5. To manage assets, use the redux.library.current handle for the open document's library project, then call its addAsset / removeAsset methods. Other library projects are not readable or writable. Ask the user to save the document before asset commits, and update metadata or line Texture references in a transaction when an asset changes. Project deletion is not available.\n" +
-    "6. Inspect the returned status and issues, re-read the changed objects, then summarize what changed. A conflict means the chart changed: re-read and rebuild the request instead of retrying the stale one.",
-  "settings.codeCell.desktopOnly":
-    "AI-assisted development is available in the desktop application.",
+  "settings.field.mcp-enabled.label": "Allow MCP access",
+  "settings.field.mcp-enabled.description":
+    "Let connected MCP clients read or edit the current chart under the selected access mode. MCP cannot open, save, or delete documents.",
+  "settings.field.mcp-access-mode.label": "AI access mode",
+  "settings.field.mcp-access-mode.description":
+    "Sets the highest permission tier available to MCP tools; switching to Off stops new MCP calls immediately.",
+  "settings.option.mcp-access-mode.off": "Off",
+  "settings.option.mcp-access-mode.read": "Read only",
+  "settings.option.mcp-access-mode.write": "Read and write",
+  "settings.field.mcp-proposal-accept-scope.label": "AI proposal acceptance scope",
+  "settings.field.mcp-proposal-accept-scope.description":
+    "Controls what pressing Accept grants: only this proposal, automatic acceptance within the reviewed AI session or chart, or globally. Session and chart trust is recorded on acceptance and cleared when you switch scope.",
+  "settings.option.mcp-proposal-accept-scope.once": "Accept once",
+  "settings.option.mcp-proposal-accept-scope.session": "Accept for this AI context",
+  "settings.option.mcp-proposal-accept-scope.chart": "Accept for this chart",
+  "settings.option.mcp-proposal-accept-scope.global": "Accept globally",
+  "settings.field.mcp-allow-line-deletion.label": "Allow AI to delete chart content",
+  "settings.field.mcp-allow-line-deletion.description":
+    "Allow AI transactions to remove existing chart content; when off, chart-content deletions are rejected.",
+  "settings.keywords.mcp-allow-line-deletion": "AI chart deletion, MCP deletion",
+  "settings.field.mcp-allow-asset-mutation.label": "Allow AI to modify project assets",
+  "settings.field.mcp-allow-asset-mutation.description":
+    "Allow AI tooling to add or remove assets such as textures and audio files on the current project project.",
+  "settings.mcp.enableWarning.title": "Allow MCP access",
+  "settings.mcp.enableWarning.description":
+    "Connected MCP clients can read or edit the current chart under your selected access mode and inspect previews and chart issues. Enable only for clients you trust.",
+  "settings.mcp.enableWarning.confirm": "Allow MCP access",
+  "settings.field.mcp-access.label": "AI access details",
+  "settings.mcp.onboarding.title": "Connect an external AI Agent (2 steps)",
+  "settings.mcp.onboarding.description":
+    "This local bridge is for external AI Agents such as Claude Code and Codex. Once connected, an Agent can read and collaboratively edit the currently open chart under the permissions you grant.",
+  "settings.mcp.onboarding.step1.title": "Keep RPE Redux running and open a chart",
+  "settings.mcp.onboarding.step1.detail":
+    "Enable “Allow MCP access” above, choose your access mode, and open the chart you want the Agent to edit.",
+  "settings.mcp.onboarding.step2.title": "Paste the MCP config into your AI Agent",
+  "settings.mcp.onboarding.step2.detail":
+    "Click “Copy MCP config” below and paste it into your Agent’s MCP configuration file.",
+  "settings.mcp.onboarding.step3.title": "Send the full prompt to your Agent",
+  "settings.mcp.onboarding.step3.detail":
+    "Click “Copy full prompt for Agent” and paste it into the conversation so the Agent knows the tools, limits, and safe edit workflow.",
+  "settings.mcp.copyMcpConfig": "Copy MCP config",
+  "settings.mcp.copyMcpConfigSuccess": "MCP config copied",
+  "settings.mcp.copyMcpConfigFailed": "Could not copy the MCP config",
+  "settings.mcp.mcpConfigPreviewLabel": "MCP JSON config (Streamable HTTP)",
+  "settings.mcp.mcpAuthNote":
+    "The copied config includes the MCP client credential as an Authorization: Bearer header. Keep it private; requests without a valid credential are rejected.",
+  "settings.mcp.clientTokenLoading": "Reading the MCP client credential…",
+  "settings.mcp.clientTokenUnavailable":
+    "MCP client credential unavailable. Make sure the local service is running, then reopen this page.",
+  "settings.mcp.stdioNote":
+    "For stdio-only MCP clients, launch redux-service --mcp-stdio (discovers the active port and client credential beside the database).",
+  "settings.mcp.advancedEndpoints.title": "Advanced / Manual endpoints",
+  "settings.mcp.advancedEndpoints.count": "{count} local URLs",
+  "settings.mcp.advancedEndpoints.description":
+    "Only needed for scripts, curl, or clients without MCP JSON import. Do not open these URLs in a web browser.",
+  "settings.mcp.cellGuide": "MCP guide",
+  "settings.mcp.cellRun": "MCP chart route",
+  "settings.mcp.cellFrame": "Preview frame",
+  "settings.mcp.cellFrameData": "Preview frame data",
+  "settings.mcp.mcpEndpoint": "MCP endpoint (Streamable HTTP)",
+  "settings.mcp.copyEndpoint": "Copy {label}",
+  "settings.mcp.copyEndpointSuccess": "Copied {label}",
+  "settings.mcp.copyEndpointFailed": "Could not copy {label}",
+  "settings.mcp.editingPermissionsSummary":
+    "AI write access enabled for {enabled} / {total} advanced editing fields",
+  "settings.mcp.openEditingPermissions": "Manage advanced editing AI permissions",
+  "settings.mcp.nothingEnabled":
+    "Enable “Allow MCP access” above to expose the local MCP endpoint and one-click setup.",
+  "settings.mcp.copyPrompt": "Copy full prompt for Agent",
+  "settings.mcp.copyPromptSuccess": "Prompt copied",
+  "settings.mcp.copyPromptFailed": "Could not copy the prompt",
+  "settings.mcp.promptEdit": "Customize prompt",
+  "settings.mcp.promptTitle": "AI prompt",
+  "settings.mcp.promptCopyDraft": "Copy draft",
+  "settings.mcp.promptRequired": "Enter a prompt before copying the draft.",
+  "settings.mcp.promptSaveRequired": "Enter a prompt before saving.",
+  "settings.mcp.promptReset": "Restore default",
+  "settings.mcp.promptSaved": "Custom AI prompt saved",
+  "settings.mcp.promptResetSuccess": "Restored the default AI prompt",
+  "settings.mcp.aiPrompt":
+    'You are helping edit a chart in RPE Redux through the local MCP server at {mcp}.\nBefore editing, call redux_guide with {"section":"index"} and read the "How to work" section plus the Playbook matching the task. Only three tools exist: redux_guide, redux_read, and redux_edit.\n1. Connect with the copied MCP config. Call redux_read with no arguments (view context) to read document state, editor selection/history, and review (saved acceptance scope plus pending proposals).\n2. Read the chart with redux_read view:"summary" and view:"page" (metadata, timing, lines, notes, events). Use view:"inspect" for fixed structural chart issues and view:"frame" for evaluated frame data including visible/alpha state. Beat/seconds windows match overlapping spans, not only contained spans.\n3. For repeated reads or aggregation, use a local script or PTC that may call only redux_guide and redux_read; keep raw pages local and return a compact result. Assemble one atomic transaction and call redux_edit action:"apply" once outside the script; it validates automatically. If the access mode is read-only it does not commit and queues a reviewable proposal (fallback:"proposal", applied:false, proposalId, review). After the user accepts, call redux_edit action:"accept" with proposalId; to reject call action:"reject". Never loop apply/accept/reject inside a script. Chart-content deletion follows the Allow AI to delete chart content setting; Settings, shortcuts, saved scripts, extensions/plugins, and chart files are user assets outside the MCP editing surface. Notes and events use beat triples, not seconds; a conflict or stale fingerprint means re-read and rebuild.\n4. Use redux_edit action:"undo" when asked. Without a selector it rejects a pending proposal if one exists; otherwise it rolls back the newest applied AI edit without touching human edits. Explicit entryId, requestId, or clientId targets an applied AI edit.\n5. For "演出" (performance) or other style-heavy edits, confirm scope, intensity, symmetry, fades, and reference style; follow any supplied preference, otherwise use a restrained reversible proposal and state assumptions. Never claim to know the user\'s default taste. Re-read changed objects and sample redux_read view:"frame" at the start, middle, and end to verify visible/alpha state; report what was verified.\n6. Advanced field writes follow the Advanced Editing AI permissions. Judge-line deletion requires enabling Allow AI to delete judge lines. Never create, open, save, close, or delete documents.\n7. After every applied write, check status, affected objects, and issues; re-read the changed chart and summarize it.',
+  "settings.mcp.desktopOnly": "AI-assisted development is available in the desktop application.",
   "settings.startup.reportTitle": "RPE Redux — startup failure",
   "settings.startup.reportTime": "Time: {time}",
   "settings.startup.reportRuntime": "Runtime: {runtime}",
@@ -79,7 +135,7 @@ export default {
   // ------------------------------------------------------- row group headings
   "settings.group.files": "Files & data",
   "settings.group.webStorage": "Browser storage",
-  "settings.group.libraryBackup": "Library backup",
+  "settings.group.projectBackup": "Project backup",
   "settings.group.display": "Display",
   "settings.group.pointer": "Pointer & input",
   "settings.group.advancedEditing": "Advanced editing",
@@ -116,7 +172,7 @@ export default {
   "settings.field.editing-line-anchor-enabled.label": "Anchor",
   "settings.editingAccess.aiUse": "AI access",
   "settings.editingAccess.visible": "Shown",
-  "settings.editingAccess.aiUseCheckbox": "Allow AI to read and write: {field}",
+  "settings.editingAccess.aiUseCheckbox": "Allow AI to write: {field}",
   "settings.editingAccess.visibleCheckbox": "Show and allow editing: {field}",
 
   "settings.group.background": "Background",
@@ -161,11 +217,12 @@ export default {
   "settings.extensions.disclaimer.label": "I understand that Extensions run in an isolated sandbox",
   "settings.extensions.disclaimer.description":
     "Extensions run sandboxed without host DOM, IPC, or network access. Enable only packages you trust.",
+  "settings.extensions.disclaimer.required":
+    "Confirm the sandbox notice above before enabling an Extension.",
   "settings.extensions.risk":
     "Extensions run in an isolated sandbox and can only reach the capability-gated bridge exposed to them.",
   "settings.extensions.empty": "No Extensions are loaded.",
   "settings.extensions.reorderHandle": "Drag {name} to change load order",
-  "settings.extensions.dataOnly.label": "Data package (no code)",
   "settings.extensions.error.unknown": "The Extension operation failed.",
   "settings.extensions.error.detail": "Extension error: {value}",
   "settings.extensions.error.entryActivateRequired":
@@ -194,20 +251,25 @@ export default {
     "The Extension conflicts with enabled Extension: {value}.",
   "settings.extensions.error.dependentEnabled":
     "An enabled Extension depends on this Extension: {value}.",
+  "settings.extensions.error.builtinProtected":
+    "Built-in Extensions are read-only and stay enabled.",
+  "settings.extensions.error.recentFailures": "Recent failures",
   "settings.extensions.installed.title": "Extensions",
   "settings.extensions.install.github": "Install from GitHub",
+  "settings.extensions.install.extensionsDisabledHint":
+    "All Extensions are disabled. Restart normally before installing a package.",
   "settings.extensions.install.safeModeHint":
-    "Extension safe mode is active; restart without the safe-mode flag before installing a package.",
+    "All Extensions are disabled. Restart normally before installing a package.",
   "settings.extensions.install.localArchive": "Choose ZIP",
   "settings.extensions.install.localArchiveTitle": "Choose an Extension ZIP",
   "settings.extensions.install.source": "GitHub link",
+  "settings.extensions.install.sourceRequired": "Enter a GitHub link or package source.",
   "settings.extensions.install.inspect": "Inspect package",
   "settings.extensions.install.inspecting": "Inspecting…",
   "settings.extensions.install.reviewTitle": "Install {name}?",
-  "settings.extensions.install.reviewDescription":
-    "This is the exact package the host will write and enable. Check the author, description, source, engine range, capabilities, and files before you continue.",
+  "settings.extensions.install.reviewDescription": "Review the requests below, then click Add.",
   "settings.extensions.install.back": "Back",
-  "settings.extensions.install.confirm": "Install and enable",
+  "settings.extensions.install.confirm": "Add",
   "settings.extensions.install.installing": "Installing…",
   "settings.extensions.install.successTitle": "Extension installed",
   "settings.extensions.install.success": "{id} is installed and enabled.",
@@ -227,8 +289,6 @@ export default {
   "settings.extensions.install.codeContent": "Code package",
   "settings.extensions.install.files": "{count} package files",
   "settings.extensions.install.bytes": "{count} bytes",
-  "settings.extensions.install.risk":
-    "Install and enable only if you trust this author and are willing to run this code. {notice}",
   "settings.extensions.install.error.code": "Error code",
   "settings.extensions.install.error.phase": "Failed phase",
   "settings.extensions.install.error.source": "Request",
@@ -268,7 +328,7 @@ export default {
   "settings.extensions.install.error.removeFailed":
     "The Extension is still in use and was not removed.",
   "settings.extensions.install.error.safeMode":
-    "Extension installation is disabled while Extension safe mode is active.",
+    "Extension installation is disabled while all Extensions are disabled.",
   "settings.extensions.install.error.notInstalled": "The Extension is not installed.",
   "settings.extensions.install.error.marketplaceInvalid":
     "The marketplace URL or JSON document is invalid.",
@@ -285,29 +345,29 @@ export default {
   "settings.extensions.install.phase.persist": "Writing the package",
   "settings.extensions.install.phase.load": "Runtime registration",
   "settings.extensions.install.phase.enable": "Activation",
-  "settings.extensions.consent.title": "Permissions requested",
-  "settings.extensions.consent.description":
-    "This package declares the capabilities below. Read access is preselected; write and sensitive access starts unchecked, and every row must be confirmed before installation.",
+  "settings.extensions.consent.title": "Requested access",
+  "settings.extensions.consent.description": "This Extension requests the following access.",
   "settings.extensions.consent.empty": "This package declares no capabilities.",
-  "settings.extensions.consent.required": "Still unchecked:",
-  "settings.extensions.consent.groups.read": "Read-only",
-  "settings.extensions.consent.groups.write": "Writes host state",
-  "settings.extensions.consent.groups.sensitive": "Sensitive",
-  "settings.extensions.consent.sensitiveConfirm.title": "Allow a sensitive capability?",
-  "settings.extensions.consent.sensitiveConfirm.description": "This package requests {capability}.",
-  "settings.extensions.consent.sensitiveConfirm.detail":
-    "Sensitive capabilities can change documents, library assets, or host dialogs on your behalf. Allow it only if you trust this package.",
-  "settings.extensions.consent.sensitiveConfirm.confirm": "Allow capability",
-  "settings.extensions.consent.sensitiveConfirm.cancel": "Keep unchecked",
-  "settings.extensions.review.safeMode": "Extension safe mode is active: {value}",
-  "settings.extensions.safeMode.query": "the launch URL requested it",
-  "settings.extensions.safeMode.flag": "the desktop host requested it",
-  "settings.extensions.safeMode.interrupted": "the previous Extension startup did not finish",
-  "settings.extensions.safeMode.unknown": "Extension code was skipped",
+  "settings.extensions.review.extensionsDisabled": "All Extensions are disabled.",
+  "settings.extensions.review.safeMode": "All Extensions are disabled: {value}",
+  "settings.extensions.safeMode.query": "the launch URL requested all Extensions to be disabled",
+  "settings.extensions.safeMode.flag": "the desktop host requested all Extensions to be disabled",
+  "settings.extensions.safeMode.interrupted":
+    "the previous Extension startup did not finish, so all Extensions were disabled",
+  "settings.extensions.safeMode.unknown": "all Extension code was disabled",
   "settings.extensions.action.enable": "Enable",
+  "settings.extensions.action.retry": "Retry",
+  "settings.extensions.action.reviewChanges": "Review changes",
+  "settings.extensions.action.acceptAndEnable": "Accept and enable",
+  "settings.extensions.action.exitSafeMode": "Exit safe mode and reload",
   "settings.extensions.action.disable": "Disable",
   "settings.extensions.action.reload": "Reload",
   "settings.extensions.action.remove": "Remove",
+  "settings.extensions.dialog.confirmTitle": "{name} (Extension)",
+  "settings.extensions.recovery.disabledCount":
+    "Emergency recovery disabled {count} third-party Extension(s); built-in tools remain active.",
+  "settings.extensions.recovery.noneActive":
+    "Emergency recovery checked running Extensions; no third-party Extensions were active.",
   "settings.extensions.remove.title": "Remove Extension?",
   "settings.extensions.remove.description":
     "Remove {name} from the loaded Extensions? The package files stay on disk; the Extension reappears if its manifest changes or you install it again.",
@@ -315,13 +375,13 @@ export default {
     "Remove {name} from the loaded Extensions and delete its managed package folder? This cannot be undone.",
 
   "settings.backup.description":
-    "Export settings and the chart library, imported theme packages, external note skins, and extensions.",
+    "Export settings and the chart project, imported theme packages, external note skins, and extensions.",
   "settings.backup.action": "Export application-data backup",
   "settings.backup.busy": "Preparing backup…",
   "settings.backup.success": "Backup exported to {path}.",
   "settings.backup.error": "Backup export failed: {message}",
   "settings.backup.preferenceWarning": "Some preferences are not durable yet: {message}",
-  "settings.backup.part.database": "Settings and chart library",
+  "settings.backup.part.database": "Settings and chart project",
   "settings.backup.part.themes": "Imported themes",
   "settings.backup.part.skins": "External note skins",
   "settings.backup.part.extensions": "External extensions",
@@ -332,7 +392,7 @@ export default {
     "The selected parts are overwritten from the backup file.",
   "settings.backup.importSuccess": "Restored {count} item(s).",
   "settings.backup.importRestart":
-    "Restored {count} item(s). Settings and library take effect the next time the app starts.",
+    "Restored {count} item(s). Settings and project take effect the next time the app starts.",
   "settings.backup.resourceConflict":
     "The external resource cannot be restored because the destination is occupied or unsafe: {path}",
   "settings.backup.importError": "Backup import failed: {message}",
@@ -407,7 +467,7 @@ export default {
   "settings.field.highlight-notes.description": "Highlights notes that share the same hit time.",
   "settings.field.event-cut-density.label": "Event cut density",
   "settings.field.event-cut-density.description":
-    "Multiplies the current beat-line count when cutting events; higher values cut more finely.",
+    "Multiplies the current beat-line count when cutting events.",
   "settings.field.xy-binding.label": "Global X/Y binding",
   "settings.field.xy-binding.description":
     "Creating, deleting, or pasting an X/Y event also syncs the matching time span on the other axis.",
@@ -431,6 +491,9 @@ export default {
   "settings.field.timeline-stretch-bar-enabled.label": "Show vertical stretch bar",
   "settings.field.timeline-stretch-bar-enabled.description":
     "Shows a vertical stretch bar below the progress bar; drag it to change how much vertical space each beat takes.",
+  "settings.field.timeline-scrubber-waveform-enabled.label": "Show progress-bar waveform",
+  "settings.field.timeline-scrubber-waveform-enabled.description":
+    "Draws the analysed audio waveform behind the top-right progress scrubber. Off by default; while it is off, the scrubber and vertical stretch track share one height.",
   "settings.field.multi-edit-history-limit.label": "Batch edit history entries",
   "settings.field.multi-edit-history-limit.description":
     "Applied parameter sets kept for reuse; newest last.",
@@ -459,6 +522,10 @@ export default {
   "settings.field.note-merge-distance.label": "Note merge distance",
   "settings.field.note-merge-distance.description":
     "Merge same-beat notes closer than this many units into one visual overlap stack.",
+  "settings.field.timeline-grid-color-preset.label": "Grid color preset",
+  "settings.keywords.timeline-grid-color-preset": "grid colors palette preset classic RPE Classic",
+  "settings.option.timeline-grid-color-preset.classic": "Classic",
+  "settings.option.timeline-grid-color-preset.rpeClassic": "RPE Classic",
   "settings.field.timeline-grid-color-1.label": "1/1 beat-line color",
   "settings.field.timeline-grid-color-2.label": "1/2 beat-line color",
   "settings.field.timeline-grid-color-3.label": "1/3 beat-line color",
@@ -497,10 +564,10 @@ export default {
   "settings.field.pick-preview-lines.label": "Click a preview line to switch the edited line",
   "settings.field.preview-non-current-opacity.label": "Non-current line opacity",
 
-  "settings.field.preserve-pitch.label": "Keep pitch when changing speed",
-  "settings.field.audio-visual-lead.label": "Picture lead",
-  "settings.field.audio-visual-lead.description":
-    "Milliseconds the picture is drawn ahead of the sound. Raise it if drum hits sound early.",
+  "settings.field.preserve-pitch.label": "Playback speed",
+  "settings.field.audio-compensation.label": "Audio compensation",
+  "settings.field.audio-compensation.description":
+    "Milliseconds subtracted from audio timing internally; the chart and playhead keep showing authored time.",
   "settings.unit.milliseconds": "ms",
   "settings.unit.seconds": "s",
   "settings.unit.issues": "issues",
@@ -540,11 +607,11 @@ export default {
   "settings.field.open-data-folder.label": "Open application data folder",
   "settings.field.open-data-folder.description":
     "Open the folder that contains the database, logs, and cached resources.",
-  "settings.field.library-backup-auto.label": "Automatic snapshots",
-  "settings.field.library-backup-auto.description":
-    "Write whole-library snapshots while you work. Turning this off stops the background timer completely; manual snapshots still work.",
-  "settings.field.library-backup-interval-seconds.label": "Snapshot interval (seconds)",
-  "settings.field.library-backup-interval-seconds.description":
+  "settings.field.project-backup-auto.label": "Automatic snapshots",
+  "settings.field.project-backup-auto.description":
+    "Write whole-project snapshots while you work. Turning this off stops the background timer completely; manual snapshots still work.",
+  "settings.field.project-backup-interval-seconds.label": "Snapshot interval (seconds)",
+  "settings.field.project-backup-interval-seconds.description":
     "The longest wait between automatic snapshots while editing. Shorter intervals use more disk space.",
   // -------------------------------------------------------- select options
   // ------------------------------------------------------ skins & appearance
@@ -567,21 +634,21 @@ export default {
   "settings.webStorage.download": "Download backup",
   "settings.webStorage.downloaded": "Backup downloaded.",
   "settings.webStorage.restore": "Restore backup",
-  "settings.webStorage.restoreConfirmTitle": "Replace the browser library?",
+  "settings.webStorage.restoreConfirmTitle": "Replace the browser project?",
   "settings.webStorage.restoreConfirmDescription":
     "This replaces every chart, asset, revision, and preference in this browser with the selected backup.",
   "settings.webStorage.restoreDone": "Backup restored. Reloading…",
   "settings.webStorage.refresh": "Refresh",
   "settings.webStorage.backupNote":
     "The backup is a standalone .sqlite file. It opens in the desktop app or any SQLite browser.",
-  "settings.webStorage.unsupported": "The browser library is not available in this window.",
+  "settings.webStorage.unsupported": "The browser project is not available in this window.",
   "settings.search.webStorageKeywords":
     "browser storage persist persistent backup sqlite opfs quota",
   "settings.search.heading": "Search “{query}”",
   "settings.search.emptyTitle": "No matching settings",
   "settings.search.emptyDescription": "Try a different word or clear the search.",
   "settings.search.skinKeywords": "note skin texture png zip",
-  "settings.search.backupKeywords": "backup export database preferences library",
+  "settings.search.backupKeywords": "backup export database preferences project",
   "settings.search.extensionKeywords":
     "extension plugin script import sandbox isolated github marketplace install",
   "settings.search.helpKeywords":
@@ -626,6 +693,12 @@ export default {
   "settings.theme.trait.customRail": "Custom rail anatomy",
   "settings.theme.trait.customMenu": "Custom menu trigger",
   "settings.theme.trait.customWindow": "Custom window controls",
+  "settings.theme.trait.customStatusInfo": "Custom status info",
+  "settings.theme.trait.customStatusActions": "Custom status actions",
+  "settings.theme.trait.customToolbar": "Custom toolbar buttons",
+  "settings.theme.trait.customHeader": "Custom inspector header",
+  "settings.theme.trait.customFonts": "Custom interface fonts",
+  "settings.theme.trait.customRegions": "Custom shell region layers",
   "settings.theme.customUi.badge": "custom UI",
   "settings.theme.customUi.title": "Install this theme's custom UI?",
   "settings.theme.customUi.description":
@@ -667,7 +740,7 @@ export default {
   "settings.skin.option.missing": "Missing: {id}",
   "settings.skin.warning.missingActive":
     "The active note skin could not be found: {id}. Choose another skin.",
-  "settings.skin.error.list": "Could not read the skin library: {message}",
+  "settings.skin.error.list": "Could not read the skin project: {message}",
   "settings.skin.error.action": "Skin package action failed: {message}",
   "settings.skin.error.browserStorage": "Browser storage is unavailable for skin packages.",
   "settings.skin.error.bundledUnavailable": "The bundled note skin is unavailable.",
@@ -727,7 +800,7 @@ export default {
   "settings.help.developer.exportBundleDesktopOnly":
     "The diagnostic bundle can only be exported from the desktop app.",
 
-  // ------------------------------------------------------- the chart library
+  // ------------------------------------------------------- the chart project
 
   // The intro and the offline hint are split around inline `<code>` elements, so
   // the surrounding spaces are part of the strings: Chinese needs none of them.
@@ -746,7 +819,7 @@ export default {
     "RPE Redux is still in testing; you may see visual glitches or occasional instability. Report problems from Help > Survey.",
   "settings.startup.testWarning.dontShow": "Do not show again",
   // --------------------------------------------------------------- updates
-  "settings.updates.autoCheck.label": "Automatically check for updates",
+  "settings.updates.autoDownload.label": "Automatically download updates",
   "settings.updates.task.label": "Update package",
   "settings.updates.downloadPolicy.label": "Update package download policy",
   "settings.updates.downloadPolicy.description":

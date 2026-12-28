@@ -13,3 +13,8 @@ export function clamp(value: number, minimum: number, maximum: number): number {
 export function clamp01(value: number): number {
   return clamp(value, 0, 1);
 }
+
+/** Format a finite number for a user-facing value field without changing the stored number. */
+export function formatFixedNumber(value: number, fractionDigits = 2): string {
+  return Number.isFinite(value) ? value.toFixed(fractionDigits) : "";
+}

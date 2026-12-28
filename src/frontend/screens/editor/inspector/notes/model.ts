@@ -21,9 +21,13 @@ export interface NoteHitSoundOptions {
 export interface NotePropertyField {
   key: string;
   label: string;
-  kind: "select" | "beat" | "number" | "duration" | "text" | "color" | "boolean" | "slider";
+  /** Extension owner shown through the field label provenance tooltip. */
+  sourceOwner?: string;
+  kind: "select" | "beat" | "number" | "duration" | "text" | "color" | "boolean";
   /** Text value of a select, number, duration or text control; empty for a beat control. */
   value: string;
+  /** Optional tone for a select's current option, such as a muted default entry. */
+  selectTone?: "muted";
   /** Whether a focused control owns a local draft that a session refresh must preserve. */
   preservesDraft: boolean;
   /** True when the chart already authors this optional value, so hiding can keep it editable. */
@@ -58,7 +62,14 @@ export interface NotePropertyField {
 }
 
 export interface NotePropertiesSnapshot {
-  revision: number;
+  /**
+   * Identity and displayed values the view seeds its drafts from.
+   *
+   * The view remounts when this changes, not on every republication: changing
+   * the size of a selection over the same focus note keeps the drafts, while a
+   * new focus note or an external value change reseeds them.
+   */
+  formKey: string;
   fields: NotePropertyField[];
   empty: boolean;
   emptyHint: string;

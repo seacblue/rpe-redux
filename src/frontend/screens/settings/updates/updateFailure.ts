@@ -1,12 +1,13 @@
 /** Classify host update failures into the stable messages shown by settings. */
 import type { UpdateErrorCode } from "./updateStore.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 /** Translate a failed install or local verification into the shared error vocabulary. */
 export function classifyUpdateFailure(error: unknown): {
   code: UpdateErrorCode;
   detail: string;
 } {
-  const detail = error instanceof Error ? error.message : String(error);
+  const detail = errorMessage(error);
   const marker = "update_resource_conflict:";
   const position = detail.indexOf(marker);
   return {

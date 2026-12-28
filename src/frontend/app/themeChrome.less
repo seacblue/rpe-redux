@@ -10,13 +10,16 @@
   --chrome-motion-speed: 1;
   --chrome-motion-level: 1;
   --theme-backdrop-blur: 0px;
-  --window-control-size: var(--theme-window-control-size, 46px);
+  // Windows 10/11 caption buttons are 46 logical pixels wide. The platform
+  // scales that value for high-DPI displays (46px becomes about 58px at 125%).
+  --window-control-width: 46px;
+  --window-control-size: var(--theme-window-control-size, 48px);
   --window-control-gap: 0px;
   --window-control-padding: 0px;
   --window-control-radius: 0px;
   --window-control-height: var(--titlebar-height);
   --window-controls-reserved: calc(
-    3 * var(--window-control-size) + 2 * var(--window-control-gap) + 2 *
+    3 * var(--window-control-width) + 2 * var(--window-control-gap) + 2 *
       var(--window-control-padding)
   );
 }
@@ -82,7 +85,6 @@
 }
 
 :root[data-chrome-material="flat"] .redux-app-root .redux-toolbar,
-:root[data-chrome-material="flat"] .redux-app-root .workbench-inspector > .inspector,
 :root[data-chrome-material="flat"] .redux-app-root .workbench-body > .sidebar,
 :root[data-chrome-material="flat"] .redux-app-root .shell-body > footer {
   background: transparent;
@@ -90,26 +92,50 @@
   box-shadow: none;
 }
 
+:root[data-chrome-material="flat"]
+  .redux-app-root
+  .workbench-inspector
+  > .inspector:not([data-mode-surface="true"]) {
+  background: transparent;
+  box-shadow: none;
+}
+
 :root[data-chrome-material="raised"] .redux-app-root .redux-toolbar,
-:root[data-chrome-material="raised"] .redux-app-root .workbench-inspector > .inspector,
+:root[data-chrome-material="raised"]
+  .redux-app-root
+  .workbench-inspector
+  > .inspector:not([data-mode-surface="true"]),
 :root[data-chrome-material="raised"] .redux-app-root .workbench-body > .sidebar,
 :root[data-chrome-material="raised"] .redux-app-root .shell-body > footer {
   box-shadow: var(--chrome-panel-shadow);
 }
 
 :root[data-chrome-material="glass"] .redux-app-root .redux-toolbar,
-:root[data-chrome-material="glass"] .redux-app-root .workbench-inspector > .inspector,
+:root[data-chrome-material="glass"]
+  .redux-app-root
+  .workbench-inspector
+  > .inspector:not([data-mode-surface="true"]),
 :root[data-chrome-material="glass"] .redux-app-root .workbench-body > .sidebar,
 :root[data-chrome-material="glass"] .redux-app-root .shell-body > footer {
   background: var(--chrome-panel-surface);
   backdrop-filter: blur(var(--theme-backdrop-blur));
 }
 
-// The inspector keeps its geometry, but its surface is transparent in every
-// material mode so the owned fields are the only filled controls inside it.
-.redux-app-root .workbench-inspector > .inspector {
+// The compact inspector keeps its geometry, but its surface is transparent in
+// every material mode so the owned fields are the only filled controls inside
+// it. An expanded workspace page is a floating surface and is intentionally
+// excluded from this rule.
+.redux-app-root .workbench-inspector > .inspector:not([data-mode-surface="true"]) {
   background: transparent;
-  border-color: transparent;
+  border-left-color: var(--edge-divider);
+}
+
+// The expanded page covers the inert workspace below it. Keep that cover
+// opaque in every material mode; otherwise the whole workbench shows through
+// the script page after a script row opens it.
+.redux-app-root .workbench-inspector > .inspector[data-mode-surface="true"] {
+  background: var(--surface);
+  border-color: var(--edge-divider);
 }
 
 // A drawer is a widened overlay, not an ordinary inspector pane. Keep the

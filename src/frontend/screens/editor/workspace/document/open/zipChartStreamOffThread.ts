@@ -9,85 +9,12 @@ import {
   PAGED_DOCUMENT_MAX_LINES,
   type ChartHeader,
   type ChartIndex,
-  type ChartLineProvider,
-  type ChartLineRead,
 } from "../../../../../../core/global/chart/streaming/chartStreamTypes.ts";
 import { readZip } from "../../../../../../core/utils/zip.ts";
 import type { ArchiveReader } from "../../../../../../core/global/document/pez.ts";
 import { openChartDocumentFromBytes } from "./chartStreamOffThread.ts";
 import type { ChartLineRevisionSeed } from "../../../../../../core/global/chart/chartRevisionSeed.ts";
-
-interface PendingLine {
-  readonly promise: Promise<string | ChartLineRead | undefined>;
-  resolve(value: string | ChartLineRead | undefined): void;
-  reject(error: unknown): void;
-}
-
-class ArchiveChartLineProvider implements ChartLineProvider {
-  readonly lineCount: number;
-  private readonly worker: Worker;
-  private readonly sessionId: number;
-  private readonly pending = new Map<number, PendingLine>();
-  private closed = false;
-
-  /** Bind a ChartDocument provider to the archive worker. */
-  constructor(worker: Worker, sessionId: number, lineCount: number) {
-    this.worker = worker;
-    this.sessionId = sessionId;
-    this.lineCount = lineCount;
-  }
-
-  /** Request one line without returning the archive JSON to the caller. */
-  readLine(index: number, signal?: AbortSignal): Promise<string | ChartLineRead | undefined> {
-    if (this.closed) {
-      return Promise.reject(new Error("Chart archive stream is closed"));
-    }
-    const existing = this.pending.get(index);
-    if (existing) {
-      return existing.promise;
-    }
-    let resolveLine!: (value: string | ChartLineRead | undefined) => void;
-    let rejectLine!: (error: unknown) => void;
-    const promise = new Promise<string | ChartLineRead | undefined>((resolve, reject) => {
-      resolveLine = resolve;
-      rejectLine = reject;
-    });
-    this.pending.set(index, { promise, resolve: resolveLine, reject: rejectLine });
-    if (signal?.aborted) {
-      this.pending.delete(index);
-      rejectLine(new DOMException("Chart archive stream aborted", "AbortError"));
-      return promise;
-    }
-    this.worker.postMessage({ id: this.sessionId, kind: "line", index });
-    return promise;
-  }
-
-  /** Accept one line response from the archive worker. */
-  accept(message: Extract<ChartWorkerResponse, { kind: "line" }>): void {
-    const pending = this.pending.get(message.index);
-    if (!pending) {
-      return;
-    }
-    this.pending.delete(message.index);
-    pending.resolve(
-      message.raw === null ? undefined : { raw: message.raw, valueDigests: message.valueDigests },
-    );
-  }
-
-  /** Reject every pending line when the worker fails. */
-  fail(error: unknown): void {
-    this.closed = true;
-    for (const pending of this.pending.values()) {
-      pending.reject(error);
-    }
-    this.pending.clear();
-  }
-
-  /** Close the provider and release the archive worker. */
-  close(): void {
-    this.fail(new Error("Chart archive stream is closed"));
-  }
-}
+import { ChartLineWorkerProvider } from "./chartLineWorkerProvider.ts";
 
 type ArchiveLimits = Omit<
   Parameters<ArchiveReader>[1],
@@ -124,10 +51,13 @@ export async function openChartDocumentFromArchive(
   const sessionId = 0;
   let header: ChartHeader | null = null;
   let index: ChartIndex | null = null;
-  let provider: ArchiveChartLineProvider | null = null;
+  let provider: ChartLineWorkerProvider | null = null;
   let document: ChartDocument | null = null;
   let fingerprintsDone = false;
-  const pendingSeeds: Array<{ start: number; seeds: readonly ChartLineRevisionSeed[] }> = [];
+  const pendingSeeds: Array<{
+    start: number;
+    seeds: readonly ChartLineRevisionSeed[];
+  }> = [];
   let settleOpen: { resolve(): void; reject(error: unknown): void } | null = null;
   const opened = new Promise<void>((resolve, reject) => {
     settleOpen = { resolve, reject };
@@ -161,7 +91,10 @@ export async function openChartDocumentFromArchive(
       settleOpen = null;
     }
     if (header && index && !provider) {
-      provider = new ArchiveChartLineProvider(worker, sessionId, index.lines.length);
+      provider = new ChartLineWorkerProvider(worker, sessionId, index.lines.length, {
+        closedMessage: "Chart archive stream is closed",
+        abortedMessage: "Chart archive stream aborted",
+      });
       settleOpen?.resolve();
       settleOpen = null;
     }

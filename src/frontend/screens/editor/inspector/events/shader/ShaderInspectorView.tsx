@@ -33,6 +33,7 @@ import { requestConfirm } from "../../../../../overlays/modals/prompts.ts";
 import { Field, BeatControl, SelectField } from "./ShaderPanelFields.tsx";
 import type { SelectOption } from "./ShaderPanelFields.tsx";
 import { ShaderInspectorFocusProvider } from "./shaderFocus.tsx";
+import { errorMessage } from "../../../../../../core/utils/errors.ts";
 
 /** One parameter declared by a shader source. */
 export interface ShaderDefinition {
@@ -141,8 +142,8 @@ export function ShaderInspectorView({
     const slash = name.lastIndexOf("/");
     const folder = slash > 0 ? name.slice(0, slash) : "";
     const group = folder
-      ? t("editorPanels.inspector.shader.libraryFolderGroup", { folder })
-      : t("editorPanels.inspector.shader.libraryGroup");
+      ? t("editorPanels.inspector.shader.projectFolderGroup", { folder })
+      : t("editorPanels.inspector.shader.projectGroup");
     const entries = assetGroups.get(group) ?? [];
     entries.push({ value: name, label: name, group });
     assetGroups.set(group, entries);
@@ -169,7 +170,7 @@ export function ShaderInspectorView({
           setLoaded({
             identity,
             definitions: [],
-            failure: error instanceof Error ? error.message : String(error),
+            failure: errorMessage(error),
           });
         }
       });
@@ -214,7 +215,7 @@ export function ShaderInspectorView({
       apply(text);
       input.setCustomValidity("");
     } catch (error) {
-      input.setCustomValidity(error instanceof Error ? error.message : String(error));
+      input.setCustomValidity(errorMessage(error));
       if (!quiet) {
         reportError(error);
       }

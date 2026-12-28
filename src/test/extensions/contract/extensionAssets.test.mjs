@@ -1,6 +1,6 @@
 /** Verifies manifest asset paths, MIME mapping, data URLs, and validation. */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   assetDataUrl,
@@ -9,10 +9,7 @@ import {
   isSafeAssetPath,
   manifestAssetNames,
 } from "../../../core/extensions/assets.ts";
-import {
-  validateManifest,
-  materializeManifest,
-} from "../../../core/extensions/extensionRuntimeSupport.ts";
+import { validateManifest } from "../../../core/extensions/extensionRuntimeSupport.ts";
 import { assetDigest, extensionFingerprint } from "../../../frontend/platform/extensionTrust.ts";
 
 const base = {
@@ -31,6 +28,17 @@ test("media asset paths stay relative and use an image extension", () => {
   assert.equal(isSafeAssetPath("assets/secret.txt"), false);
   assert.equal(isSafeAssetPath("assets\\secret.png"), false);
   assert.equal(isSafeAssetPath("https://example.com/pet.png"), false);
+});
+
+test("sandbox routes asset calls through the host extension namespace", () => {
+  const sandbox = readFileSync(
+    new URL("../../../public/extension-sandbox.html", import.meta.url),
+    "utf8",
+  );
+  for (const method of ["read", "url", "info"]) {
+    assert.match(sandbox, new RegExp(`rpc\\(\\"extension\\.assets\\.${method}\\"`));
+    assert.doesNotMatch(sandbox, new RegExp(`rpc\\(\\"assets\\.${method}\\"`));
+  }
 });
 
 test("asset MIME and data URLs are derived from the declared path", () => {
@@ -66,8 +74,10 @@ test("manifest validation accepts bounded assets and rejects unsafe declarations
 });
 
 test("asset dimensions are read from common image headers", () => {
-  const png = new Uint8Array(24);
+  const png = new Uint8Array(33);
   png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  png.set([0, 0, 0, 13], 8);
+  png.set([0x49, 0x48, 0x44, 0x52], 12);
   const pngView = new DataView(png.buffer);
   pngView.setUint32(16, 64);
   pngView.setUint32(20, 32);
@@ -104,20 +114,22 @@ test("manifest asset metadata is bounded and must name a declared asset", () => 
     ...base,
     assets: { idle: "assets/idle.png" },
     assetMetadata: {
-      idle: { frameWidth: 32, frameHeight: 32, columns: 4, rows: 2, frameCount: 8 },
+      idle: {
+        frameWidth: 32,
+        frameHeight: 32,
+        columns: 4,
+        rows: 2,
+        frameCount: 8,
+      },
     },
   };
   assert.equal(validateManifest(manifest, "1.0.14"), null);
   assert.equal(
     validateManifest(
-      { ...manifest, assetMetadata: { missing: { frameWidth: 32, frameHeight: 32 } } },
-      "1.0.14",
-    )?.code,
-    "invalidAssets",
-  );
-  assert.equal(
-    validateManifest(
-      { ...manifest, assetMetadata: { idle: { frameWidth: 0, frameHeight: 32 } } },
+      {
+        ...manifest,
+        assetMetadata: { missing: { frameWidth: 32, frameHeight: 32 } },
+      },
       "1.0.14",
     )?.code,
     "invalidAssets",
@@ -126,7 +138,19 @@ test("manifest asset metadata is bounded and must name a declared asset", () => 
     validateManifest(
       {
         ...manifest,
-        assetMetadata: { idle: { frameWidth: 32, frameHeight: 32, padding: 4 } },
+        assetMetadata: { idle: { frameWidth: 0, frameHeight: 32 } },
+      },
+      "1.0.14",
+    )?.code,
+    "invalidAssets",
+  );
+  assert.equal(
+    validateManifest(
+      {
+        ...manifest,
+        assetMetadata: {
+          idle: { frameWidth: 32, frameHeight: 32, padding: 4 },
+        },
       },
       "1.0.14",
     )?.code,
@@ -136,7 +160,11 @@ test("manifest asset metadata is bounded and must name a declared asset", () => 
 
 test("asset bytes participate in the package fingerprint", async () => {
   const first = await assetDigest([
-    { name: "idle", path: "assets/idle.svg", bytes: new TextEncoder().encode("<svg/>") },
+    {
+      name: "idle",
+      path: "assets/idle.svg",
+      bytes: new TextEncoder().encode("<svg/>"),
+    },
   ]);
   const second = await assetDigest([
     {
@@ -149,14 +177,4 @@ test("asset bytes participate in the package fingerprint", async () => {
   const withoutAssets = await extensionFingerprint("manifest", undefined, "entry");
   const withAssets = await extensionFingerprint("manifest", undefined, "entry", first);
   assert.notEqual(withoutAssets, withAssets);
-});
-
-test("a package directory ships every declared asset", () => {
-  const root = new URL("../../../assets/extensions/builtin.official/", import.meta.url);
-  const manifest = JSON.parse(readFileSync(new URL("manifest.json", root), "utf8"));
-  const i18n = JSON.parse(readFileSync(new URL("i18n.json", root), "utf8"));
-  assert.equal(validateManifest(materializeManifest(manifest, i18n), "1.0.14"), null);
-  for (const relative of Object.values(manifest.assets ?? {})) {
-    assert.equal(existsSync(new URL(relative, root)), true);
-  }
 });

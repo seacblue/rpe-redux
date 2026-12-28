@@ -5,7 +5,7 @@
  * become editable settings and its Settings.txt chart index becomes the chart
  * list. Each selected PEC chart is converted with the same external-format
  * converter as a standalone PEC file, then paired with the song and cover the
- * index names before the library import.
+ * index names before the project import.
  */
 import { applyRpeMigrationPlan } from "../../../core/migration/apply.ts";
 import {
@@ -22,9 +22,12 @@ import {
 } from "../../../core/migration/pe.ts";
 import { parseExternalChartText } from "../../../core/global/chart/formats/external.ts";
 import type { AssetMap } from "../../../core/global/document/types.ts";
-import { importChartToLibrary } from "../../../core/global/library/import.ts";
-import { catalogIdFor, rememberCatalogPath } from "../../../core/global/library/libraryCatalog.ts";
-import { localService } from "../../../core/global/library/service.ts";
+import { importChartToDocumentStore } from "../../../core/global/documentStore/import.ts";
+import {
+  catalogIdFor,
+  rememberCatalogPath,
+} from "../../../core/global/documentStore/documentCatalog.ts";
+import { localService } from "../../../core/global/documentStore/service.ts";
 import { isDesktop } from "../../../core/platform/environment.ts";
 import { startLongTask } from "../../../core/state/longTasks.ts";
 import { t } from "../../../i18n/index.ts";
@@ -37,6 +40,7 @@ import { requestRpeImportReview } from "./rpeImportReview.ts";
 import type { RpeImportDeps } from "./rpeImport.ts";
 import { importWriteProgress, throwIfAborted } from "./importProgress.ts";
 import { ImportTaskScheduler } from "./importTaskScheduler.ts";
+import { errorMessage } from "../../../core/utils/errors.ts";
 
 /** Counts reported after one confirmed PhiEditer import. */
 export interface PeImportSummary {
@@ -102,11 +106,11 @@ async function importPeChart(
   converted.chart.META.background = pictureName && assets.has(pictureName) ? pictureName : "";
   const found = await localService();
   if (!found) {
-    throw new Error(t("editor.app.error.libraryServiceDown"));
+    throw new Error(t("editor.app.error.documentStoreDown"));
   }
   const existing = catalogIdFor(chart.path);
-  const result = await importChartToLibrary({
-    library: found.library,
+  const result = await importChartToDocumentStore({
+    documentStore: found.project,
     ...(existing ? { projectId: existing } : {}),
     chart: converted.chart,
     name: chart.name,
@@ -200,7 +204,7 @@ async function migratePeScan(
                 if (!signal.aborted) {
                   issues.push({
                     scope: chart.name,
-                    detail: error instanceof Error ? error.message : String(error),
+                    detail: errorMessage(error),
                   });
                 }
                 throw error;
@@ -214,7 +218,7 @@ async function migratePeScan(
         } catch (error) {
           issues.push({
             scope: chart.name,
-            detail: error instanceof Error ? error.message : String(error),
+            detail: errorMessage(error),
           });
           resolve();
         }

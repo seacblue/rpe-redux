@@ -6,7 +6,10 @@
 import { SceneRuntime } from "../../../../../../core/global/chart/runtime/scene.ts";
 import type { NoteChangeHint } from "../../../../../../core/global/chart/runtime/noteChangeHints.ts";
 import { ShaderRuntime } from "../../../../../../core/global/chart/shader/shader.ts";
-import { SimultaneousNotesCache } from "../../../../../../core/global/chart/line/simultaneousNotes.ts";
+import {
+  runtimeShaders,
+  type RuntimeShaderMaskBinding,
+} from "../../../../../../core/edit/preview/runtimeShaders.ts";
 import {
   DEFAULT_PREVIEW_ASPECT_RATIO,
   previewViewport,
@@ -14,11 +17,7 @@ import {
 } from "./viewport.ts";
 import type { PreviewViewport } from "./viewport.ts";
 import { PreviewCameraTracker, previewCameraView, type PreviewCamera } from "./previewCamera.ts";
-import {
-  lineBatchable as chartLineBatchable,
-  linePasses,
-  type RenderPass,
-} from "../drawing/previewLines.ts";
+import { lineBatchable as chartLineBatchable, type RenderPass } from "../drawing/previewLines.ts";
 import { PHIRA_NOTE_SCALE_DEFAULT, PREVIEW_LOGICAL_SIZE } from "./constants.ts";
 import { lineGuides, type LineGuide } from "../drawing/guides.ts";
 import { readShaderSource } from "../../../../../platform/shaderSource.ts";
@@ -34,7 +33,11 @@ import { drawHitEffects } from "../drawing/previewHitEffects.ts";
 
 import { drawLinePasses } from "../drawing/previewLines.ts";
 import { readCanvasPalette } from "../../../canvas/palette.ts";
-import { ShaderPipeline, type ShaderProgramSource } from "../render/shaderPipeline.ts";
+import {
+  ShaderPipeline,
+  type ShaderProgramSource,
+  type ShaderRuntimeFrame,
+} from "../render/shaderPipeline.ts";
 import { ShaderCompositeRenderDevice } from "../render/shaderCompositeRenderDevice.ts";
 import { PreviewGuideBatch } from "../render/previewGuideBatch.ts";
 import { NoteBatch } from "../../../canvas/noteBatch.ts";
@@ -43,7 +46,7 @@ import { PreviewBackground, type TextureImage } from "../render/background.ts";
 import { NoiseAreaRenderer } from "../render/noiseAreaRenderer.ts";
 import { detailedNoiseRendering } from "../../../../../../core/edit/state/noiseRendering.ts";
 import { createPreviewDisplay, type PreviewDisplayAdapter } from "../surface/previewDisplay.ts";
-import type { Chart, JudgeLine, JudgeLineNote } from "../../../../../../core/global/chart/chart.ts";
+import type { Chart } from "../../../../../../core/global/chart/chart.ts";
 import type { NoteEntry } from "../../../../../../core/global/chart/runtime/scene.ts";
 import type { SampledLineState } from "../../../../../../core/global/chart/runtime/scene.ts";
 import type { TempoSource } from "../../../../../../core/global/chart/timing/events.ts";
@@ -63,7 +66,7 @@ import {
   sameLineSelection,
   type PreviewFrameRequest,
 } from "./previewFrameRequest.ts";
-import { CompletionTimesCache } from "./completionTimes.ts";
+import { PreviewSceneCollections } from "./sceneCollections.ts";
 import { reportPreviewTiming } from "./previewTiming.ts";
 import { renderDetailedProfileEnabled } from "../../../../../../core/diagnostics/renderMetrics.ts";
 import type {
@@ -145,9 +148,11 @@ function sameRetainedLineBatchKey(
 
 /** One deferred paint with the chart-affecting options it was requested with. */
 interface PendingPreviewFrame extends PreviewFrameRequest {
+  readonly selectedLines?: readonly number[];
   readonly documentRevision?: number;
   readonly changedLineIndexes?: readonly number[];
   readonly noteChangeHints?: readonly NoteChangeHint[];
+  readonly hintsInvalidated?: boolean;
 }
 
 /** Per-call switches for one preview paint. */
@@ -169,6 +174,9 @@ export interface PreviewDrawOptions {
   readonly documentRevision?: number;
   /** Wall-clock seconds used by hit effects; chart time remains pauseable. */
   readonly effectTime?: number;
+  /** Whether playback is advancing while this frame is painted. */
+  readonly playing?: boolean;
+  readonly playbackRate?: number;
 }
 
 /**
@@ -191,12 +199,19 @@ export class Preview {
   private lastDrawRequest: PreviewFrameRequest | null = null;
   /** Document content revision the current scene was compiled from. */
   private lastDocumentRevision: number | null = null;
-  /** Line snapshot the derived note collections were built from. */
-  private previewLineSources: readonly JudgeLine[] = [];
-  private previewNoteSources: readonly (readonly JudgeLineNote[] | undefined)[] = [];
-  private previewZOrder: number[] = [];
+  /** True when `lastDocumentRevision` maps unambiguously to the current compiled scene. */
+  private revisionStepEligible = false;
   private pendingFrame: PendingPreviewFrame | null = null;
   private pendingFrameScheduled = false;
+  private pendingFrameTimer: ReturnType<typeof setTimeout> | null = null;
+  private prewarmIdleId: number | null = null;
+  private prewarmTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Monotonic generation invalidating in-flight `prepareScene` loops on supersede/clear/dispose. */
+  private prepareGeneration = 0;
+  /** True after `dispose()` releases owned GPU and surface resources. */
+  private disposed = false;
+  /** True while `getCollisionGeometry()` repaints `lastDrawRequest` for hit-testing only. */
+  private collectingCachedGeometry = false;
   private lastVisibleNoteCount = 0;
   /** Bumps whenever a paint can change the primary canvas pixels. */
   private shaderSourceRevision = 0;
@@ -207,7 +222,7 @@ export class Preview {
     readonly height: number;
   } | null = null;
   private readonly geometryCache = new PreviewGeometryCache();
-  private readonly completionTimesCache = new CompletionTimesCache();
+  private readonly sceneCollections = new PreviewSceneCollections();
   private readonly geometryObservers = new Set<(geometry: HitTestPreviewGeometry | null) => void>();
   private drawCollectGeometry = false;
   // `declare` fields are assigned by the constructor or methods; this adds types only.
@@ -235,6 +250,12 @@ export class Preview {
   declare backgroundFrame: PreviewBackground;
   declare overlayCanvas: HTMLCanvasElement | null;
   declare shaderCanvas: HTMLCanvasElement | null;
+  declare shaderMaskCanvas: HTMLCanvasElement | null;
+  declare shaderNoteFieldMaskCanvas: HTMLCanvasElement | null;
+  shaderMaskContext: CanvasRenderingContext2D | null = null;
+  shaderNoteFieldMaskContext: CanvasRenderingContext2D | null = null;
+  /** Runtime note-field mask selectors for the current paint. */
+  runtimeNoteFieldBindings: readonly RuntimeShaderMaskBinding[] = [];
   declare noteOpacity: number;
   declare visible: boolean;
   declare noteSize: number;
@@ -262,10 +283,9 @@ export class Preview {
   authoringRegionVisible = false;
   declare noteHitAreas: PreviewHitArea[];
   declare chart: Chart | null;
-  declare simultaneous: Set<unknown> | null;
-  declare simultaneousCache: SimultaneousNotesCache<JudgeLineNote>;
-  declare completionTimes: number[];
-  declare passes: RenderPass[];
+  simultaneous: Set<unknown> | null = null;
+  completionTimes: number[] = [];
+  passes: RenderPass[] = [];
   /** Whether every painted judge line shares the batched default line texture. */
   lineBatchable = false;
   /** Surface flag consumed by drawLinePasses for a retained static line layer. */
@@ -326,6 +346,8 @@ export class Preview {
   /** Draw this line in `focusLineColor`; the curve preview paints the edited line red. */
   declare focusLine: number | null;
   declare focusLineColor: readonly number[];
+  /** Stable script target projected to the currently displayed line index. */
+  scriptFocusLine: number | null = null;
   /**
    * Workspace sampler focus: only this line takes the selected-line colour.
    * Other selected lines keep their normal paint while sampling.
@@ -345,6 +367,8 @@ export class Preview {
   private shaderPrewarmChart: Chart | null = null;
   private shaderPrewarmRevision = -1;
   private shaderPrewarmContentRevision: number | undefined;
+  private shaderPrewarmRuntimeRevision = -1;
+  private readonly unsubscribeRuntimeShaders: () => void;
   private readonly guideBuffer: NonNullable<Preview["guides"]> = [];
   /**
    * Monotonic identity for guide geometry changes consumed by the overlay cache.
@@ -364,22 +388,24 @@ export class Preview {
 
   /** Resets all cached chart, frame, and geometry state for a closed document. */
   clearDocument(): void {
+    this.prepareGeneration += 1;
+    this.cancelPendingFrame();
     this.noiseAreas.clear();
     this.noiseComposited = false;
     this.lineFrames.length = 0;
     this.lastFrame = null;
     this.staticGuideProjection = null;
     this.lastDocumentRevision = null;
+    this.revisionStepEligible = false;
     this.sceneRefreshPending = false;
     this.scene.clear();
     this.chart = null;
     this.samplingFocus = null;
     this.samplingAlpha = null;
     this.simultaneous = null;
-    this.simultaneousCache.clear();
     this.completionTimes = [];
-    this.completionTimesCache.clear();
     this.passes = [];
+    this.sceneCollections.clear();
     this.lineBatchable = false;
     this.skipStaticLinePass = false;
     this.retainStaticLineBatch = false;
@@ -388,6 +414,7 @@ export class Preview {
     this.lineBatchSkin = undefined;
     this.lineBatchRevision = undefined;
     this.lineBatchContentRevision = null;
+    this.shaderPrewarmRuntimeRevision = -1;
     this.noteHitAreas.length = 0;
     this.selectedNotes = new Map();
     this.overlapHighlight = null;
@@ -396,10 +423,6 @@ export class Preview {
     this.visibleHoldBuckets.length = 0;
     this.sampledStates.length = 0;
     this.guideBuffer.length = 0;
-    this.previewLineSources = [];
-    this.previewNoteSources = [];
-    this.previewZOrder = [];
-    this.pendingFrame = null;
     this.lastVisibleNoteCount = 0;
     this.hitStateCache.clear();
     this.hitEffectReset += 1;
@@ -456,6 +479,16 @@ export class Preview {
     this.invalidate?.();
   }
 
+  /** Highlight the workbench action's target without changing chart selection. */
+  setScriptFocusLine(lineIndex: number | null): void {
+    if (this.scriptFocusLine === lineIndex) {
+      return;
+    }
+    this.scriptFocusLine = lineIndex;
+    this.invalidateFrame();
+    this.invalidate?.();
+  }
+
   /** Preview one sampled opacity without changing the chart, then repaint. */
   setSamplingAlpha(alpha: Preview["samplingAlpha"]): void {
     this.samplingAlpha = alpha;
@@ -487,19 +520,25 @@ export class Preview {
   /** Upload skin textures and pre-tint hit frames while the editor is idle. */
   prewarm(): void {
     const skin = this.skin;
-    if (!skin) {
+    if (this.disposed || !skin) {
       return;
     }
+    this.cancelPrewarm();
     /** Uploads the skin textures and pre-tints effect frames. */
-    const run = () => {
+    const run = (): void => {
+      this.prewarmIdleId = null;
+      this.prewarmTimer = null;
+      if (this.disposed) {
+        return;
+      }
       this.noteBatch.prewarm(skin);
       skin.prewarmHitEffects?.(this.defaultParticleColor);
     };
     // Defer the upload until the editor is idle, with a bounded fallback delay.
     if (typeof requestIdleCallback === "function") {
-      requestIdleCallback(run, { timeout: 2000 });
+      this.prewarmIdleId = requestIdleCallback(run, { timeout: 2000 });
     } else {
-      setTimeout(run, 50);
+      this.prewarmTimer = setTimeout(run, 50);
     }
   }
 
@@ -515,25 +554,29 @@ export class Preview {
   private prewarmShaderPrograms(): void {
     const chart = this.chart;
     const revision = this.shaderRuntime.sourceRevision;
+    const runtimeRevision = runtimeShaders.getRevision();
     if (!this.applyShaders || !chart || !this.shaderCanvas) {
       if (this.shaderPipeline.programs.size || this.shaderPrewarmChart !== null) {
         this.shaderPipeline.retainSources([]);
         this.shaderPrewarmChart = null;
         this.shaderPrewarmRevision = -1;
         this.shaderPrewarmContentRevision = undefined;
+        this.shaderPrewarmRuntimeRevision = -1;
       }
       return;
     }
     if (
       this.shaderPrewarmChart === chart &&
       this.shaderPrewarmRevision === revision &&
-      this.shaderPrewarmContentRevision === (this.lastDocumentRevision ?? undefined)
+      this.shaderPrewarmContentRevision === (this.lastDocumentRevision ?? undefined) &&
+      this.shaderPrewarmRuntimeRevision === runtimeRevision
     ) {
       return;
     }
     this.shaderPrewarmChart = chart;
     this.shaderPrewarmRevision = revision;
     this.shaderPrewarmContentRevision = this.lastDocumentRevision ?? undefined;
+    this.shaderPrewarmRuntimeRevision = runtimeRevision;
     const entries: ShaderProgramSource[] = [];
     const seen = new Set<string>();
     for (const effect of this.shaderRuntime.effects) {
@@ -544,6 +587,14 @@ export class Preview {
       seen.add(source);
       entries.push({ name: effect.shader, source });
     }
+    for (const pass of runtimeShaders.active()) {
+      const source = runtimeShaders.source(pass.runtimePassId);
+      if (!source || seen.has(source)) {
+        continue;
+      }
+      seen.add(source);
+      entries.push({ name: pass.shader, source });
+    }
     this.shaderPipeline.retainSources(seen);
     if (
       !entries.length ||
@@ -553,6 +604,9 @@ export class Preview {
       return;
     }
     void this.shaderPipeline.precompile(entries).then(() => {
+      if (this.disposed || this.chart !== chart) {
+        return;
+      }
       // A pass skipped while its program was pending can now draw, so request
       // the frame that makes the compiled shader visible.
       this.invalidateFrame();
@@ -588,7 +642,13 @@ export class Preview {
 
   /** Returns the current detailed geometry, rendering one extra frame only when necessary. */
   getCollisionGeometry(): HitTestPreviewGeometry | null {
-    if (!this.lastFrame || !this.viewport || !this.lastDrawRequest || !this.visible) {
+    if (
+      !this.lastFrame ||
+      !this.viewport ||
+      !this.lastDrawRequest ||
+      !this.visible ||
+      this.disposed
+    ) {
       return null;
     }
     const key = this.geometryKey();
@@ -596,14 +656,19 @@ export class Preview {
     if (cached) {
       return cached;
     }
-    this.draw(
-      this.lastDrawRequest.chart,
-      this.lastDrawRequest.tempo,
-      this.lastDrawRequest.seconds,
-      this.lastDrawRequest.selectedLine,
-      this.lastDrawRequest.selectedNotes,
-      { collectGeometry: true, selectedLines: this.selectedLines },
-    );
+    this.collectingCachedGeometry = true;
+    try {
+      this.draw(
+        this.lastDrawRequest.chart,
+        this.lastDrawRequest.tempo,
+        this.lastDrawRequest.seconds,
+        this.lastDrawRequest.selectedLine,
+        this.lastDrawRequest.selectedNotes,
+        { collectGeometry: true, selectedLines: this.selectedLines },
+      );
+    } finally {
+      this.collectingCachedGeometry = false;
+    }
     return this.geometryCache.get(this.geometryKey());
   }
 
@@ -712,7 +777,11 @@ export class Preview {
   }
   /** Releases GPU, canvas, and noise resources owned by the preview. */
   dispose(): void {
+    this.disposed = true;
+    this.unsubscribeRuntimeShaders();
+    this.cancelPrewarm();
     this.clearDocument();
+    this.geometryObservers.clear();
     this.guideBatch?.dispose();
     this.shaderCompositeDevice.dispose();
     this.noiseAreas.dispose();
@@ -724,10 +793,19 @@ export class Preview {
   constructor(canvas: HTMLCanvasElement, layers: PreviewCanvasLayers | null = null) {
     this.canvas = canvas;
     this.shaderCanvas = layers?.shader ?? null;
+    this.shaderMaskCanvas = layers?.mask ?? null;
+    this.shaderNoteFieldMaskCanvas = layers?.noteFieldMask ?? null;
     this.scene = new SceneRuntime();
-    this.simultaneousCache = new SimultaneousNotesCache();
-    this.shaderRuntime = new ShaderRuntime(() => this.invalidate?.(), readShaderSource);
-    this.shaderPipeline = new ShaderPipeline(() => this.invalidate?.(), this.shaderCanvas);
+    this.shaderRuntime = new ShaderRuntime(() => {
+      if (!this.disposed) {
+        this.invalidate?.();
+      }
+    }, readShaderSource);
+    this.shaderPipeline = new ShaderPipeline(() => {
+      if (!this.disposed) {
+        this.invalidate?.();
+      }
+    }, this.shaderCanvas);
     this.shaderCompositeDevice = new ShaderCompositeRenderDevice(this.shaderPipeline);
     const sharedBackend = this.shaderPipeline.sharedBackend();
     // The shader framebuffer is not a reliable note surface on every host.
@@ -752,10 +830,16 @@ export class Preview {
     }
     this.noiseAreas = new NoiseAreaRenderer(
       () => {
-        this.invalidateFrame();
-        this.invalidate?.();
+        if (!this.disposed) {
+          this.invalidateFrame();
+          this.invalidate?.();
+        }
       },
-      () => this.noiseError?.(),
+      () => {
+        if (!this.disposed) {
+          this.noiseError?.();
+        }
+      },
     );
     this.backgroundFrame = new PreviewBackground();
     this.display =
@@ -796,19 +880,56 @@ export class Preview {
     this.samplingFocus = null;
     this.samplingAlpha = null;
     this.overlayCanvas = layers?.overlay ?? null;
+    this.unsubscribeRuntimeShaders = runtimeShaders.subscribe(() => {
+      if (this.disposed) {
+        return;
+      }
+      this.invalidateFrame();
+      this.invalidate?.();
+    });
+  }
+
+  /** Drops any queued deferred paint and cancels its scheduled task timer. */
+  private cancelPendingFrame(): void {
+    this.pendingFrame = null;
+    if (this.pendingFrameTimer !== null) {
+      clearTimeout(this.pendingFrameTimer);
+      this.pendingFrameTimer = null;
+    }
+    this.pendingFrameScheduled = false;
+  }
+
+  /** Cancels any idle or fallback skin-prewarm callback queued for this preview. */
+  private cancelPrewarm(): void {
+    if (this.prewarmIdleId !== null && typeof cancelIdleCallback === "function") {
+      cancelIdleCallback(this.prewarmIdleId);
+    }
+    this.prewarmIdleId = null;
+    if (this.prewarmTimer !== null) {
+      clearTimeout(this.prewarmTimer);
+      this.prewarmTimer = null;
+    }
   }
 
   /** Queues one deferred paint for the next task turn. */
   private schedulePendingFrame(): void {
-    if (this.pendingFrameScheduled) {
+    if (this.pendingFrameScheduled || this.disposed) {
       return;
     }
     this.pendingFrameScheduled = true;
     /** Paints the deferred request if one is still pending. */
     const run = (): void => {
+      this.pendingFrameTimer = null;
       this.pendingFrameScheduled = false;
+      if (this.disposed) {
+        this.pendingFrame = null;
+        return;
+      }
       const pending = this.pendingFrame;
       if (!pending) {
+        return;
+      }
+      if (!this.visible) {
         return;
       }
       this.pendingFrame = null;
@@ -819,7 +940,7 @@ export class Preview {
         pending.selectedLine,
         pending.selectedNotes,
         {
-          selectedLines: this.selectedLines,
+          selectedLines: pending.selectedLines,
           changedLineIndexes: pending.changedLineIndexes,
           noteChangeHints: pending.noteChangeHints,
           documentRevision: pending.documentRevision,
@@ -827,7 +948,7 @@ export class Preview {
       );
     };
     // Run the deferred paint in the task queue after the edit frame.
-    setTimeout(run, 0);
+    this.pendingFrameTimer = setTimeout(run, 0);
   }
 
   /** Whether the last painted frame can serve this request without repainting. */
@@ -875,95 +996,20 @@ export class Preview {
   private updateSceneCollections(
     chart: Chart,
     tempo: TempoSource,
-    tempoChanged: boolean,
     changedLineIndexes?: readonly number[],
     noteChangeHints?: readonly NoteChangeHint[],
   ): void {
     this.hitStateCache.clear();
-    const sourceLines = chart.judgeLineList ?? [];
-    // A paged document mutates its facade in place, and a materialized line or
-    // an undo arrives without a reliable change hint. Compare the line snapshot
-    // the derived collections were built from instead of trusting the hint.
-    const sameShape =
-      sourceLines.length === this.previewLineSources.length &&
-      sourceLines.length === this.previewNoteSources.length &&
-      sourceLines.length === this.previewZOrder.length;
-    const changed = new Set<number>();
-    if (sameShape) {
-      for (let index = 0; index < sourceLines.length; index += 1) {
-        if (sourceLines[index] !== this.previewLineSources[index]) {
-          changed.add(index);
-        }
-      }
-    }
-    for (const index of changedLineIndexes ?? []) {
-      if (index >= 0 && index < sourceLines.length) {
-        changed.add(index);
-      }
-    }
-    for (const hint of noteChangeHints ?? []) {
-      if (hint.lineIndex >= 0 && hint.lineIndex < sourceLines.length) {
-        changed.add(hint.lineIndex);
-      }
-    }
-    const patchIndexes = sameShape ? [...changed].sort((left, right) => left - right) : [];
-    const noteSources = sameShape
-      ? [...this.previewNoteSources]
-      : sourceLines.map((line) => line.notes);
-    const zOrder = sameShape
-      ? [...this.previewZOrder]
-      : sourceLines.map((line) => Number(line.zOrder ?? 0));
-    for (const index of patchIndexes) {
-      const line = sourceLines[index];
-      if (line) {
-        noteSources[index] = line.notes;
-        zOrder[index] = Number(line.zOrder ?? 0);
-      }
-    }
-    const notesSame =
-      !tempoChanged &&
-      sourceLines.length === this.previewNoteSources.length &&
-      (sameShape
-        ? patchIndexes.every(
-            (index) => sourceLines[index]?.notes === this.previewNoteSources[index],
-          )
-        : sourceLines.every((line, index) => line.notes === this.previewNoteSources[index]));
-    const orderSame =
-      sourceLines.length === this.previewZOrder.length &&
-      (sameShape
-        ? patchIndexes.every(
-            (index) => Number(sourceLines[index]?.zOrder ?? 0) === this.previewZOrder[index],
-          )
-        : sourceLines.every(
-            (line, index) => Number(line.zOrder ?? 0) === this.previewZOrder[index],
-          ));
-    const hintsByLine = new Map(
-      (noteChangeHints ?? []).map((hint) => [hint.lineIndex, hint] as const),
+    const collections = this.sceneCollections.update(
+      chart,
+      this.scene,
+      tempo,
+      changedLineIndexes,
+      noteChangeHints,
     );
-    const visualNoteArraysOnly =
-      sameShape &&
-      patchIndexes.length > 0 &&
-      patchIndexes.every((index) => {
-        const source = sourceLines[index]?.notes;
-        return (
-          source === this.previewNoteSources[index] || hintsByLine.get(index)?.kind === "visual"
-        );
-      });
-    if (!notesSame && !visualNoteArraysOnly) {
-      this.simultaneous = this.simultaneousCache.update(chart, tempo);
-    }
-    // A scene refresh can materialize another line without changing the chart's
-    // note-array identities. The completion cache must still observe every
-    // refresh so Combo includes runtimes that appeared after an earlier slice;
-    // CompletionTimesCache keeps unchanged lines lazy and does not walk them
-    // again.
-    this.completionTimes = this.completionTimesCache.update(this.scene.lines, noteSources, tempo);
-    if (!orderSame) {
-      this.passes = linePasses(sourceLines, this.scene.order);
-    }
-    this.previewLineSources = [...sourceLines];
-    this.previewNoteSources = noteSources;
-    this.previewZOrder = zOrder;
+    this.simultaneous = collections.simultaneous;
+    this.completionTimes = collections.completionTimes;
+    this.passes = collections.passes;
   }
 
   /**
@@ -1162,6 +1208,7 @@ export class Preview {
       this.drawCollectGeometry ||
       this.soloLine !== null ||
       this.focusLine !== null ||
+      this.scriptFocusLine !== null ||
       this.samplingFocus !== null ||
       this.samplingAlpha !== null ||
       this.overlapMenuOpen
@@ -1207,7 +1254,8 @@ export class Preview {
     this.noteHitAreas.length = 0;
     this.lineFrames.length = 0;
     const notesStarted = performance.now();
-    if (this.sharedNoteBatch && this.applyShaders && frame.shaderEffects.length > 0) {
+    const hasShaderEffects = frame.shaderEffects.length > 0 || runtimeShaders.hasEnabled();
+    if (this.sharedNoteBatch && this.applyShaders && hasShaderEffects) {
       this.shaderPipeline.prepareTarget(
         this.shaderCanvas,
         frame.width,
@@ -1233,7 +1281,13 @@ export class Preview {
     // instead of calling the skin. `null` means the batch is inactive, so no note is
     // submitted and an empty table is never read.
     this.noteTextures = this.noteBatch.prepareNoteTextures(this.skin ?? null) ?? EMPTY_TEXTURES;
+    this.runtimeNoteFieldBindings = runtimeShaders.activeNoteFieldMaskBindings();
+    this.shaderMaskContext = this.prepareShaderMask(frame);
+    this.shaderNoteFieldMaskContext = this.prepareShaderNoteFieldMask(frame);
     const drawStats = drawLinePasses(this, frame);
+    this.shaderMaskContext = null;
+    this.shaderNoteFieldMaskContext = null;
+    this.runtimeNoteFieldBindings = [];
     if (nextRetainedLineKey !== null && !retainedLines && this.noteBatch.isActive()) {
       this.noteBatch.retainLineBatch();
       this.retainedLineBatchKey = this.noteBatch.isActive() ? nextRetainedLineKey : null;
@@ -1257,8 +1311,7 @@ export class Preview {
     this.hitEffectsActive = this.showHitEffects ? drawHitEffects(this, frame) : false;
     const effectsMs = performance.now() - effectsStarted;
     const compositeStarted = performance.now();
-    const shaderInputEligible =
-      this.sharedNoteBatch && this.applyShaders && frame.shaderEffects.length > 0;
+    const shaderInputEligible = this.sharedNoteBatch && this.applyShaders && hasShaderEffects;
     if (!shaderInputEligible) {
       // The ordinary path owns the note canvas and needs one final submission.
       // When shaders are active, defer this submission to finishToFramebuffer so
@@ -1287,7 +1340,7 @@ export class Preview {
       !this.noiseComposited &&
       !this.sharedNoteBatch &&
       this.applyShaders &&
-      frame.shaderEffects.length > 0 &&
+      hasShaderEffects &&
       this.noteBatch.isActive()
         ? this.noteBatchCanvas
         : null;
@@ -1304,6 +1357,56 @@ export class Preview {
     };
   }
 
+  /** Clear and prepare the semantic RGBA mask atlas for one frame. */
+  private prepareShaderMask(frame: PreviewFrame): CanvasRenderingContext2D | null {
+    if (!this.applyShaders || !runtimeShaders.hasLayerMask()) {
+      return null;
+    }
+    let canvas = this.shaderMaskCanvas;
+    if (!canvas) {
+      canvas = document.createElement("canvas");
+      this.shaderMaskCanvas = canvas;
+    }
+    const width = Math.max(1, Math.round(frame.width));
+    const height = Math.max(1, Math.round(frame.height));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const context = canvas.getContext("2d");
+    if (!context) {
+      return null;
+    }
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    return context;
+  }
+
+  /** Clear and prepare the note-field mask atlas for one frame. */
+  private prepareShaderNoteFieldMask(frame: PreviewFrame): CanvasRenderingContext2D | null {
+    if (!this.applyShaders || !runtimeShaders.hasNoteFieldMask()) {
+      return null;
+    }
+    let canvas = this.shaderNoteFieldMaskCanvas;
+    if (!canvas) {
+      canvas = document.createElement("canvas");
+      this.shaderNoteFieldMaskCanvas = canvas;
+    }
+    const width = Math.max(1, Math.round(frame.width));
+    const height = Math.max(1, Math.round(frame.height));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const context = canvas.getContext("2d");
+    if (!context) {
+      return null;
+    }
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    return context;
+  }
+
   /**
    * Build a complete scene before the first visible frame.
    *
@@ -1316,17 +1419,31 @@ export class Preview {
     tempo: TempoSource,
     onProgress?: (completed: number, total: number) => void,
   ): Promise<void> {
+    const generation = ++this.prepareGeneration;
+    this.cancelPendingFrame();
+    if (this.disposed) {
+      return;
+    }
     const scene = new SceneRuntime();
     for (;;) {
+      if (generation !== this.prepareGeneration || this.disposed) {
+        return;
+      }
       const result = scene.compileSlice(chart, tempo, this.defaultLineColor, {
         maxObjects: SCENE_PATCH_MAX_OBJECTS,
         maxLines: SCENE_PATCH_MAX_LINES,
       });
       onProgress?.(result.completedLines, result.totalLines);
+      if (generation !== this.prepareGeneration || this.disposed) {
+        return;
+      }
       if (result.done) {
         break;
       }
       await yieldToHost();
+    }
+    if (generation !== this.prepareGeneration || this.disposed) {
+      return;
     }
     // Publish the complete scene immediately. Waiting for the next draw to
     // swap it left the live surface sampling the previous empty runtime when
@@ -1335,9 +1452,17 @@ export class Preview {
     // Old sample slots belong to the previous runtime and may hold the frozen
     // empty state; a fresh scene must start from a clean reusable target.
     this.sampledStates.length = 0;
+    this.hitStateCache.clear();
+    this.sceneCollections.clear();
+    this.simultaneous = null;
+    this.completionTimes = [];
+    this.passes = [];
+    this.lastDocumentRevision = null;
+    this.revisionStepEligible = false;
     this.sceneRefreshPending = true;
+    this.cancelPendingFrame();
     this.lastFrame = null;
-    this.lastDrawRequest = null;
+    this.invalidateFrame();
     this.invalidate?.();
   }
 
@@ -1354,12 +1479,14 @@ export class Preview {
     selectedNotes: PreviewNoteSelection = new Map(),
     options: PreviewDrawOptions = {},
   ): void {
-    if (!this.visible) {
+    if (!this.visible || this.disposed) {
       return;
     }
+    const preservePendingFrame = this.collectingCachedGeometry;
+    this.collectingCachedGeometry = false;
     const drawStarted = performance.now();
     const refreshScene = this.sceneRefreshPending;
-    this.sceneRefreshPending = false;
+    const previousSceneChart = this.scene.chart;
     const previousTempo = this.scene.tempo;
     const revisionChanged =
       options.documentRevision !== undefined &&
@@ -1371,7 +1498,6 @@ export class Preview {
       previousTempo !== tempo ||
       revisionChanged ||
       pendingSceneCompile;
-    const tempoChanged = previousTempo !== tempo;
     const lineColorChanged =
       this.scene.defaultLineColor.length !== this.defaultLineColor.length ||
       this.scene.defaultLineColor.some(
@@ -1407,12 +1533,25 @@ export class Preview {
         measurement,
       )
     ) {
+      this.cancelPendingFrame();
       return;
     }
-    if (selectionChanged) {
-      this.selectedLineSet = new Set(selectedLines);
-    }
-    this.selectedLines = selectedLines;
+    const previousPending = this.pendingFrame;
+    const coalescedEdit =
+      previousPending !== null &&
+      (previousPending.hintsInvalidated === true ||
+        previousPending.chart !== chart ||
+        previousPending.documentRevision !== options.documentRevision);
+    const singleStepRevision =
+      options.documentRevision === undefined
+        ? !coalescedEdit
+        : this.revisionStepEligible &&
+          this.lastDocumentRevision !== null &&
+          options.documentRevision === this.lastDocumentRevision + 1;
+    const hintsValid =
+      !refreshScene && !pendingSceneCompile && !coalescedEdit && singleStepRevision;
+    const effectiveChangedLineIndexes = hintsValid ? options.changedLineIndexes : undefined;
+    const effectiveNoteChangeHints = hintsValid ? options.noteChangeHints : undefined;
     const heavyFrame = chartChanged || this.lastVisibleNoteCount > 400;
     if (options.deferHeavyFrame && heavyFrame && !collectGeometry && this.lastFrame) {
       // Leave `lastDrawRequest` untouched so the scheduled paint is not skipped as reusable.
@@ -1422,9 +1561,11 @@ export class Preview {
         seconds,
         selectedLine,
         selectedNotes,
+        selectedLines,
         documentRevision: options.documentRevision,
-        changedLineIndexes: options.changedLineIndexes,
-        noteChangeHints: options.noteChangeHints,
+        changedLineIndexes: effectiveChangedLineIndexes,
+        noteChangeHints: effectiveNoteChangeHints,
+        hintsInvalidated: !hintsValid,
       };
       this.schedulePendingFrame();
       return;
@@ -1450,11 +1591,42 @@ export class Preview {
     if (!pixelsUnchanged) {
       this.shaderSourceRevision += 1;
     }
-    this.pendingFrame = null;
+    this.sceneRefreshPending = false;
+    if (selectionChanged) {
+      this.selectedLineSet = new Set(selectedLines);
+    }
+    this.selectedLines = selectedLines;
+    if (!preservePendingFrame) {
+      this.cancelPendingFrame();
+    }
     this.drawCollectGeometry = collectGeometry;
     this.lastDrawRequest = { chart, tempo, seconds, selectedLine, selectedNotes };
     if (options.documentRevision !== undefined) {
+      const previousRevision = this.lastDocumentRevision;
+      const collidingRevision =
+        previousRevision === options.documentRevision &&
+        previousSceneChart !== null &&
+        previousSceneChart !== chart;
+      const revisionDecreased =
+        previousRevision !== null && options.documentRevision < previousRevision;
+      const foreignRefresh =
+        refreshScene && previousSceneChart !== null && previousSceneChart !== chart;
+      const revisionIncreased =
+        previousRevision === null || options.documentRevision > previousRevision;
       this.lastDocumentRevision = options.documentRevision;
+      if (
+        collidingRevision ||
+        revisionDecreased ||
+        foreignRefresh ||
+        options.documentRevision <= 0
+      ) {
+        this.revisionStepEligible = false;
+      } else if (revisionIncreased) {
+        this.revisionStepEligible = true;
+      }
+    } else if (previousSceneChart !== chart || previousTempo !== tempo || refreshScene) {
+      this.lastDocumentRevision = null;
+      this.revisionStepEligible = false;
     }
     this.chart = chart;
     this.updateLineBatch(chart, options.documentRevision ?? null);
@@ -1467,8 +1639,8 @@ export class Preview {
         chart,
         tempo,
         this.defaultLineColor,
-        chartChanged ? options.changedLineIndexes : undefined,
-        chartChanged ? options.noteChangeHints : undefined,
+        chartChanged ? effectiveChangedLineIndexes : undefined,
+        chartChanged ? effectiveNoteChangeHints : undefined,
         this.invalidate
           ? { maxObjects: SCENE_PATCH_MAX_OBJECTS, maxLines: SCENE_PATCH_MAX_LINES }
           : undefined,
@@ -1476,8 +1648,10 @@ export class Preview {
       sceneCompileMs = performance.now() - started;
       if (this.scene.hasDeferredCompile) {
         // A paged batch is larger than one frame's compile budget. Painting the
-        // slice now keeps the surface responsive; the next dirty frame compiles
-        // the next slice without waiting for another document revision.
+        // slice now keeps the surface responsive; bump the invalidation revision
+        // without dropping `lastDrawRequest` so the next frame bypasses heavy-frame
+        // deferral and cadence throttling while hit-test geometry stays available.
+        this.invalidationVersion += 1;
         this.invalidate?.();
       }
     }
@@ -1486,9 +1660,8 @@ export class Preview {
       this.updateSceneCollections(
         chart,
         tempo,
-        tempoChanged,
-        options.changedLineIndexes,
-        options.noteChangeHints,
+        effectiveChangedLineIndexes,
+        effectiveNoteChangeHints,
       );
       sceneCollectionsMs = performance.now() - started;
     }
@@ -1561,6 +1734,15 @@ export class Preview {
     const lines = this.scene.lines;
     const visibleNotes = this.visibleNoteBuckets;
     const visibleHolds = this.visibleHoldBuckets;
+    let runtimeShaderFrame: ShaderRuntimeFrame | null = null;
+    if (this.applyShaders && runtimeShaders.hasEnabled()) {
+      const beat = typeof tempo.beat === "function" ? tempo.beat(seconds) : 0;
+      runtimeShaderFrame = {
+        beat,
+        playing: options.playing === true,
+        rate: options.playbackRate ?? 1,
+      };
+    }
     const frame: PreviewFrame = {
       context,
       chart,
@@ -1583,6 +1765,7 @@ export class Preview {
       viewport,
       shaderEffects,
       shaderSourceRevision: this.shaderSourceRevision,
+      runtimeShaderFrame,
     };
     const {
       drawStats,

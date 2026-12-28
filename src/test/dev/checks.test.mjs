@@ -61,7 +61,7 @@ test("result inspection reports invalid requests and transaction issues", () => 
       ok: false,
       error: { code: "invalid_request", message: "limit must be positive" },
     });
-    devInspectResult("transaction.apply", {
+    devInspectResult("transaction.write.apply", {
       ok: true,
       value: {
         status: "rejected",

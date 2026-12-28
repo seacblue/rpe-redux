@@ -4,6 +4,10 @@ import { SceneRuntime } from "../../../../../../core/global/chart/runtime/scene.
 import { TimelineActivity } from "../../../../../../core/edit/timeline/activity.ts";
 import { AudioTransport } from "../../../../../../core/media/audio.ts";
 import { HitSounds } from "../../../../../../core/media/hitsounds.ts";
+import {
+  createPlaybackPositionClock,
+  type PlaybackPositionClock,
+} from "../../../../../../core/edit/playback/positionClock.ts";
 import { ProjectImages, type MediaIssue } from "../../../../../../core/media/images.ts";
 import { NOTE_SKIN_EVENT } from "../../../../../platform/noteSkinBridge.ts";
 import type { ToastContent } from "../../../../../../design/patterns/ToastHost.tsx";
@@ -17,10 +21,6 @@ import { values } from "../../../../../../core/state/values.ts";
 import { displayValues } from "../../../../settings/editorDisplaySettings.ts";
 import { readCustomBackground } from "../../../../../platform/desktop/customBackground.ts";
 import { t } from "../../../../../../i18n/index.ts";
-import {
-  collaborationPendingAssets,
-  collaborationRoomDocument,
-} from "../../../../../../core/collaboration/ui.ts";
 import { readEditorDisplaySettings } from "../../../../settings/editorDisplaySettings.ts";
 import {
   getEditorRegionSnapshot,
@@ -43,6 +43,8 @@ import missingImageUrl from "../../../../../../core/media/missing-image.png?inli
 /** Preview media, skin resources, and stage helpers for one editor mount. */
 export interface PreviewRuntime {
   readonly audio: AudioTransport;
+  /** The shared conversion between audio, chart, and visible playhead time. */
+  readonly position: PlaybackPositionClock;
   readonly hitSounds: HitSounds;
   readonly realtimePreview: Preview;
   readonly lineInfoScene: SceneRuntime;
@@ -82,13 +84,15 @@ export function createPreviewRuntime(options: {
   ui: EditorUiState;
   invalidate: () => void;
   notify(content: string | ToastContent, severity?: string, duration?: number): void;
-  /** Opens the asset drawer so a missing file can be added or relinked. */
-  openAssets(): void;
   atHome(): boolean;
   offsetSeconds(): number;
   tempo(): TempoMap;
 }): PreviewRuntime {
   const audio = new AudioTransport();
+  const position = createPlaybackPositionClock({
+    audio,
+    offsetSeconds: options.offsetSeconds,
+  });
   audio.onError = () => {
     options.notify(t("system.audio.timeStretchUnavailable"), "warning");
   };
@@ -129,6 +133,8 @@ export function createPreviewRuntime(options: {
   const previewLayers = {
     noteBatch: preview.noteBatch,
     shader: preview.shader,
+    mask: preview.mask,
+    noteFieldMask: preview.noteFieldMask,
     overlay: preview.overlay,
     display: createPreviewDisplay(
       {
@@ -245,7 +251,7 @@ export function createPreviewRuntime(options: {
     scene: lineInfoScene,
     session: () => options.session.current,
     atHome: options.atHome,
-    seconds: () => audio.time - options.offsetSeconds(),
+    seconds: position.chartSeconds,
     tempo: options.tempo,
   });
   const timelineActivity = new TimelineActivity();
@@ -261,34 +267,11 @@ export function createPreviewRuntime(options: {
       options.invalidate();
     },
     (issue: MediaIssue) => {
-      if (issue.kind !== "missing") {
+      if (issue.kind === "decode") {
         options.notify(issue.message, "warning");
-        return;
       }
-      // A room asset that is still downloading is not a missing file. The
-      // download path reloads the image when its bytes arrive. Room charts stay
-      // quiet even before the manifest arrives; required audio and background
-      // images are checked before the host creates the room.
-      if (
-        collaborationRoomDocument.get() ||
-        collaborationPendingAssets.get().includes(issue.name)
-      ) {
-        return;
-      }
-      options.notify({
-        message: issue.message,
-        level: "warning",
-        // Repeated loads of the same chart merge into this row instead of
-        // stacking, and the row keeps its first lifetime.
-        key: `media-missing:${issue.name}`,
-        actions: [
-          {
-            label: t("system.image.missingAction"),
-            dismissOnSelect: true,
-            onSelect: () => options.openAssets(),
-          },
-        ],
-      });
+      // Missing chart media is already surfaced as a fatal resource issue in
+      // the inspector. Keep the loading path quiet instead of duplicating it.
     },
     missingImageUrl,
   );
@@ -338,6 +321,7 @@ export function createPreviewRuntime(options: {
 
   return {
     audio,
+    position,
     hitSounds,
     realtimePreview,
     lineInfoScene,

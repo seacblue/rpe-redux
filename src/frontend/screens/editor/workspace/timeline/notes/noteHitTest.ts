@@ -1,7 +1,9 @@
 /** Answers which notes the field shows and which one the pointer is over. */
 import {
+  HOLD_EDGE_MIN_GRIP,
   hitTimelineNote,
   holdPartAt,
+  NOTE_HIT_PADDING,
   timelineNoteCandidates,
 } from "../../../../../../core/edit/timeline/hitTest.ts";
 import type { HoldPart } from "../../../../../../core/edit/timeline/hitTest.ts";
@@ -12,7 +14,6 @@ import type {
 import type { NoteOverlapRanks } from "../../../../../../core/edit/timeline/noteOverlap.ts";
 import type { TimelineNoteHitTestReceiver } from "../drawing/timelineReceiver.ts";
 import { noteOverlapRotation } from "./noteRotation.ts";
-import { pointerTimingEnd, pointerTimingStart } from "../interaction/timelineGestures.ts";
 
 /** Refresh one line's cached note index from the chart. */
 export function refreshIndex(
@@ -34,18 +35,34 @@ export function visible(
   return this.cache.visibleNotes(lineIndex, bottom, top);
 }
 
+/**
+ * The judge lines one pointer position can hit.
+ *
+ * A merged note field paints every selected line in one panel, so the pointer
+ * there belongs to all of them; a split field owns one line per panel, and the
+ * panel under the pointer is the only one it can reach.
+ */
+function hitLineIndices(
+  this: TimelineNoteHitTestReceiver,
+  position: TimelinePoint,
+): readonly number[] {
+  const session = this.getSession();
+  if (
+    session.multiLineActive &&
+    session.multiLineMode === "notes" &&
+    this.viewport.panelCount("notes") === 1
+  ) {
+    return session.targetLineIndices;
+  }
+  return [this.viewport.lineIndexAt(position.x, this.notesCanvas.clientWidth, "notes")];
+}
+
 /** Notes under `position` across every panel a merged note view can hit. */
 function candidates(
   this: TimelineNoteHitTestReceiver,
   position: TimelinePoint,
 ): TimelineNoteEntry[] {
-  const session = this.getSession();
-  const lineIndices =
-    session.multiLineActive &&
-    session.multiLineMode === "notes" &&
-    this.viewport.panelCount("notes") === 1
-      ? session.targetLineIndices
-      : [this.viewport.lineIndexAt(position.x, this.notesCanvas.clientWidth, "notes")];
+  const lineIndices = hitLineIndices.call(this, position);
   const entries = lineIndices.flatMap((lineIndex) => this.visible(lineIndex));
   const rotations = noteRotations.call(this, lineIndices);
   return timelineNoteCandidates(
@@ -107,13 +124,9 @@ export function hit(
   this: TimelineNoteHitTestReceiver,
   position: TimelinePoint,
 ): TimelineNoteEntry | undefined {
-  const lineIndex = this.viewport.lineIndexAt(position.x, this.notesCanvas.clientWidth, "notes");
-  const visibleStarted = pointerTimingStart();
-  const entries = this.visible(lineIndex);
-  pointerTimingEnd(visibleStarted, "hitVisibleQuery");
-  const overlapStarted = pointerTimingStart();
-  const rotations = noteRotations.call(this, [lineIndex]);
-  pointerTimingEnd(overlapStarted, "hitOverlapRanks");
+  const lineIndices = hitLineIndices.call(this, position);
+  const entries = lineIndices.flatMap((lineIndex) => this.visible(lineIndex));
+  const rotations = noteRotations.call(this, lineIndices);
   return hitTimelineNote(entries, position, {
     horizontal: (note, lineIndex) => this.viewport.noteHorizontal(note.positionX, lineIndex),
     width: (note) => this.viewport.noteWidth(note),
@@ -153,6 +166,8 @@ export function holdPart(
     position.y,
     headLength,
     tailLength,
+    HOLD_EDGE_MIN_GRIP,
+    NOTE_HIT_PADDING,
   );
 }
 

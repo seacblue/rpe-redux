@@ -46,7 +46,7 @@ export interface BrowserLifecycleBindings {
  * A browser page has no native window, file association, or drag-drop path
  * source, but it shares the route grammar with the desktop build. Applying that
  * address makes a refresh continue the destination the address names; a plain
- * load keeps the editor on the library.
+ * load keeps the editor on the Project document store.
  */
 export function bindBrowserLifecycle(bindings: BrowserLifecycleBindings): void {
   document.body.dataset.environment = "browser";

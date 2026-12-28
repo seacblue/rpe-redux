@@ -1,13 +1,14 @@
 /** Serializes document changes and tracks the revisions they coordinate. */
 
 import type { CoordinatedRevisions } from "../../contracts/revisions.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 export type { CoordinatedRevisions, DocumentRevisions } from "../../contracts/revisions.ts";
 
 export type DocumentLifecycle = "closed" | "opening" | "open";
 export type DocumentOperation = "idle" | "rescan" | "applying" | "saving";
 export type DocumentSource = "unknown" | "synced" | "external-pending" | "conflict";
-export type ChangeKind = "ui" | "history" | "code-cell" | "disk" | "save";
+export type ChangeKind = "ui" | "history" | "mcp" | "disk" | "save";
 
 export interface ChangeOrigin {
   readonly kind: string;
@@ -422,7 +423,7 @@ export function createDocumentChangeCoordinator(options: DocumentChangeCoordinat
       decision = {
         status: "rejected",
         reason: "failed",
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       };
     } finally {
       activeExecutionDepth -= 1;
@@ -602,7 +603,7 @@ export function createDocumentChangeCoordinator(options: DocumentChangeCoordinat
         return {
           status: "rejected",
           reason: "failed",
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
           error,
           state,
         } satisfies ChangeResult<T>;
@@ -628,7 +629,7 @@ export function createDocumentChangeCoordinator(options: DocumentChangeCoordinat
         return {
           status: "rejected",
           reason: "failed",
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
           state,
         } satisfies ChangeResult<void>;
       }

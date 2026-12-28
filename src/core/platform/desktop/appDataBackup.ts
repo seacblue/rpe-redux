@@ -8,14 +8,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../../../i18n/index.ts";
 import { preferences } from "../../state/preferences.ts";
-import { localService } from "../../global/library/service.ts";
+import { localService } from "../../global/documentStore/service.ts";
 import { dialogDefaultPath, rememberDialogFile } from "./dialogPath.ts";
 
 /**
  * What a bundle may carry.
  *
  * A part is the unit the user chooses: a portable build replaced by a newer one
- * usually wants `database` (settings, shortcuts, the chart library) and `themes`.
+ * usually wants `database` (settings, shortcuts, the chart documentStore) and `themes`.
  */
 export const APP_DATA_PARTS = ["database", "themes", "skins", "extensions"] as const;
 
@@ -49,7 +49,7 @@ export async function exportAppDataBackup(
 
   await preferences.flush();
   const service = await localService();
-  await service?.library.checkpoint();
+  await service?.project.checkpoint();
   return invoke<string>("export_app_backup", { path, parts });
 }
 

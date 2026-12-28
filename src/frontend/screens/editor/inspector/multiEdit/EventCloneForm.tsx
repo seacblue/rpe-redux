@@ -6,7 +6,7 @@
  * and exposes an imperative handle because the inspector creates it outside the
  * React tree.
  */
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
@@ -16,6 +16,7 @@ import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx"
 import { FieldReset } from "../../../../../design/components/field/FieldReset.tsx";
 import { EasingField } from "../../../../../design/components/easing/EasingField.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { t, type MessageKey } from "../../../../../i18n/index.ts";
 import {
   cloneChannelsFor,
@@ -24,6 +25,8 @@ import {
   type CloneChannelType,
   type CloneParameters,
 } from "../../../../../core/edit/multiEdit/parameters.ts";
+import { loadHistoryIndex } from "./historyNavigation.ts";
+import { MultiEditToolDock, type MultiEditToolAction } from "./MultiEditToolDock.tsx";
 
 /** Localized short name for each channel section. */
 const CHANNEL_LABEL_KEYS: Readonly<Record<CloneChannelType, MessageKey>> = {
@@ -44,19 +47,19 @@ export interface EventCloneFormHandle {
   selectHistory(value: string): void;
   setResult(message: string, error: boolean): void;
   setReady(ready: boolean): void;
-  setWarning(warning: string): void;
   isPreviewEnabled(): boolean;
 }
 
 interface EventCloneFormProps {
   initialValues: CloneParameters;
   defaultTargets: string;
-  eventTypes: readonly string[];
+  availableEventTypes: readonly string[];
   history: CloneParameters[];
   onReady(handle: EventCloneFormHandle): void;
   onChange(value: CloneParameters): void;
   onHistory(index: number): void;
-  onApply(): void;
+  onApply(): string | null;
+  onToolAction(action: MultiEditToolAction): void;
 }
 
 /** One labelled clone text field. */
@@ -65,12 +68,14 @@ function CloneField({
   value,
   placeholder,
   textAlign = "right",
+  inputRef,
   onChange,
 }: {
   title: string;
   value: string;
   placeholder?: string;
   textAlign?: "left" | "right";
+  inputRef?: RefObject<HTMLInputElement | null>;
   onChange(value: string): void;
 }) {
   return (
@@ -80,6 +85,7 @@ function CloneField({
       label={title}
       control={(id) => (
         <Input
+          ref={inputRef}
           id={id}
           value={value}
           placeholder={placeholder}
@@ -96,22 +102,24 @@ function CloneField({
 export function EventCloneForm({
   initialValues,
   defaultTargets,
-  eventTypes,
+  availableEventTypes,
   history,
   onReady,
   onChange,
   onHistory,
   onApply,
+  onToolAction,
 }: EventCloneFormProps) {
   const [values, setValues] = useState<CloneParameters>(() => structuredClone(initialValues));
-  const [selectedTypes, setSelectedTypes] = useState<string[]>(() => [...eventTypes]);
+  const [selectedTypes, setSelectedTypes] = useState<string[]>(() => [...availableEventTypes]);
   const [historySelection, setHistorySelection] = useState("");
   const [previewEnabled, setPreviewEnabled] = useState(false);
   const [resultMessage, setResultMessage] = useState("");
   const [resultError, setResultError] = useState(false);
   const [ready, setReady] = useState(false);
-  const [warning, setWarning] = useState("");
   const currentValues = useRef(values);
+  const targetsInput = useRef<HTMLInputElement | null>(null);
+  const incrementInput = useRef<HTMLInputElement | null>(null);
 
   /** Merge one clone draft change, persist it, and clear the history marker. */
   const update = (next: Partial<CloneParameters>) => {
@@ -159,7 +167,6 @@ export function EventCloneForm({
         setResultError(error);
       },
       setReady: (next) => setReady(next),
-      setWarning: (next) => setWarning(next),
       isPreviewEnabled: () => previewEnabled,
     }),
     [values, previewEnabled],
@@ -177,27 +184,28 @@ export function EventCloneForm({
   const historyPosition = activeIndex + 1;
   const canLoadPrevious = activeIndex > 0;
   const canLoadNext = activeIndex < currentIndex;
-  const loadHistory = (index: number) => {
-    if (index < 0 || index > currentIndex) {
-      return;
-    }
-    if (index === currentIndex) {
-      const value = currentValues.current;
-      setValues(value);
-      setHistorySelection("");
-      onChange(value);
-      return;
-    }
-    setHistorySelection(String(index));
-    onHistory(index);
-  };
+  const loadHistory = (index: number) =>
+    loadHistoryIndex({
+      index,
+      currentIndex,
+      readCurrent: () => currentValues.current,
+      applyCurrent: (value) => {
+        setValues(value);
+        setHistorySelection("");
+        onChange(value);
+      },
+      selectStoredEntry: (entryIndex) => {
+        setHistorySelection(String(entryIndex));
+        onHistory(entryIndex);
+      },
+    });
   /** Reset the draft fields while keeping the remembered keep-source choice. */
   const reset = () => {
     const next = defaultCloneParameters(defaultTargets);
     next.retainSource = values.retainSource;
     update(next);
   };
-  const applyDisabled = resultError || !ready;
+  const applyDisabled = !ready && !resultError;
 
   return (
     <div className="multi-edit-form batch-clone-form">
@@ -205,12 +213,14 @@ export function EventCloneForm({
         <CloneField
           title={t("editorPanels.multiEdit.clone.targets")}
           value={values.targets}
+          inputRef={targetsInput}
           placeholder={t("editorPanels.multiEdit.clone.targetsPlaceholder")}
           onChange={(targets) => update({ targets })}
         />
         <CloneField
           title={t("editorPanels.multiEdit.clone.increment")}
           value={values.increment}
+          inputRef={incrementInput}
           placeholder="0"
           textAlign="right"
           onChange={(increment) => update({ increment })}
@@ -299,46 +309,77 @@ export function EventCloneForm({
           )}
         />
       </FieldRows>
-      {warning !== "" && (
-        <InlineAlert tone="warning" role="status" className="batch-warning">
-          {warning}
-        </InlineAlert>
-      )}
-      {resultMessage !== "" && (
-        <InlineAlert tone="danger" role="status" className="batch-error">
+      {resultMessage !== "" && !resultError && (
+        <InlineAlert tone="success" role="status" className="batch-error">
           {resultMessage}
         </InlineAlert>
       )}
-      <div className="batch-dock">
-        <div className="batch-history" aria-label={t("editorPanels.multiEdit.history")}>
-          <IconButton
-            icon="chevronLeft"
-            size="small"
-            className="batch-history-button"
-            label={t("editorPanels.multiEdit.historyPrevious")}
-            disabled={!canLoadPrevious}
-            onClick={() => loadHistory(activeIndex - 1)}
-          />
-          <span className="batch-history-position" aria-live="polite">
-            {`${historyPosition}/${currentIndex + 1}`}
-          </span>
-          <IconButton
-            icon="chevronRight"
-            size="small"
-            className="batch-history-button"
-            label={t("editorPanels.multiEdit.historyNext")}
-            disabled={!canLoadNext}
-            onClick={() => loadHistory(activeIndex + 1)}
-          />
-        </div>
-        <div className="batch-apply redux-footer-bar">
-          <div className="redux-footer-actions">
-            <Button type="button" variant="ghost" onClick={reset}>
-              {t("editorPanels.multiEdit.clone.reset")}
-            </Button>
-            <Button type="button" variant="solid" disabled={applyDisabled} onClick={onApply}>
-              {t("editorPanels.multiEdit.clone.apply")}
-            </Button>
+      <div className="multi-edit-footer">
+        <MultiEditToolDock onAction={onToolAction} />
+        <div className="batch-dock">
+          <div className="batch-history" aria-label={t("editorPanels.multiEdit.history")}>
+            <IconButton
+              icon="chevronLeft"
+              size="small"
+              className="batch-history-button"
+              label={t("editorPanels.multiEdit.historyPrevious")}
+              disabled={!canLoadPrevious}
+              onClick={() => loadHistory(activeIndex - 1)}
+            />
+            <span className="batch-history-position" aria-live="polite">
+              {`${historyPosition}/${currentIndex + 1}`}
+            </span>
+            <IconButton
+              icon="chevronRight"
+              size="small"
+              className="batch-history-button"
+              label={t("editorPanels.multiEdit.historyNext")}
+              disabled={!canLoadNext}
+              onClick={() => loadHistory(activeIndex + 1)}
+            />
+          </div>
+          <div className="batch-apply redux-footer-bar">
+            <div className="redux-footer-actions">
+              <Button type="button" variant="ghost" onClick={reset}>
+                {t("editorPanels.multiEdit.clone.reset")}
+              </Button>
+              <Button
+                type="button"
+                variant="solid"
+                disabled={applyDisabled}
+                data-validation-state={resultError ? "incomplete" : undefined}
+                onClick={(event) => {
+                  if (resultError) {
+                    const control =
+                      resultMessage === t("editor.commands.multiEdit.clone.error.targets")
+                        ? targetsInput.current
+                        : resultMessage === t("editor.commands.multiEdit.clone.error.increment")
+                          ? incrementInput.current
+                          : null;
+                    reportValidationIssues(event.currentTarget, [
+                      {
+                        control,
+                        message: resultMessage,
+                      },
+                    ]);
+                    return;
+                  }
+                  const error = onApply();
+                  if (!error) {
+                    return;
+                  }
+                  const control =
+                    error === t("editor.commands.multiEdit.clone.error.targets")
+                      ? targetsInput.current
+                      : error === t("editor.commands.multiEdit.clone.error.increment")
+                        ? incrementInput.current
+                        : null;
+                  reportValidationIssues(event.currentTarget, [{ control, message: error }]);
+                }}
+              >
+                {t("editorPanels.multiEdit.clone.apply")}
+              </Button>
+            </div>
           </div>
         </div>
       </div>

@@ -12,6 +12,7 @@ import { extensionRegistry } from "../../extensions/runtime.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
 import { fingerprintJsonText } from "../../utils/fingerprint.ts";
 import { chartFingerprintWithLineChanges } from "../document/chartRevision.ts";
+import { checkSessionCollaborationLocks } from "../session/collaborationLockSeam.ts";
 import type { EditorSession } from "../session/session.ts";
 import type { NoteChangeHint } from "../../global/chart/runtime/noteChangeHints.ts";
 import type {
@@ -19,9 +20,11 @@ import type {
   ChartTransactionRequest,
   ChartTransactionResult,
   TransactionCommitOptions,
+  TransactionDiffSummary,
   TransactionIssue,
 } from "./contract.ts";
 import { isChartTransactionRequest } from "./contract.ts";
+import { computeTransactionDiff } from "./diff.ts";
 import {
   NOISE_LINE_FIELD,
   noiseLineSettings,
@@ -34,16 +37,19 @@ import {
   fingerprint,
   freezeIds,
   freezeIssues,
+  getTransactionOwner,
   issue,
   result,
   transactionChart,
   transactionLabel,
   type MutableTransactionState,
 } from "./apply.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 interface PlannedTransaction {
   readonly session: EditorSession;
   readonly previewId: string;
+  readonly owner?: string;
   readonly requestFingerprint: string;
   readonly beforeFingerprint: string;
   readonly afterFingerprint: string;
@@ -53,6 +59,7 @@ interface PlannedTransaction {
   readonly affectedObjectIds: readonly ChartObjectId[];
   readonly changedLineIndexes: readonly number[];
   readonly noteChangeHints: readonly NoteChangeHint[];
+  readonly diff: TransactionDiffSummary;
   readonly estimatedBytes: number;
   readonly status: "previewed" | "unchanged";
   readonly dispose: () => void;
@@ -105,10 +112,52 @@ type PlannedTransactionDraft = Omit<PlannedTransaction, "dispose">;
 type TransactionPlanOutcome =
   { readonly plan: PlannedTransactionDraft } | { readonly result: ChartTransactionResult };
 
-const previewPlans = new WeakMap<EditorSession, PlannedTransaction>();
+const previewPlans = new WeakMap<EditorSession, Map<string, PlannedTransaction>>();
+const previewPlansById = new Map<string, PlannedTransaction>();
+const previewSubscriptions = new WeakMap<EditorSession, () => void>();
 /** Charts whose complete noise-line state has already passed transaction validation. */
 const validatedNoiseCharts = new WeakSet<object>();
 let nextPreviewId = 1;
+
+/** Ownership constraints when resolving an uncommitted preview chart by id. */
+export interface PreviewTransactionLookupOptions {
+  /** Require the preview to belong to this mounted editor session. */
+  readonly session?: EditorSession | null;
+  /** Require the preview to belong to this Extension/MCP owner (or host when undefined). */
+  readonly owner?: string;
+}
+
+/**
+ * Look up the detached chart of an active, non-stale preview plan by id.
+ *
+ * Returns null when the preview id is unknown, expired, belongs to a different
+ * session or owner, or its session has moved past the fingerprint the preview
+ * was planned against.
+ */
+export function getPreviewTransactionChart(
+  previewId: string,
+  options?: PreviewTransactionLookupOptions,
+): Chart | null {
+  const plan = previewPlansById.get(previewId);
+  if (!plan) {
+    return null;
+  }
+  if (previewPlans.get(plan.session)?.get(previewId) !== plan) {
+    previewPlansById.delete(previewId);
+    return null;
+  }
+  if (options && Object.hasOwn(options, "session") && plan.session !== options.session) {
+    return null;
+  }
+  if (plan.owner !== options?.owner) {
+    return null;
+  }
+  if (fingerprint(plan.session.chart) !== plan.beforeFingerprint) {
+    clearPlan(plan.session, plan);
+    return null;
+  }
+  return plan.chart;
+}
 
 /** Report optional browser-only transaction timings without coupling the kernel to the UI. */
 function reportTransactionTiming(sample: {
@@ -143,25 +192,52 @@ function freezeNoteChangeHints(
   );
 }
 
-/** Drops one cached preview and its history subscription. */
-function clearPlan(session: EditorSession, plan = previewPlans.get(session)): void {
-  if (!plan || previewPlans.get(session) !== plan) {
+/** Drops one cached preview, or every preview for a session when no id is given. */
+function clearPlan(session: EditorSession, plan?: PlannedTransaction): void {
+  const plans = previewPlans.get(session);
+  if (!plans) {
     return;
   }
-  previewPlans.delete(session);
-  plan.dispose();
+  if (plan !== undefined) {
+    if (plans.get(plan.previewId) !== plan) {
+      return;
+    }
+    plans.delete(plan.previewId);
+    if (previewPlansById.get(plan.previewId) === plan) {
+      previewPlansById.delete(plan.previewId);
+    }
+    plan.dispose();
+  } else {
+    for (const cached of plans.values()) {
+      if (previewPlansById.get(cached.previewId) === cached) {
+        previewPlansById.delete(cached.previewId);
+      }
+      cached.dispose();
+    }
+    plans.clear();
+  }
+  if (plans.size === 0) {
+    previewPlans.delete(session);
+    const disposeSubscription = previewSubscriptions.get(session);
+    previewSubscriptions.delete(session);
+    disposeSubscription?.();
+  }
 }
 
-/** Caches a preview and clears it when the session history changes. */
+/** Caches a preview and clears all previews when the session history changes. */
 function storePlan(plan: PlannedTransactionDraft): PlannedTransaction {
-  clearPlan(plan.session);
-  const storedRef: { value?: PlannedTransaction } = {};
-  const disposeSubscription = plan.session.history.subscribe(() =>
-    clearPlan(plan.session, storedRef.value),
-  );
-  const stored: PlannedTransaction = { ...plan, dispose: disposeSubscription };
-  storedRef.value = stored;
-  previewPlans.set(plan.session, stored);
+  let plans = previewPlans.get(plan.session);
+  if (!plans) {
+    plans = new Map();
+    previewPlans.set(plan.session, plans);
+    previewSubscriptions.set(
+      plan.session,
+      plan.session.history.subscribe(() => clearPlan(plan.session)),
+    );
+  }
+  const stored: PlannedTransaction = { ...plan, dispose: () => undefined };
+  plans.set(stored.previewId, stored);
+  previewPlansById.set(stored.previewId, stored);
   return stored;
 }
 
@@ -171,12 +247,14 @@ function previewResult(
   affectedObjectIds: readonly ChartObjectId[],
   issues: readonly TransactionIssue[],
   previewId: string | null,
+  diff?: TransactionDiffSummary,
 ): ChartTransactionPreviewResult {
   return Object.freeze({
     status,
     affectedObjectIds: freezeIds(affectedObjectIds),
     issues: freezeIssues(issues),
     previewId,
+    ...(diff ? { diff } : {}),
   });
 }
 
@@ -319,6 +397,7 @@ function planChartTransaction(
       ),
     };
   }
+  const owner = getTransactionOwner(request);
   const cloneStarted = performance.now();
   const chart = transactionChart(session.chart);
   reportTransactionTiming({ stage: "plan.clone", durationMs: performance.now() - cloneStarted });
@@ -378,6 +457,37 @@ function planChartTransaction(
       durationMs: performance.now() - afterFingerprintStarted,
     });
     const changed = beforeFingerprint !== afterFingerprint;
+    const affectedIds = freezeIds(changed ? state.affected : []);
+    if (changed) {
+      const lockConflicts = checkSessionCollaborationLocks(
+        session,
+        session.chart,
+        chart,
+        affectedIds,
+      );
+      if (lockConflicts.length > 0) {
+        return {
+          result: result(
+            "rejected",
+            beforeFingerprint,
+            beforeFingerprint,
+            [],
+            lockConflicts.map((conflict) =>
+              issue(
+                "collaboration.locked",
+                undefined,
+                conflict.scope === "object" || conflict.scope === "line"
+                  ? (conflict.id as ChartObjectId)
+                  : undefined,
+                `Target ${conflict.id} is locked by collaborator ${conflict.ownerId}`,
+              ),
+            ),
+            null,
+          ),
+        };
+      }
+    }
+    const diff = computeTransactionDiff(session.chart, chart);
     const requestFingerprintStarted = performance.now();
     const requestKey = requestFingerprint(request);
     reportTransactionTiming({
@@ -400,15 +510,17 @@ function planChartTransaction(
       plan: {
         session,
         previewId: `transaction-preview-${nextPreviewId++}`,
+        ...(owner !== undefined ? { owner } : {}),
         requestFingerprint: requestKey,
         beforeFingerprint,
         afterFingerprint,
         expectedGeneration: request.expectedGeneration,
         chart,
         label: transactionLabel(request),
-        affectedObjectIds: freezeIds(changed ? state.affected : []),
+        affectedObjectIds: affectedIds,
         changedLineIndexes: Object.freeze([...state.clonedLines]),
         noteChangeHints: freezeNoteChangeHints(state.noteChangeHints),
+        diff,
         estimatedBytes: state.retainedBytes ?? 64,
         status: changed ? "previewed" : "unchanged",
       },
@@ -420,14 +532,7 @@ function planChartTransaction(
         beforeFingerprint,
         beforeFingerprint,
         [],
-        [
-          issue(
-            "chart.validation.failed",
-            undefined,
-            undefined,
-            error instanceof Error ? error.message : String(error),
-          ),
-        ],
+        [issue("chart.validation.failed", undefined, undefined, errorMessage(error))],
         null,
       ),
     };
@@ -436,7 +541,7 @@ function planChartTransaction(
 
 /** Converts a cached plan into its public preview result. */
 function previewResultFor(plan: PlannedTransaction): ChartTransactionPreviewResult {
-  return previewResult(plan.status, plan.affectedObjectIds, [], plan.previewId);
+  return previewResult(plan.status, plan.affectedObjectIds, [], plan.previewId, plan.diff);
 }
 
 /** Document replacement creates a new session; a changed chart also invalidates its old plan. */
@@ -446,19 +551,27 @@ export function previewChartTransaction(
   options: Pick<TransactionCommitOptions, "currentGeneration"> = {},
 ): ChartTransactionPreviewResult {
   if (session && isChartTransactionRequest(request)) {
-    const active = previewPlans.get(session);
+    const plans = previewPlans.get(session);
+    const active = plans
+      ? [...plans.values()].find((candidate) => {
+          const requestKey = requestFingerprint(request);
+          return (
+            candidate.beforeFingerprint === fingerprint(session.chart) &&
+            candidate.owner === getTransactionOwner(request) &&
+            requestKey !== null &&
+            candidate.requestFingerprint === requestKey
+          );
+        })
+      : undefined;
     const currentFingerprint = fingerprint(session.chart);
-    const requestKey = requestFingerprint(request);
-    if (
-      active &&
-      active.beforeFingerprint === currentFingerprint &&
-      requestKey !== null &&
-      active.requestFingerprint === requestKey
-    ) {
+    if (active) {
       return previewResultFor(active);
     }
-    if (active && active.beforeFingerprint !== currentFingerprint) {
-      clearPlan(session, active);
+    if (
+      plans &&
+      [...plans.values()].some((candidate) => candidate.beforeFingerprint !== currentFingerprint)
+    ) {
+      clearPlan(session);
     }
   }
 
@@ -497,7 +610,13 @@ export function validateChartTransaction(
       null,
     );
   }
-  return previewResult(outcome.plan.status, outcome.plan.affectedObjectIds, [], null);
+  return previewResult(
+    outcome.plan.status,
+    outcome.plan.affectedObjectIds,
+    [],
+    null,
+    outcome.plan.diff,
+  );
 }
 
 /** Consumes one cached preview after checking that its base chart is current. */
@@ -509,8 +628,8 @@ function applyPreviewTransaction(
   if (!session) {
     return result("unavailable", null, null, [], [issue("editor.unavailable")], null);
   }
-  const plan = previewPlans.get(session);
-  if (!plan || plan.previewId !== previewId) {
+  const plan = previewPlans.get(session)?.get(previewId);
+  if (!plan) {
     const currentFingerprint = fingerprint(session.chart);
     return result(
       "rejected",
@@ -554,6 +673,31 @@ function applyPreviewTransaction(
       null,
     );
   }
+  const lockConflicts = checkSessionCollaborationLocks(
+    session,
+    session.chart,
+    plan.chart,
+    plan.affectedObjectIds,
+  );
+  if (lockConflicts.length > 0) {
+    return result(
+      "rejected",
+      currentFingerprint,
+      currentFingerprint,
+      [],
+      lockConflicts.map((conflict) =>
+        issue(
+          "collaboration.locked",
+          undefined,
+          conflict.scope === "object" || conflict.scope === "line"
+            ? (conflict.id as ChartObjectId)
+            : undefined,
+          `Target ${conflict.id} is locked by collaborator ${conflict.ownerId}`,
+        ),
+      ),
+      null,
+    );
+  }
   return commitTransaction(
     session,
     plan.chart,
@@ -567,6 +711,7 @@ function applyPreviewTransaction(
       estimatedBytes: plan.estimatedBytes,
       changedLineIndexes: plan.changedLineIndexes,
       noteChangeHints: plan.noteChangeHints,
+      diff: plan.diff,
     },
   );
 }
@@ -579,8 +724,8 @@ export function cancelPreviewTransaction(
   if (!session) {
     return false;
   }
-  const plan = previewPlans.get(session);
-  if (!plan || plan.previewId !== previewId) {
+  const plan = previewPlans.get(session)?.get(previewId);
+  if (!plan) {
     return false;
   }
   clearPlan(session, plan);
@@ -601,7 +746,7 @@ export function applyChartTransaction(
     return applyPreviewTransaction(session, requestOrPreviewId, options);
   }
   if (requestOrPreviewId === undefined && session) {
-    const active = previewPlans.get(session);
+    const active = [...(previewPlans.get(session)?.values() ?? [])].at(-1);
     if (active) {
       return applyPreviewTransaction(session, active.previewId, options);
     }
@@ -641,6 +786,7 @@ export function applyChartTransaction(
       estimatedBytes: outcome.plan.estimatedBytes,
       changedLineIndexes: outcome.plan.changedLineIndexes,
       noteChangeHints: outcome.plan.noteChangeHints,
+      diff: outcome.plan.diff,
     },
   );
   reportTransactionTiming({

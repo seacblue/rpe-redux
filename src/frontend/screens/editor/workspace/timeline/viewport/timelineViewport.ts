@@ -6,6 +6,7 @@
  * assembly supplies the session and receives invalidation through its receiver.
  */
 import type { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
+import { tempoForBpmFactor } from "../../../../../../core/global/chart/timing/tempo.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import type {
   TimelinePanelLayout,
@@ -15,8 +16,7 @@ import {
   clampMultiLineWindowWidth,
   MULTI_LINE_WINDOW_WIDTH_DEFAULT,
   multiLineWidthRatio,
-  noteScaleForTimelineRatio,
-  TIMELINE_NOTE_REFERENCE_RATIO,
+  TIMELINE_NOTE_BASE_SCALE,
 } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
 import {
   clampTimelineScale,
@@ -34,6 +34,7 @@ import type { TimelineViewportReceiver } from "./timelineViewportReceiver.ts";
 import type { MultiLineScrollState } from "../multiLine/multiLineScrollBinding.ts";
 import { syncMultiLineChrome as publishMultiLineChrome } from "../multiLine/multiLineChrome.ts";
 import { multiLinePanelScale, multiLineScale } from "../multiLine/multiLinePresentation.ts";
+import { LAYOUT_REFERENCE_WIDTH } from "../../../../../../core/shell/layoutProportions.ts";
 
 type ViewportSettings = Pick<
   ReturnType<typeof readEditorDisplaySettings>["timeline"],
@@ -43,10 +44,39 @@ type ViewportSettings = Pick<
   | "scale"
   | "division"
   | "snapX"
+  | "snapY"
   | "multiLineWindowWidth"
   | "scrollSpeed"
   | "judgementOffset"
 >;
+
+type TimelineCanvasBounds = Pick<HTMLCanvasElement, "clientWidth"> & {
+  getBoundingClientRect?: () => { left: number; right: number; width: number };
+};
+
+/** Return the visible union width of the note and event timeline canvases. */
+export function timelineSurfaceWidth(
+  notesCanvas: TimelineCanvasBounds,
+  eventsCanvas: TimelineCanvasBounds,
+): number {
+  const canvases = [notesCanvas, eventsCanvas];
+  const rectangles = canvases
+    .map((canvas) => canvas.getBoundingClientRect?.())
+    .filter(
+      (rectangle): rectangle is { left: number; right: number; width: number } =>
+        rectangle !== undefined &&
+        Number.isFinite(rectangle.left) &&
+        Number.isFinite(rectangle.right),
+    );
+  if (rectangles.length > 0) {
+    const left = Math.min(...rectangles.map((rectangle) => rectangle.left));
+    const right = Math.max(...rectangles.map((rectangle) => rectangle.right));
+    if (right > left) {
+      return right - left;
+    }
+  }
+  return canvases.reduce((width, canvas) => width + Math.max(0, canvas.clientWidth), 0);
+}
 
 /** Return the local beat delta represented by one pixel at a timeline origin. */
 export function beatsPerPixelAtOrigin(
@@ -58,8 +88,9 @@ export function beatsPerPixelAtOrigin(
   if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(origin)) {
     return Number.POSITIVE_INFINITY;
   }
-  const originSeconds = tempo.seconds(origin);
-  const nextBeat = tempo.beat(originSeconds + 1 / scale);
+  const localTempo = tempoForBpmFactor(tempo, factor);
+  const originSeconds = localTempo.seconds(origin);
+  const nextBeat = localTempo.beat(originSeconds + 1 / scale);
   const delta = nextBeat - origin;
   return Number.isFinite(delta) && delta > 0 ? delta : Number.POSITIVE_INFINITY;
 }
@@ -76,7 +107,8 @@ export function minimumTimelineBeatAtTop(
     ? Math.max(Number.EPSILON, scale)
     : TIMELINE_SCALE_DEFAULT;
   const span = Math.max(0, height - judgementOffset) / safeScale;
-  return tempo.beat(tempo.seconds(0) - span);
+  const localTempo = tempoForBpmFactor(tempo, factor);
+  return localTempo.beat(localTempo.seconds(0) - span);
 }
 
 /** Identifies the owner that is allowed to update the timeline origin. */
@@ -94,6 +126,7 @@ export class TimelineViewport {
   scale = TIMELINE_SCALE_DEFAULT;
   division = 4;
   snapX = true;
+  snapY = true;
   gridCount = 11;
   originalPanelWidth = 0;
   exclusiveRatio = 0.75;
@@ -187,10 +220,27 @@ export class TimelineViewport {
     this.playbackOwnsOrigin = false;
   }
 
-  /** Drop geometry that belongs to the previous timeline presentation mode. */
+  /**
+   * Drop geometry that belongs to the previous timeline presentation mode.
+   *
+   * The per-area horizontal position survives: it is the user's view state, so
+   * closing multi-line editing or switching the visible field and returning
+   * must resume the same panels. Only the scrollbar's frame projection is
+   * cleared here; the next paint republishes it from the stored position.
+   */
   resetModeState(): void {
     this.originalPanelWidth = 0;
     this.columnGap = undefined;
+    this.multiLineScrollState.snapshot.set({ visible: false, max: "0", value: "0" });
+  }
+
+  /**
+   * Drop the multi-line horizontal position for a different document.
+   *
+   * The position belongs to one chart's editing session: switching the visible
+   * field keeps it, while a newly installed document starts at the left edge.
+   */
+  resetMultiLineScroll(): void {
     this.multiLineScroll = { notes: 0, events: 0 };
     this.multiLineScrollState.snapshot.set({ visible: false, max: "0", value: "0" });
   }
@@ -219,6 +269,7 @@ export class TimelineViewport {
       scale,
       division,
       snapX,
+      snapY,
       multiLineWindowWidth,
       scrollSpeed,
       judgementOffset,
@@ -230,6 +281,7 @@ export class TimelineViewport {
       scale: clampTimelineScale(scale),
       division,
       snapX,
+      snapY,
       multiLineWindowWidth: clampMultiLineWindowWidth(multiLineWindowWidth),
       scrollSpeed,
       judgementOffset,
@@ -247,9 +299,9 @@ export class TimelineViewport {
   panelLayout(area: TimelineArea): TimelinePanelLayout {
     const session = this.getSession();
     const count = this.panelCount(area);
-    // Event windows separate at one eighth of a window; note panels keep their
-    // narrower surface gap. Both values still come from this layout.
-    const gapRatio = area === "events" ? 1 / 8 : 0.04;
+    // Note and event windows share one surface gap so their panel widths stay
+    // identical when the same multi-line selection is shown in either mode.
+    const gapRatio = 0.04;
     return {
       active: session.multiLineActive,
       count,
@@ -264,17 +316,12 @@ export class TimelineViewport {
     };
   }
 
-  /**
-   * Scale inputs for one area.
-   *
-   * `factor` is accepted for existing callers but no longer scales time; every
-   * line follows the chart's global BPM grid.
-   */
+  /** Scale inputs for one line's local BPM axis. */
   scaleConfig(factor = this.factor): TimelineScale {
-    void factor;
+    const safeFactor = Number.isFinite(factor) && factor > 0 ? factor : 1;
     return {
       origin: this.origin,
-      factor: 1,
+      factor: safeFactor,
       scale: this.scale,
       judgementOffset: this.judgementOffset,
     };
@@ -337,14 +384,11 @@ export class TimelineViewport {
       : beatsPerPixelAtOrigin(this.tempo, this.origin, this.scale, this.factor);
   }
 
-  /**
-   * Retained time-scale accessor.
-   *
-   * Every line now shares the chart's global BPM grid, so this is always 1.
-   * Kept as a getter so existing scale/geometry callers keep a single seam.
-   */
+  /** BPM factor of the currently selected line. */
   get factor(): number {
-    return 1;
+    const line = this.getSession().chart.judgeLineList?.[this.getSession().lineIndex];
+    const factor = Number(line?.bpmfactor ?? 1);
+    return Number.isFinite(factor) && factor > 0 ? factor : 1;
   }
 
   /** Height of the canvas that currently paints the active area. */
@@ -394,15 +438,9 @@ export class TimelineViewport {
     return minimum === -Infinity ? 0 : minimum;
   }
 
-  /** Note scale adapted to the timeline width, with 50% as the authored reference. */
+  /** Note scale adapted to the actual timeline canvas width and vertical zoom. */
   get renderNoteScale(): number {
     const session = this.getSession();
-    const eventsVisible = this.eventsCanvas.clientWidth > 0;
-    const timelineRatio = eventsVisible
-      ? TIMELINE_NOTE_REFERENCE_RATIO
-      : session.multiLineActive && session.multiLineMode === "notes" && !session.multiLineMerge
-        ? 1
-        : this.exclusiveRatio;
     const panelScale =
       session.notesMode === "multi"
         ? multiLinePanelScale(
@@ -411,7 +449,12 @@ export class TimelineViewport {
             true,
           )
         : 1;
-    return noteScaleForTimelineRatio(this.noteScale, timelineRatio) * panelScale;
+    return (
+      this.noteScale *
+      (timelineSurfaceWidth(this.notesCanvas, this.eventsCanvas) / LAYOUT_REFERENCE_WIDTH) *
+      panelScale *
+      TIMELINE_NOTE_BASE_SCALE
+    );
   }
 
   /**

@@ -12,6 +12,7 @@ import { Select } from "../../../../../design/components/select/Select.tsx";
 import { SliderField } from "../../../../../design/components/slider/SliderField.tsx";
 import { bundledToolStatus } from "../../../../../core/platform/desktop/bundledTools.ts";
 import { showToast } from "../../../../../design/patterns/ToastHost.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { useEditorRuntime } from "../runtime/composition/EditorRuntime.tsx";
 import { bindInspectorLifecycle } from "../../inspector/controller.ts";
@@ -121,6 +122,9 @@ export function RecordingPanel() {
   // feature as unavailable instead of failing after the destination is chosen.
   const [encoderMissing, setEncoderMissing] = useState(false);
   const controller = useRef<AbortController | null>(null);
+  const startTimeInput = useRef<HTMLInputElement>(null);
+  const endTimeInput = useRef<HTMLInputElement>(null);
+  const exportButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -187,6 +191,11 @@ export function RecordingPanel() {
   const audioDuration = runtime?.audio.buffer?.duration ?? 0;
   const startSeconds = start;
   const endSeconds = end;
+  const rangeIncomplete =
+    runtime?.audio.buffer?.duration !== undefined &&
+    (startSeconds < 0 ||
+      endSeconds <= startSeconds ||
+      endSeconds > runtime.audio.buffer.duration + 1e-6);
   const estimatedSeconds = Math.max(0, endSeconds - startSeconds);
   const estimate = estimateRecording({
     width: estimateSize.width,
@@ -230,7 +239,7 @@ export function RecordingPanel() {
   };
 
   /** Captures the chart, asks for a destination, and queues the recording job. */
-  const run = async () => {
+  const run = async (anchor: HTMLElement | null = exportButton.current) => {
     if (!runtime || controller.current) {
       return;
     }
@@ -248,7 +257,19 @@ export function RecordingPanel() {
       songDuration !== undefined &&
       (startSeconds < 0 || endSeconds <= startSeconds || endSeconds > songDuration + 1e-6)
     ) {
-      setError(t("editor.recording.invalid"));
+      const controls = [
+        ...(startSeconds < 0 ? [startTimeInput.current] : []),
+        ...(endSeconds <= startSeconds || endSeconds > songDuration + 1e-6
+          ? [endTimeInput.current]
+          : []),
+      ].filter((control): control is HTMLInputElement => control !== null);
+      reportValidationIssues(
+        anchor,
+        (controls.length > 0 ? controls : [anchor]).map((control) => ({
+          control,
+          message: t("editor.recording.invalid"),
+        })),
+      );
       return;
     }
     const { width, height } = recordingDimensions(ratio, resolution, customWidth, customHeight);
@@ -569,6 +590,9 @@ export function RecordingPanel() {
           control={(id) => (
             <RecordingTimeField
               id={id}
+              inputRef={(node) => {
+                startTimeInput.current = node;
+              }}
               value={startSeconds}
               max={endSeconds}
               disabled={busy}
@@ -583,6 +607,9 @@ export function RecordingPanel() {
           control={(id) => (
             <RecordingTimeField
               id={id}
+              inputRef={(node) => {
+                endTimeInput.current = node;
+              }}
               value={endSeconds}
               max={audioDuration}
               disabled={busy}
@@ -613,7 +640,12 @@ export function RecordingPanel() {
               {t("editor.recording.cancel")}
             </Button>
           ) : (
-            <Button variant="solid" onClick={() => void run()}>
+            <Button
+              ref={exportButton}
+              variant="solid"
+              data-validation-state={rangeIncomplete ? "incomplete" : undefined}
+              onClick={(event) => void run(event.currentTarget)}
+            >
               {t("editor.recording.export")}
             </Button>
           )}

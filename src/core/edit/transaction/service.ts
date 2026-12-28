@@ -6,11 +6,15 @@
 import type {
   ChartTransactionPreviewResult,
   ChartTransactionResult,
+  TransactionApplyInput,
   TransactionHistoryResult,
   TransactionHistoryState,
+  TransactionUndoOptions,
 } from "./contract.ts";
+import { MCP_HISTORY_ORIGIN } from "../../mcp/constants.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
 import type { EditorSession } from "../session/session.ts";
+import { selectiveUndo } from "../session/selectiveUndo.ts";
 import { chartFingerprint } from "../document/chartRevision.ts";
 import {
   applyChartTransaction,
@@ -67,8 +71,15 @@ function createTransactionApi(host: TransactionApiHost) {
   };
   return {
     version: 1,
-    apply(requestOrPreviewId?: unknown, previewId?: string): ChartTransactionResult {
-      return applyChartTransaction(host.session(), requestOrPreviewId, previewId, {
+    apply(input: TransactionApplyInput): ChartTransactionResult {
+      const isObject = typeof input === "object" && input !== null;
+      const requestOrPreviewId =
+        isObject && "previewId" in input
+          ? input.previewId
+          : isObject && "request" in input
+            ? input.request
+            : null;
+      return applyChartTransaction(host.session(), requestOrPreviewId, undefined, {
         currentGeneration: host.revision?.().generation ?? 0,
       });
     },
@@ -83,11 +94,143 @@ function createTransactionApi(host: TransactionApiHost) {
     history(): TransactionHistoryState {
       return historyOf(host.session());
     },
-    undo(): TransactionHistoryResult {
-      return travel("undo");
+    undo(options: TransactionUndoOptions = {}): TransactionHistoryResult {
+      const hasSelector =
+        options.entryId !== undefined ||
+        options.requestId !== undefined ||
+        options.clientId !== undefined;
+      return hasSelector ? this.undoSelected(options) : travel("undo");
     },
     redo(): TransactionHistoryResult {
       return travel("redo");
+    },
+    undoSelected(options: TransactionUndoOptions = {}): TransactionHistoryResult {
+      const session = host.session();
+      if (!session || !session.editable) {
+        return {
+          changed: false,
+          beforeFingerprint: session ? chartFingerprint(session.chart) : "",
+          afterFingerprint: session ? chartFingerprint(session.chart) : "",
+          history: historyOf(session),
+          status: "unavailable",
+        };
+      }
+      const beforeFingerprint = chartFingerprint(session.chart);
+      const stack = session.history.undoStack;
+      const entryId = options.entryId;
+      const requestId = options.requestId;
+      const clientId = options.clientId;
+      let targetIndex = -1;
+
+      const matchesRequestId = (
+        origin: { readonly requestId?: string; readonly cellId?: string } | undefined,
+      ): boolean =>
+        requestId === undefined || origin?.requestId === requestId || origin?.cellId === requestId;
+
+      const matchesClientId = (origin: { readonly clientId?: string } | undefined): boolean =>
+        clientId === undefined || origin?.clientId === clientId;
+
+      const isOwnCollaborativeEntry = (
+        origin: { readonly clientId?: string } | undefined,
+      ): boolean =>
+        !session.collaborationActive || origin?.clientId === session.collaborationActorId;
+
+      if (entryId !== undefined) {
+        if (!Number.isSafeInteger(entryId) || entryId <= 0) {
+          return {
+            changed: false,
+            beforeFingerprint,
+            afterFingerprint: beforeFingerprint,
+            history: historyOf(session),
+            status: "rejected",
+          };
+        }
+        const index = stack.findIndex((entry) => entry.id === entryId);
+        const entry = index >= 0 ? stack[index] : undefined;
+        if (
+          !entry ||
+          entry.origin?.kind !== MCP_HISTORY_ORIGIN ||
+          entry.origin?.remote === true ||
+          entry.origin?.compensated ||
+          !isOwnCollaborativeEntry(entry.origin) ||
+          !matchesRequestId(entry.origin) ||
+          !matchesClientId(entry.origin)
+        ) {
+          return {
+            changed: false,
+            beforeFingerprint,
+            afterFingerprint: beforeFingerprint,
+            history: historyOf(session),
+            status: "rejected",
+          };
+        }
+        targetIndex = index;
+      } else {
+        for (let index = stack.length - 1; index >= 0; index -= 1) {
+          const entry = stack[index];
+          if (
+            entry.origin?.kind !== MCP_HISTORY_ORIGIN ||
+            entry.origin?.remote === true ||
+            entry.origin?.compensated ||
+            !isOwnCollaborativeEntry(entry.origin)
+          ) {
+            continue;
+          }
+          if (!matchesRequestId(entry.origin) || !matchesClientId(entry.origin)) {
+            continue;
+          }
+          targetIndex = index;
+          break;
+        }
+      }
+
+      if (targetIndex < 0) {
+        return {
+          changed: false,
+          beforeFingerprint,
+          afterFingerprint: beforeFingerprint,
+          history: historyOf(session),
+          status: "unavailable",
+        };
+      }
+
+      const target = stack[targetIndex];
+      const isTopEntry = targetIndex === stack.length - 1;
+      const outcome = selectiveUndo(session, target.id, `Undo AI: ${target.label}`);
+      if (outcome.status === "committed") {
+        return {
+          changed: true,
+          beforeFingerprint,
+          afterFingerprint: chartFingerprint(session.chart),
+          history: historyOf(session),
+          status: "committed",
+          entryId: outcome.entryId,
+        };
+      }
+      // Structural line changes at the top of the solo stack cannot 3-way merge
+      // in selectiveUndo; fall back to a normal undo only when no human edits
+      // sit above the AI transaction.
+      if (outcome.status === "conflict" && isTopEntry && !session.collaborationActive) {
+        const undone = session.travel("undo");
+        return {
+          changed: undone,
+          beforeFingerprint,
+          afterFingerprint: chartFingerprint(session.chart),
+          history: historyOf(session),
+          status: undone ? "committed" : "rejected",
+          ...(undone ? { entryId: target.id } : {}),
+        };
+      }
+      return {
+        changed: false,
+        beforeFingerprint,
+        afterFingerprint: chartFingerprint(session.chart),
+        history: historyOf(session),
+        status: outcome.status,
+        ...(outcome.status === "conflict"
+          ? { conflictPaths: Object.freeze([...outcome.paths]) }
+          : {}),
+      };
     },
   };
 }

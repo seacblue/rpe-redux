@@ -31,7 +31,7 @@ import {
 } from "../../../../../core/edit/state/visibility.ts";
 import { assetPath, resourceReferences } from "../../../../../core/global/document/resources.ts";
 import type { AssetMap } from "../../../../../core/global/document/types.ts";
-import { serverOrigin } from "../../../../../core/global/library/client.ts";
+import { serverOrigin } from "../../../../../core/global/documentStore/client.ts";
 import { getDrawerState, subscribeDrawer } from "../../../../chrome/drawer/drawerPanes.ts";
 import { getWorkspaceModeState } from "../container/workspaceModes.ts";
 import { preferences, PREFERENCE_SECTIONS } from "../../../../../core/state/preferences.ts";
@@ -94,7 +94,11 @@ import {
   subscribeToEditorRegions,
 } from "../runtime/commands/viewControls.ts";
 import { BUILD_APP_VERSION } from "../../../../../core/platform/buildInfo.ts";
+import { MCP_HISTORY_ORIGIN } from "../../../../../core/mcp/constants.ts";
 import { changeLockKeys } from "../../../../../core/collaboration/changes.ts";
+import { bindCollaborationLockChecker } from "../../../../../core/collaboration/lockCheck.ts";
+import { bindDocumentAssetSync } from "../../../../../core/collaboration/documentAssetSync.ts";
+import { editorDocumentId } from "../../../../../core/edit/state/publishedValues.ts";
 import { randomToken, sha256Hex } from "../../../../../core/collaboration/digest.ts";
 import type {
   CollaborationProfile,
@@ -146,6 +150,7 @@ import {
   type CollaborationHostMode,
   type CollaborationSettings,
 } from "./collaborationSettings.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 export type { CollaborationHostMode, CollaborationSettings } from "./collaborationSettings.ts";
 
 const DEFAULT_SETTINGS: CollaborationSettings = Object.freeze({
@@ -168,7 +173,7 @@ function localRoomServerUrl(): string {
  * Prefer the requested host transport, falling back to the LAN bridge when this
  * build carries no Cloudflare Tunnel client.
  *
- * Hosting keeps working without the pinned download; the warning notice explains
+ * Hosting keeps working without the release-resolved download; the warning notice explains
  * why the invitation carries a local address instead of a public one.
  */
 async function resolveHostMode(mode: CollaborationHostMode): Promise<CollaborationHostMode> {
@@ -526,8 +531,8 @@ async function localAssetBytes(
   return (await assets.read?.(path)) ?? null;
 }
 
-/** Read one local-library blob by content hash, or null when it is absent. */
-async function localLibraryAssetByHash(hash: string): Promise<Uint8Array | null> {
+/** Read one local document-store blob by content hash, or null when it is absent. */
+async function localDocumentAssetByHash(hash: string): Promise<Uint8Array | null> {
   try {
     const response = await fetch(`${serverOrigin()}/api/assets/${encodeURIComponent(hash)}`, {
       cache: "no-store",
@@ -588,7 +593,7 @@ async function publishChartAssets(
       return true;
     }
     // Joining or committing the chart only fills gaps; replacing a room
-    // resource requires an explicit asset-library edit, so a stale local copy
+    // resource requires an explicit asset store edit, so a stale local copy
     // cannot win a race against a remote replacement.
     if (existing && !allowReplace) {
       return true;
@@ -659,9 +664,9 @@ async function requestChartAssets(
     if (bytes && (await sha256Hex(bytes)) === expected) {
       continue;
     }
-    const libraryBytes = await localLibraryAssetByHash(expected);
-    if (libraryBytes && (await sha256Hex(libraryBytes)) === expected) {
-      document.adoptAsset(name, libraryBytes);
+    const documentStoreBytes = await localDocumentAssetByHash(expected);
+    if (documentStoreBytes && (await sha256Hex(documentStoreBytes)) === expected) {
+      document.adoptAsset(name, documentStoreBytes);
       continue;
     }
     missing.push(name);
@@ -831,6 +836,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
                 affectedObjectIds: pending.affectedObjectIds,
                 ...(pending.undoOf ? { undoOf: pending.undoOf } : {}),
                 ...(pending.lockIds?.length ? { lockIds: pending.lockIds } : {}),
+                ...(pending.originKind ? { originKind: pending.originKind } : {}),
                 message,
                 code,
               },
@@ -1172,7 +1178,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
           }
         } catch (error) {
           const message = t("workspace.collaboration.hostFailed", {
-            detail: error instanceof Error ? error.message : String(error),
+            detail: errorMessage(error),
           });
           const progress = collaborationProgress.get();
           if (progress.visible && !progress.ready) {
@@ -1209,7 +1215,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
 
   // Resume the last joined room from the welcome page. A guest has no local
   // document after a restart, so the welcome snapshot adopts the room chart and
-  // its assets instead of replacing a library file.
+  // its assets instead of replacing a Project document.
   useEffect(() => {
     const stored = storedGuestSession.current;
     const client = clientRef.current;
@@ -1335,7 +1341,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       showToast(
         t("editor.app.notice.backupFailed", {
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         }),
         "warning",
       );
@@ -1367,7 +1373,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
   /**
    * Replaces the joined guest's document with the room chart.
    *
-   * The room chart gets a temporary title and no local file or library target.
+   * The room chart gets a temporary title and no local file or Project target.
    * It stays a room document until the guest leaves; saves are refused and any
    * recovery draft from the previous document remains owned by that document.
    */
@@ -1453,7 +1459,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     collaborationPendingAssets.set([]);
     sessionRuntime.current.setCollaborationAccess(false, false);
     // The adopted document is the guest's temporary room copy. Drop it so a
-    // later local save cannot turn it into a permanent library chart.
+    // later local save cannot turn it into a permanent Project document.
     if (adopted) {
       contextRef.current.documentRuntime?.discardDocument();
     }
@@ -1466,12 +1472,12 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
   };
 
   /**
-   * Ends the room for a return to the library.
+   * Ends the room for a return to the Project list.
    *
    * A host owns the room's lifetime, so the room closes and every member is
    * disconnected. A guest or a connection that has not completed simply leaves.
    */
-  const exitRoomForLibrary = () => {
+  const exitRoomForProjectList = () => {
     const current = stateCell.get();
     if (roomExitClosesRoom(current)) {
       clientRef.current?.closeRoom();
@@ -1480,16 +1486,16 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     }
     finishRoomExit();
   };
-  const exitRoomForLibraryRef = useRef(exitRoomForLibrary);
+  const exitRoomForProjectListRef = useRef(exitRoomForProjectList);
   // The provider republishes the latest closure after every render; the seam
   // itself binds once so workspace navigation can reach it before React state.
   useEffect(() => {
-    exitRoomForLibraryRef.current = exitRoomForLibrary;
+    exitRoomForProjectListRef.current = exitRoomForProjectList;
   });
   useEffect(
     () =>
       bindCollaborationRoomExit({
-        exitForLibrary: () => exitRoomForLibraryRef.current(),
+        exitForProjectList: () => exitRoomForProjectListRef.current(),
       }),
     [],
   );
@@ -1588,7 +1594,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
           assertChart(chart);
           parsed = normalizeChartObjectIds(chart);
         } catch (error) {
-          const detail = error instanceof Error ? error.message : String(error);
+          const detail = errorMessage(error);
           const message = t("workspace.collaboration.invalidSnapshot", { detail });
           if (collaborationProgress.get().visible) {
             failProgress(message);
@@ -1712,6 +1718,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
                   clientId: message.actorId,
                   requestId: message.transactionId,
                   ...(message.undoOf ? { undoOf: message.undoOf } : {}),
+                  ...(message.originKind ? { kind: message.originKind } : {}),
                 })
               ) {
                 showNotice(t("workspace.collaboration.applyFailed"), "error");
@@ -1916,7 +1923,11 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
           continue;
         }
         lastId = entry.id;
-        if (entry.origin?.kind === "collaboration-remote" || !stateNow.roomId) {
+        if (
+          entry.origin?.kind === "collaboration-remote" ||
+          entry.origin?.remote === true ||
+          !stateNow.roomId
+        ) {
           continue;
         }
         const changes = diffCharts(entry.before, entry.after);
@@ -1929,6 +1940,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
           affectedObjectIds: entry.affectedObjectIds.map((id) => String(id)),
           transactionId: historyTransactionId(entry),
           ...(entry.origin?.undoOf ? { undoOf: entry.origin.undoOf } : {}),
+          ...(entry.origin?.kind === MCP_HISTORY_ORIGIN ? { originKind: entry.origin.kind } : {}),
         };
         const publish = chartChangesMayAffectAssets(changes)
           ? publishChartAssets(
@@ -1972,20 +1984,76 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
         });
       }
     };
+    const bindLockCheck = (target: EditorSession) =>
+      bindCollaborationLockChecker(target, () => clientRef.current?.state.get() ?? stateCell.get());
     let unsubscribeHistory = session.history.subscribe(onHistory);
+    let unsubscribeLockCheck = bindLockCheck(session);
     const unsubscribeSession = sessionRuntime.subscribe(() => {
       unsubscribeHistory();
+      unsubscribeLockCheck();
       session = sessionRuntime.current;
       lastId = baselineId(session);
       unsubscribeHistory = session.history.subscribe(onHistory);
+      unsubscribeLockCheck = bindLockCheck(session);
       applyRole(session, clientRef.current?.state.get() ?? stateCell.get());
     });
     applyRole(session, stateCell.get());
     return () => {
       unsubscribeHistory();
+      unsubscribeLockCheck();
       unsubscribeSession();
     };
   }, [sessionRuntime, stateCell, rememberUnsent]);
+
+  // Publish AI-initiated Project asset additions to an active collaboration
+  // room even before a chart transaction references the new resource.
+  useEffect(() => {
+    return bindDocumentAssetSync({
+      activeProjectId: () => editorDocumentId.get(),
+      uploadRoomAsset: async (name, bytes) => {
+        const client = clientRef.current;
+        if (!client) {
+          return;
+        }
+        const stateNow = client.state.get();
+        if (
+          stateNow.status !== "connected" ||
+          !stateNow.roomId ||
+          !canPerform(stateNow.role, "upload-asset")
+        ) {
+          return;
+        }
+        const existing = stateNow.assets.find((asset) => asset.name === name);
+        if (!canPublishAsset(stateNow.role, existing !== undefined)) {
+          return;
+        }
+        const inFlight = uploading.current.get(name);
+        if (inFlight) {
+          await inFlight;
+          return;
+        }
+        const task = (async () => {
+          try {
+            await client.uploadAsset(name, bytes);
+            return true;
+          } catch {
+            return false;
+          } finally {
+            uploading.current.delete(name);
+          }
+        })();
+        uploading.current.set(name, task);
+        const ok = await task;
+        if (!ok) {
+          showToast({
+            message: t("workspace.collaboration.assetUploadFailed"),
+            level: "error",
+            source: "collaboration",
+          });
+        }
+      },
+    });
+  }, []);
 
   useEffect(() => {
     applyRole(sessionRuntime.current, stateCell.get());
@@ -2050,7 +2118,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     });
   }, [sessionRuntime, state.assets, state.role, state.roomId, state.status]);
 
-  // A local asset-library edit is explicit: it may replace room bytes and is
+  // A local asset store edit is explicit: it may replace room bytes and is
   // pushed asynchronously so an in-progress chart edit is never blocked.
   useEffect(() => {
     const revision = collaborationAssetRevision.get();
@@ -2356,7 +2424,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
         void invoke("release_collab_session").catch(() => undefined);
       }
       setStartingRoom(false);
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = errorMessage(error);
       if (attempt === roomAttempt.current && collaborationProgress.get().visible) {
         failProgress(t("workspace.collaboration.hostFailed", { detail }));
       } else {
@@ -2518,6 +2586,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
         affectedObjectIds: item.affectedObjectIds,
         transactionId: item.transactionId,
         ...(item.undoOf ? { undoOf: item.undoOf } : {}),
+        ...(item.originKind ? { originKind: item.originKind } : {}),
         ...(lockIds.length ? { lockIds } : {}),
       },
       { locksHeld: connected },
@@ -2537,7 +2606,7 @@ export function CollaborationProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       showToast(
         t("workspace.collaboration.invalidRemoteChange", {
-          detail: error instanceof Error ? error.message : String(error),
+          detail: errorMessage(error),
         }),
         "error",
       );

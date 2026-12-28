@@ -47,8 +47,8 @@ function tree() {
 }
 
 export default {
-  async activate(context) {
-    panel = context.ui.registerPanel({
+  async activate(redux) {
+    panel = redux.ui.registerPanel({
       id: "main",
       tree: tree(),
       onEvent(event) {
@@ -59,14 +59,14 @@ export default {
       },
     });
 
-    const sidebar = context.ui.registerSidebar({
+    const sidebar = redux.ui.registerSidebar({
       id: "open-main",
       panelId: "main",
       icon: { name: "sliders", label: "示例工具" },
       order: 900,
     });
 
-    const action = await context.api.toolbar.register({
+    const action = await redux.toolbar.register({
       kind: "action",
       id: "open-tools",
       row: 2,
@@ -78,7 +78,7 @@ export default {
       presentation: "iconText",
       async run() {
         panel.update(tree());
-        await context.api.sidebar.open("open-main");
+        await redux.sidebar.open("open-main");
       },
     });
 
@@ -104,18 +104,18 @@ const CONFIG_KEY = "config";
 const CONFIG_VERSION = 1;
 
 export default {
-  async activate(context) {
-    const navigation = await context.api.settings.registerNavigation({
+  async activate(redux) {
+    const navigation = await redux.settings.registerNavigation({
       key: "tools",
-      label: context.i18n.key({ key: "settings.page" }),
+      label: redux.i18n.key({ key: "settings.page" }),
       icon: "sliders",
       order: 920,
     });
 
-    const rows = await context.api.settings.registerSetting({
+    const rows = await redux.settings.registerSetting({
       key: "quality",
       navigation: "tools",
-      group: context.i18n.key({ key: "settings.group" }),
+      group: redux.i18n.key({ key: "settings.group" }),
       label: { key: "settings.quality.label" },
       description: { key: "settings.quality.description" },
       control: "range",
@@ -126,12 +126,12 @@ export default {
       unit: "%",
     });
 
-    context.scripts.register({
+    redux.scripts.register({
       id: "save",
       label: "保存当前配置",
       async run({ ui }) {
-        const quality = await context.api.values.byId.get("quality");
-        await context.storage.setJSON(CONFIG_KEY, {
+        const quality = await (await redux.values.getHandle("quality")).get();
+        await redux.storage.setJSON(CONFIG_KEY, {
           version: CONFIG_VERSION,
           data: { quality },
         });
@@ -139,16 +139,16 @@ export default {
       },
     });
 
-    context.scripts.register({
+    redux.scripts.register({
       id: "load",
       label: "载入上次配置",
       async run({ ui }) {
-        const stored = await context.storage.getJSON(CONFIG_KEY);
+        const stored = await redux.storage.getJSON(CONFIG_KEY);
         if (!stored || stored.version !== CONFIG_VERSION) {
           ui.notice("没有可载入的配置", { level: "info" });
           return;
         }
-        await context.api.values.byId.set("quality", stored.data.quality);
+        await (await redux.values.getHandle("quality")).set(stored.data.quality);
         ui.notice(`已载入质量 ${stored.data.quality}%`, { level: "success" });
       },
     });
@@ -161,7 +161,7 @@ export default {
 };
 ```
 
-设置行负责用户可见的配置，`api.values.byId` 读写同一个值；`getJSON` 缺失或损坏时返回 `null`，版本字段用于以后迁移。
+设置行负责用户可见的配置，`api.values.getHandle` 读写同一个值；`getJSON` 缺失或损坏时返回 `null`，版本字段用于以后迁移。
 
 ## 示例三：事务写入谱面
 
@@ -171,8 +171,8 @@ export default {
 
 ```js
 export default {
-  activate(context) {
-    context.scripts.register({
+  activate(redux) {
+    redux.scripts.register({
       id: "shift-right",
       label: "选区右移 10",
       parameters: {
@@ -199,7 +199,7 @@ export default {
           return;
         }
 
-        const lines = await api.chart.readAll("lines");
+        const lines = await api.chart.read("lines");
         if (!lines.ok) {
           ui.notice(lines.error.message, { level: "error" });
           return;
@@ -218,7 +218,7 @@ export default {
 
         if (updates.length === 0) return;
 
-        const applied = await api.transaction.apply({
+        const applied = await api.transaction.write.apply({ request: {
           label: "Shift notes",
           notes: { update: updates },
         });
@@ -238,4 +238,4 @@ export default {
 };
 ```
 
-谱面写入只需要一次 `transaction.apply(request)`。只有需要让用户先确认差异时才用 `transaction.preview`；提交前谱面发生变化时 `apply` 返回 `conflict`，分页 `chart.read` 使用旧游标时返回 `stale_read`。相关接口见左侧 **API** 树与[谱面操作](place-note.md)。
+谱面写入只需要一次 `transaction.write.apply({ request })`。只有需要让用户先确认差异时才用 `transaction.write.preview`；提交前谱面发生变化时 `apply` 返回 `conflict`，分页 `chart.read` 使用旧游标时返回 `stale_read`。相关接口见左侧 **API** 树与[谱面操作](place-note.md)。

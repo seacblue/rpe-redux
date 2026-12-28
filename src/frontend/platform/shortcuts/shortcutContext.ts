@@ -18,11 +18,12 @@ export function readShortcutContext(target: EventTarget | null): ShortcutContext
   const modal = getModalShortcutContext();
   const element = target instanceof Element ? target : null;
   const textEntry = isTextEntry(element);
+  const popupOpen = Boolean(getPopup());
   const surface = textEntry
     ? "text"
     : element?.closest('[role="menu"], [role="menubar"]')
       ? "menu"
-      : getPopup() || isShortcutBlockingSurface(element)
+      : popupOpen || isShortcutBlockingSurface(element)
         ? "dialog"
         : null;
   return {

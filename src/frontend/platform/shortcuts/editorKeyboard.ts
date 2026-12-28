@@ -20,14 +20,11 @@ import {
   pressShortcutKey,
   releaseShortcutKey,
 } from "../../../core/shortcuts/inputKeys.ts";
-import {
-  advancePrefixDigitSequence,
-  createPrefixDigitSequenceState,
-  type PrefixDigitModifier,
-  type PrefixDigitSequenceState,
-  type PrefixDigitSequenceSubmission,
-} from "../../../core/shortcuts/prefixDigitSequence.ts";
-import { normalizeShortcutKey } from "../../../core/shortcuts/keys.ts";
+import type {
+  PrefixSequenceSubmission,
+  PrefixSequenceTokenReader,
+} from "../../../core/shortcuts/prefixSequence.ts";
+import { createPrefixSequenceBridge } from "./prefixSequenceBridge.ts";
 import { isWindowBlur, releaseShortcutFocus } from "./focus.ts";
 import {
   fixedCancelAction,
@@ -74,14 +71,19 @@ export interface EditorKeyboardBindingDependencies extends Omit<
    * Ctrl+Z would also undo the chart underneath it.
    */
   claimDraftShortcut?: (event: KeyboardEvent) => boolean;
-  /** Configure one passive prefix-digit shortcut handled by the dispatcher. */
-  prefixDigitShortcut: PrefixDigitShortcutBinding;
+  /** Configure one passive prefix sequence handled by the dispatcher. */
+  prefixSequenceShortcut: PrefixSequenceShortcutBinding;
+  /** Optional workspace input router that owns the capture-phase keydown listener. */
+  inputDispatcher?: {
+    setKeyHandler(handler: ((event: KeyboardEvent) => void) | null): void;
+  };
 }
 
-/** A generic prefix-digit binding whose result is interpreted by its owner. */
-export interface PrefixDigitShortcutBinding {
+/** A generic prefix-sequence binding whose result is interpreted by its owner. */
+export interface PrefixSequenceShortcutBinding {
   readonly id: string;
-  readonly submit: (submission: PrefixDigitSequenceSubmission) => void;
+  readonly submit: (submission: PrefixSequenceSubmission) => void;
+  readonly tokenOf?: PrefixSequenceTokenReader;
 }
 
 /** Stable identity for one physical input across its down and up events. */
@@ -102,20 +104,10 @@ function trackInputUp(event: KeyboardEvent | PointerEvent): void {
   releaseShortcutKey(inputIdentity(event));
 }
 
-/** Resolve the configured bare modifier for one prefix-digit shortcut. */
-function configuredPrefix(id: string): PrefixDigitModifier | null {
-  const modifiers = new Set<PrefixDigitModifier>(["CTRL", "ALT", "SHIFT", "META"]);
-  return (
-    shortcutRegistry
-      .bindingsOf(id)
-      .map((binding) => normalizeShortcutKey(binding.key))
-      .find((key): key is PrefixDigitModifier => modifiers.has(key as PrefixDigitModifier)) ?? null
-  );
-}
-
 /** Registers the one keyboard dispatcher and its pointer/wheel canvas routing. */
 export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDependencies): void {
-  let prefixDigitState: PrefixDigitSequenceState = createPrefixDigitSequenceState();
+  const prefixBridge = createPrefixSequenceBridge(deps.prefixSequenceShortcut);
+  deps.scope.add(() => prefixBridge.cancel());
   const keyboardDeps: EditorKeyboardActionDependencies = {
     ...deps,
     timeline: {
@@ -191,176 +183,182 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
     hideLineInfo: deps.hideLineInfo,
   });
 
-  deps.scope.listen(
-    window,
-    "keydown",
-    (event) => {
-      const context = readShortcutContext(event.target);
-      if (context.capturing || context.modal === "urgent") {
-        // The recorder and urgent dialogs own their input; a key they capture
-        // must not leak into the next chord the editor sees.
-        clearShortcutKeys();
-        prefixDigitState = createPrefixDigitSequenceState();
-        return;
-      }
-      trackInputDown(event);
-      const target = event.target as HTMLElement | null;
-      if (
-        context.modal === "none" &&
-        (claimKey(event, context) || deps.claimDraftShortcut?.(event))
-      ) {
-        prefixDigitState = createPrefixDigitSequenceState();
-        event.preventDefault();
-        return;
-      }
+  const keydownHandler = (event: KeyboardEvent) => {
+    const context = readShortcutContext(event.target);
+    if (context.capturing || context.modal === "urgent") {
+      // The recorder and urgent dialogs own their input; a key they capture
+      // must not leak into the next chord the editor sees.
+      clearShortcutKeys();
+      prefixBridge.cancel();
+      return;
+    }
+    trackInputDown(event);
+    const target = event.target as HTMLElement | null;
+    if (
+      context.modal === "none" &&
+      (claimKey(event, context) || deps.claimDraftShortcut?.(event))
+    ) {
+      prefixBridge.cancel();
+      event.preventDefault();
+      return;
+    }
+    if (
+      context.documentOpen &&
+      !context.atHome &&
+      context.modal === "none" &&
+      !context.textEntry &&
+      context.surface === null &&
+      prefixBridge.handleEscape(event)
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
 
-      let area: EditorShortcutArea = "notes";
-      let editorAction: string | undefined;
-      let surface: Parameters<typeof matchEditorShortcut>[1]["surface"];
-      if (context.documentOpen && context.modal === "none") {
-        const { timeline } = deps;
-        const session = deps.getSession();
-        const eventCanvas = deps.canvasTarget(event);
-        const activeCanvas = deps.activeCanvasTarget();
-        const canvas = eventCanvas ?? activeCanvas;
-        area = resolveEditorShortcutArea(
-          eventCanvas?.area,
-          timeline.gestures.hoverArea,
-          activeCanvas?.area,
-          session.focus,
-        );
-        surface = timeline.gestures.hoverArea ? "timeline" : canvas?.surface;
-        const hasMultiSelection =
-          [...(session.multiLineSelection?.values() ?? [])].some((values) => values.size) ||
-          [...(session.multiEventSelection?.values() ?? [])].some((values) => values.size);
-        const hasSelection = Boolean(
-          session.selection.size || session.eventSelection.size || hasMultiSelection,
-        );
-        const hasEventSelection = Boolean(
-          session.eventSelection.size ||
-          [...(session.multiEventSelection?.values() ?? [])].some((values) => values.size),
-        );
-        const hasPendingPlacement = Boolean(
-          timeline.gestures.pendingHold || timeline.gestures.eventInteraction.pending,
-        );
-        const samplingActive = deps.samplingActive();
-        const curveMode = deps.curveModeActive();
-        const fixedCancel =
-          !context.textEntry && context.surface === null && !context.atHome
-            ? fixedCancelAction(event, {
-                hasPendingPlacement,
-                hasSelection,
-                samplingActive,
-                curveMode,
-                batchActive: deps.batchControlsActive(),
-              })
-            : undefined;
-        editorAction =
-          fixedCancel ??
-          matchEditorShortcut(
-            event,
-            {
-              area,
-              hasSelection,
+    let area: EditorShortcutArea = "notes";
+    let editorAction: string | undefined;
+    let surface: Parameters<typeof matchEditorShortcut>[1]["surface"];
+    if (context.documentOpen && context.modal === "none") {
+      const { timeline } = deps;
+      const session = deps.getSession();
+      const eventCanvas = deps.canvasTarget(event);
+      const activeCanvas = deps.activeCanvasTarget();
+      const canvas = eventCanvas ?? activeCanvas;
+      area = resolveEditorShortcutArea(
+        eventCanvas?.area,
+        timeline.gestures.hoverArea,
+        activeCanvas?.area,
+        session.focus,
+      );
+      surface = timeline.gestures.hoverArea ? "timeline" : canvas?.surface;
+      const hasMultiSelection =
+        [...(session.multiLineSelection?.values() ?? [])].some((values) => values.size) ||
+        [...(session.multiEventSelection?.values() ?? [])].some((values) => values.size);
+      const hasSelection = Boolean(
+        session.selection.size || session.eventSelection.size || hasMultiSelection,
+      );
+      const hasEventSelection = Boolean(
+        session.eventSelection.size ||
+        [...(session.multiEventSelection?.values() ?? [])].some((values) => values.size),
+      );
+      const hasPendingPlacement = Boolean(
+        timeline.gestures.pendingHold || timeline.gestures.eventInteraction.pending,
+      );
+      const samplingActive = deps.samplingActive();
+      const curveMode = deps.curveModeActive();
+      const fixedCancel =
+        !context.textEntry && context.surface === null && !context.atHome
+          ? fixedCancelAction(event, {
               hasPendingPlacement,
-              hasEventSelection,
+              hasSelection,
               samplingActive,
-              surface,
               curveMode,
-            },
-            context,
-          );
-      }
-      const registered = editorAction ? undefined : matchRegisteredShortcut(event, context);
-      const scope = editorAction
-        ? (shortcutRegistry.definition(editorAction)?.scope ?? "editor")
-        : (registered?.scope ?? "editor");
-      if (
-        context.modal === "none" &&
-        deps.batchControlsActive() &&
-        scope !== "app" &&
-        scope !== "instrument"
-      ) {
-        prefixDigitState = createPrefixDigitSequenceState();
-        event.preventDefault();
-        return;
-      }
-      const shortcutId = editorAction ?? registered?.id ?? "";
-      if (shortcutId) {
-        prefixDigitState = createPrefixDigitSequenceState();
-      } else if (
-        context.documentOpen &&
-        context.modal === "none" &&
-        !context.textEntry &&
-        context.surface === null
-      ) {
-        const prefix = configuredPrefix(deps.prefixDigitShortcut.id);
-        if (prefix) {
-          const transition = advancePrefixDigitSequence(
-            prefixDigitState,
-            { type: "keydown", event },
-            prefix,
-          );
-          prefixDigitState = transition.state;
-          if (transition.handled) {
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-          }
-        }
-      } else {
-        prefixDigitState = createPrefixDigitSequenceState();
-      }
-      if (shortcutId) {
-        window.dispatchEvent(new Event(SHORTCUT_DISPATCHED_EVENT));
-      }
-      if (editorAction && !event.repeat && holdsEditorShortcut(editorAction)) {
-        const binding = shortcutRegistry
-          .bindingsOf(editorAction)
-          .find((candidate) => matches(event, candidate));
-        if (binding && !heldShortcuts.some((held) => held.id === editorAction)) {
-          heldShortcuts.push({ id: editorAction, binding, area });
-        }
-      }
-      // Z doubles as the drag prekey. Do not commit its movement action on
-      // key-down: wait for key-up, and let a pointer-down cancel the tap.
-      if (editorAction && deferPlainZMovement(editorAction, event)) {
-        deferredZ = {
-          physical: inputIdentity(event),
-          action: editorAction,
-          area,
-          repeated: event.repeat || false,
-        };
-        event.preventDefault();
-        return;
-      }
-      if (editorAction) {
-        deferredZ = null;
-      }
-      if (
-        shortcutId ||
-        (!context.textEntry &&
-          context.surface !== "menu" &&
-          context.surface !== "dialog" &&
-          ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key))
-      ) {
-        releaseShortcutFocus(target);
-      }
-      const input = {
-        event: event as KeyboardActionEvent,
-        area,
-        surface,
-      };
-      if (registered?.run) {
+              batchActive: deps.batchControlsActive(),
+            })
+          : undefined;
+      editorAction =
+        fixedCancel ??
+        matchEditorShortcut(
+          event,
+          {
+            area,
+            hasSelection,
+            hasPendingPlacement,
+            hasEventSelection,
+            samplingActive,
+            surface,
+            curveMode,
+          },
+          context,
+        );
+    }
+    const registered = editorAction ? undefined : matchRegisteredShortcut(event, context);
+    const scope = editorAction
+      ? (shortcutRegistry.definition(editorAction)?.scope ?? "editor")
+      : (registered?.scope ?? "editor");
+    if (
+      context.modal === "none" &&
+      deps.batchControlsActive() &&
+      scope !== "app" &&
+      scope !== "instrument"
+    ) {
+      prefixBridge.cancel();
+      event.preventDefault();
+      return;
+    }
+    const shortcutId = editorAction ?? registered?.id ?? "";
+    if (shortcutId) {
+      prefixBridge.cancel();
+    } else if (
+      context.documentOpen &&
+      !context.atHome &&
+      context.modal === "none" &&
+      !context.textEntry &&
+      context.surface === null
+    ) {
+      const gesture = prefixBridge.handleKeyDown(event);
+      if (gesture.handled) {
         event.preventDefault();
         event.stopPropagation();
-        void registered.run(input);
-      } else if (editorAction) {
-        void runEditorKeyboardAction(input.event, editorAction, area, keyboardDeps);
+        return;
       }
-    },
-    true,
-  );
+    } else {
+      prefixBridge.cancel();
+    }
+    if (shortcutId) {
+      window.dispatchEvent(new Event(SHORTCUT_DISPATCHED_EVENT));
+    }
+    if (editorAction && !event.repeat && holdsEditorShortcut(editorAction)) {
+      const binding = shortcutRegistry
+        .bindingsOf(editorAction)
+        .find((candidate) => matches(event, candidate));
+      if (binding && !heldShortcuts.some((held) => held.id === editorAction)) {
+        heldShortcuts.push({ id: editorAction, binding, area });
+      }
+    }
+    // Z doubles as the drag prekey. Do not commit its movement action on
+    // key-down: wait for key-up, and let a pointer-down cancel the tap.
+    if (editorAction && deferPlainZMovement(editorAction, event)) {
+      deferredZ = {
+        physical: inputIdentity(event),
+        action: editorAction,
+        area,
+        repeated: event.repeat || false,
+      };
+      event.preventDefault();
+      return;
+    }
+    if (editorAction) {
+      deferredZ = null;
+    }
+    if (
+      shortcutId ||
+      (!context.textEntry &&
+        context.surface !== "menu" &&
+        context.surface !== "dialog" &&
+        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key))
+    ) {
+      releaseShortcutFocus(target);
+    }
+    const input = {
+      event: event as KeyboardActionEvent,
+      area,
+      surface,
+    };
+    if (registered?.run) {
+      event.preventDefault();
+      event.stopPropagation();
+      void registered.run(input);
+    } else if (editorAction) {
+      void runEditorKeyboardAction(input.event, editorAction, area, keyboardDeps);
+    }
+  };
+  if (deps.inputDispatcher) {
+    deps.inputDispatcher.setKeyHandler(keydownHandler);
+    deps.scope.add(() => deps.inputDispatcher?.setKeyHandler(null));
+  } else {
+    deps.scope.listen(window, "keydown", keydownHandler, true);
+  }
   deps.scope.listen(
     window,
     "keyup",
@@ -396,27 +394,19 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
       const context = readShortcutContext(event.target);
       if (
         context.capturing ||
-        context.modal === "urgent" ||
         context.modal !== "none" ||
+        context.atHome ||
+        !context.documentOpen ||
         context.textEntry ||
         context.surface !== null
       ) {
-        prefixDigitState = createPrefixDigitSequenceState();
+        prefixBridge.cancel();
         return;
       }
-      const prefix = configuredPrefix(deps.prefixDigitShortcut.id);
-      if (!prefix) {
-        prefixDigitState = createPrefixDigitSequenceState();
-        return;
-      }
-      const transition = advancePrefixDigitSequence(
-        prefixDigitState,
-        { type: "keyup", event },
-        prefix,
-      );
-      prefixDigitState = transition.state;
-      if (transition.submission && transition.submission.kind !== "empty") {
-        deps.prefixDigitShortcut.submit(transition.submission);
+      const gesture = prefixBridge.handleKeyUp(event);
+      if (gesture.handled) {
+        event.preventDefault();
+        event.stopPropagation();
       }
     },
     true,
@@ -433,7 +423,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
       clearShortcutKeys();
       releaseHeldShortcuts();
       deferredZ = null;
-      prefixDigitState = createPrefixDigitSequenceState();
+      prefixBridge.cancel();
     },
     true,
   );
@@ -444,6 +434,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
       if (document.visibilityState === "hidden") {
         deferredZ = null;
         clearShortcutKeys();
+        prefixBridge.cancel();
       }
     },
     true,
@@ -456,6 +447,7 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
     "pointerdown",
     (event) => {
       deferredZ = null;
+      prefixBridge.cancel();
       const context = readShortcutContext(event.target);
       if (context.capturing || context.modal === "urgent") {
         clearShortcutKeys();
@@ -467,6 +459,17 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
   );
   deps.scope.listen(window, "pointerup", (event) => trackInputUp(event), true);
   deps.scope.listen(window, "pointercancel", (event) => trackInputUp(event), true);
+  // Wheel chords (Ctrl+Wheel line switch, Alt+Wheel scrub, Ctrl+Shift+Wheel multi-line)
+  // cancel any in-flight hold-modifier digit sequence so releasing the modifier later
+  // never submits stale digits.
+  deps.scope.listen(
+    window,
+    "wheel",
+    () => {
+      prefixBridge.cancel();
+    },
+    { capture: true, passive: true },
+  );
   registerCanvasShortcutBindings({
     scope: deps.scope,
     batchControlsActive: deps.batchControlsActive,

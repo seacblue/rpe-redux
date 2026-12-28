@@ -9,6 +9,7 @@
  * the pane's outer edge.
  */
 import type { ReactNode } from "react";
+import { useRetainedInspectorScroll } from "./useRetainedInspectorScroll.ts";
 
 /** The two faces and the accessible names for their scroll regions. */
 export interface InspectorPageSplitProps {
@@ -17,6 +18,8 @@ export interface InspectorPageSplitProps {
   /** Accessible names for the two scroll regions. */
   topLabel: string;
   bottomLabel: string;
+  /** Optional surface class for pages with a full-bleed detail editor. */
+  className?: string;
 }
 
 /** A fixed list/properties split for a compact inspector page. */
@@ -25,10 +28,14 @@ export function InspectorPageSplit({
   bottom,
   topLabel,
   bottomLabel,
+  className,
 }: InspectorPageSplitProps) {
+  const topRef = useRetainedInspectorScroll<HTMLElement>();
+  const bottomRef = useRetainedInspectorScroll<HTMLElement>();
   return (
-    <div className="inspector-page-split">
+    <div className={`inspector-page-split${className ? ` ${className}` : ""}`}>
       <section
+        ref={topRef}
         className="inspector-page-split-face inspector-page-split-top"
         aria-label={topLabel}
         role="region"
@@ -37,6 +44,7 @@ export function InspectorPageSplit({
       </section>
       <div className="inspector-page-split-rule" role="separator" aria-orientation="horizontal" />
       <section
+        ref={bottomRef}
         className="inspector-page-split-face inspector-page-split-bottom"
         aria-label={bottomLabel}
         role="region"

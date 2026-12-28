@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { displayValues } from "../../../frontend/screens/settings/editorDisplaySettings.ts";
+import { applyEditorSettings } from "../../../frontend/screens/settings/editorRuntime.ts";
 import {
   createEditorViewControls,
   getEditorRegionSnapshot,
@@ -118,6 +119,51 @@ test("preview-only restores the complete layout after rapid region changes", () 
   assert.equal(displayValues.showEvents.get(), true);
   assert.equal(displayValues.previewEnabled.get(), true);
   assert.equal(getEditorRegionSnapshot().showPreview, true);
+});
+
+test("applyEditorSettings keeps realtimePreview visible as fallback when all three regions are off", () => {
+  activateMultiLine();
+  editorMultiLineActive.set(false);
+  displayValues.showNotes.set(false);
+  displayValues.showEvents.set(false);
+  displayValues.previewEnabled.set(false);
+
+  const realtimePreview = {
+    visible: false,
+    aspectRatio: 4 / 3,
+    invalidateFrame() {},
+    setDefaultColors() {},
+  };
+  const deps = {
+    timeline: {
+      viewport: { apply() {}, division: 4, gridCount: 11, scale: 1, snapX: true, snapY: true },
+      appearance: { apply() {} },
+    },
+    realtimePreview,
+    audio: { volume: 1, setVolume() {} },
+    hitSounds: { soundVolumes: {}, setVolume() {}, setSoundVolume() {} },
+    audioAnalysis: { enabled: false, alpha: 0, width: 0 },
+    session: {
+      multiLineMerge: false,
+      setMultiLineMerge() {},
+      history: { limit: 100 },
+      cutDensity: 1,
+    },
+    setPitchStrategy() {},
+    invalidate() {},
+  };
+
+  applyEditorSettings(deps);
+  assert.equal(realtimePreview.visible, true);
+
+  // Turning an authoring region back on lets the explicit preview toggle hide the preview.
+  displayValues.showNotes.set(true);
+  applyEditorSettings(deps);
+  assert.equal(realtimePreview.visible, false);
+
+  displayValues.showNotes.set(true);
+  displayValues.showEvents.set(true);
+  displayValues.previewEnabled.set(true);
 });
 
 test("preview-only overlays the recorded layout without rewriting its switches", () => {
@@ -257,4 +303,49 @@ test("two preview-only shortcuts return to a newly completed layout", () => {
   assert.equal(displayValues.showEvents.get(), true);
   assert.equal(displayValues.previewEnabled.get(), true);
   assert.equal(getEditorRegionSnapshot().showPreview, true);
+});
+
+test("applyEditorSettings keeps realtimePreview visible as fallback when all three regions are off", () => {
+  activateMultiLine();
+  editorMultiLineActive.set(false);
+  displayValues.showNotes.set(false);
+  displayValues.showEvents.set(false);
+  displayValues.previewEnabled.set(false);
+
+  const realtimePreview = {
+    visible: false,
+    aspectRatio: 4 / 3,
+    invalidateFrame() {},
+    setDefaultColors() {},
+  };
+  const deps = {
+    timeline: {
+      viewport: { apply() {}, division: 4, gridCount: 11, scale: 1, snapX: true, snapY: true },
+      appearance: { apply() {} },
+    },
+    realtimePreview,
+    audio: { volume: 1, setVolume() {} },
+    hitSounds: { soundVolumes: {}, setVolume() {}, setSoundVolume() {} },
+    audioAnalysis: { enabled: false, alpha: 0, width: 0 },
+    session: {
+      multiLineMerge: false,
+      setMultiLineMerge() {},
+      history: { limit: 100 },
+      cutDensity: 1,
+    },
+    setPitchStrategy() {},
+    invalidate() {},
+  };
+
+  applyEditorSettings(deps);
+  assert.equal(realtimePreview.visible, true);
+
+  // Turning an authoring region back on lets the explicit preview toggle hide the preview.
+  displayValues.showNotes.set(true);
+  applyEditorSettings(deps);
+  assert.equal(realtimePreview.visible, false);
+
+  displayValues.showNotes.set(true);
+  displayValues.showEvents.set(true);
+  displayValues.previewEnabled.set(true);
 });

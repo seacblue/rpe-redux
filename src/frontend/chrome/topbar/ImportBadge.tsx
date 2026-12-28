@@ -9,15 +9,15 @@ import { useSyncExternalStore } from "react";
 import { ChipButton } from "../../../design/components/chip/ChipButton.tsx";
 import { useTranslation } from "../../../i18n/react.ts";
 import { values } from "../../../core/state/values.ts";
-import { editorProjectId } from "../../../core/edit/state/publishedValues.ts";
+import { editorDocumentId } from "../../../core/edit/state/publishedValues.ts";
 import { showImportReport } from "../../overlays/modals/importReportPrompt.ts";
 import { useImportReports } from "../../screens/welcome/importReport.ts";
 
 // Stable store bindings: an inline subscribe function makes React re-subscribe
 // on every render of the title bar.
 const subscribeProjectId = (listener: () => void): (() => void) =>
-  values.byId.subscribe(editorProjectId.id, listener);
-const readProjectId = (): string => values.byId.get<string>(editorProjectId.id);
+  values.byId.subscribe(editorDocumentId.id, listener);
+const readProjectId = (): string => values.byId.get<string>(editorDocumentId.id);
 
 /** A warning pill pointing at the current project's import report. */
 export function ImportBadge() {

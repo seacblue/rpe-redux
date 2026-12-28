@@ -4,7 +4,8 @@
  * Every timeline batch owns one canvas, one WebGL2 context, and one
  * context-loss subscription. This module keeps that lifetime, the transparent
  * frame setup, and the CSS-colour parse cache in one place. Subclasses keep
- * their shader sources, attribute layouts, and per-frame data packing.
+ * their vertex sources, attribute layouts, and per-frame data packing; the
+ * flat vertex-colour fragment shader is shared here.
  */
 import { normalizedCssColor } from "../../../../core/utils/colors.ts";
 import type { RenderSurfaceFrame, WebGlRenderBackend } from "./renderBackend.ts";
@@ -16,6 +17,14 @@ import {
   linkProgram,
   type InstanceAttribute,
 } from "./webgl.ts";
+
+/** Fragment shader that writes the interpolated vertex colour for a `v_color` varying. */
+export const FLAT_COLOR_FRAGMENT_SOURCE = `#version 300 es
+          precision mediump float;
+          in vec4 v_color;
+          out vec4 outColor;
+          void main() { outColor = v_color; }
+        `;
 
 /** Normalized red, green, blue, and alpha channels uploaded for one CSS colour. */
 type ColorChannels = readonly [number, number, number, number];

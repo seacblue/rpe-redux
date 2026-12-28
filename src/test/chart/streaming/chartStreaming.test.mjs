@@ -284,6 +284,35 @@ test("deferred line fingerprints become ready without changing the chart digest"
   assert.equal(document.fingerprint(), chartFingerprint(chart));
 });
 
+test("fingerprint hydration supplements digest-only summaries with child digests", async () => {
+  const chart = trickyChart();
+  const text = serializeChart(chart);
+  const scan = scanChartJson(text);
+  const header = chartHeaderFromScan(scan);
+  const indexed = buildChartIndex(scan, new TempoMap(header.BPMList));
+  const digestOnlyIndex = {
+    ...indexed,
+    lines: indexed.lines.map(({ childDigests: _childDigests, ...summary }) => summary),
+  };
+  const document = new ChartDocument({
+    header,
+    index: digestOnlyIndex,
+    provider: {
+      lineCount: scan.lineRanges.length,
+      async readLine(lineIndex) {
+        const range = scan.lineRanges[lineIndex];
+        return range ? scan.text.slice(range.start, range.end) : undefined;
+      },
+    },
+  });
+  const seed = lineContentFingerprintParts(chart.judgeLineList[0]);
+
+  await document.ensureLine(0);
+  document.applyFingerprintSeed(0, seed);
+
+  assert.deepEqual(document.summary(0).childDigests, seed.childDigests);
+});
+
 test("duplicate or unusable fingerprint seeds still complete hydration", async () => {
   const chart = trickyChart();
   const text = serializeChart(chart);

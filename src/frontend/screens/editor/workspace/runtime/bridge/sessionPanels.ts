@@ -17,11 +17,12 @@ import type { MultiLinePanel } from "../../../inspector/multiLine/MultiLinePanel
 
 import { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import type { NoteHitSoundOptions } from "../../../inspector/notes/model.ts";
+import { selectionGestureActive } from "./selectionGestureGate.ts";
 
 /** Feature handles the session publication refreshes. */
 export interface SessionPanelOptions {
   ui: EditorUiState;
-  timeline: Pick<Timeline, "setPreview" | "changed"> & {
+  timeline: Pick<Timeline, "setPreview" | "changed" | "rectangleSelection" | "sweepSelection"> & {
     gestures: Pick<Timeline["gestures"], "eventPlacementType">;
   };
   layerButtons: Pick<LayerButtons, "render">;
@@ -35,6 +36,13 @@ export interface SessionPanelOptions {
 }
 /** Refresh only the relevant panel contents, leaving routing to its own module. */
 export function createSessionPanels(runtime: SessionPanelOptions) {
+  /** Replans the batch preview unless a sweep or marquee still owns the selection. */
+  const syncMultiEdit = (): void => {
+    if (selectionGestureActive(runtime.timeline)) {
+      return;
+    }
+    runtime.multiEdit.sync();
+  };
   /** Refresh inspector-owned values after a selection-only session change. */
   const refreshSelection = (
     session: EditorSession,
@@ -42,7 +50,7 @@ export function createSessionPanels(runtime: SessionPanelOptions) {
     activePane: string,
   ): void => {
     if (activePane === "multi") {
-      runtime.multiEdit.sync();
+      syncMultiEdit();
     }
     renderProperties(
       session,
@@ -73,7 +81,7 @@ export function createSessionPanels(runtime: SessionPanelOptions) {
     refresh(session: EditorSession, currentTempo: TempoMap, activePane: string): void {
       runtime.layerButtons.render();
       if (activePane === "multi") {
-        runtime.multiEdit.sync();
+        syncMultiEdit();
       }
       if (activePane === "multi-line") {
         runtime.multiLinePanel.render();

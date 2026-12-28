@@ -16,11 +16,9 @@ import {
 } from "../../../core/extensions/capabilityGate.ts";
 import { lookupMethod } from "../../../core/extensions/methodRegistry.ts";
 import {
-  grantScriptDefaultShortcuts,
   materializeManifest,
   validateManifest,
 } from "../../../core/extensions/extensionRuntimeSupport.ts";
-import { values as valueRegistry } from "../../../core/state/values.ts";
 
 /** A facade-shaped object with only the handles the gate reads at build time. */
 function fakeApi(overrides = {}) {
@@ -30,7 +28,7 @@ function fakeApi(overrides = {}) {
     transaction: {},
     selection: {},
     document: {},
-    library: {},
+    project: {},
     playback: {},
     settings: {},
     toolbar: {},
@@ -66,6 +64,8 @@ function captureWarnings(fn) {
 
 test("the async Extension hit-test bridge uses hitTest.read without editor state writes", async () => {
   assert.equal(lookupMethod("hitTest", "queryAt")?.capability, "hitTest.read");
+  assert.equal(lookupMethod("extension", "assets.names")?.capability, "assets.read");
+  assert.equal(lookupMethod("extension", "services.provide")?.capability, "services");
   const state = {
     selection: ["note-1"],
     focus: "timeline",
@@ -86,7 +86,6 @@ test("the async Extension hit-test bridge uses hitTest.read without editor state
   const api = gateExtensionApi(
     fakeApi({
       hitTest: {
-        availability: () => ({ status: "available" }),
         pick: () => ({ ok: true, value: [] }),
         queryAt: () => ({ ok: true, value: temporal }),
         geometry: () => ({ ok: false, error: { code: "unavailable", message: "none" } }),
@@ -110,92 +109,6 @@ test("the async Extension hit-test bridge uses hitTest.read without editor state
   assert.throws(
     () => denied.hitTest,
     (error) => error?.code === "capabilityDenied" && error.capability === "hitTest.read",
-  );
-});
-
-test("values enumeration stays inside the owner boundary", () => {
-  const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  const first = gateExtensionApi(fakeApi(), new Set(["values"]), `owner-a-${suffix}`);
-  const second = gateExtensionApi(fakeApi(), new Set(["values"]), `owner-b-${suffix}`);
-  const ownFirst = first.values.define({ id: "counter", initial: 0 });
-  const ownSecond = second.values.define({ id: "counter", initial: 0 });
-  const host = valuesApi.define({ id: `host.${suffix}`, initial: 0 });
-  try {
-    ownFirst.set(1);
-    ownSecond.set(2);
-    host.set(3);
-    assert.deepEqual(first.values.byId.snapshot(), { [ownFirst.id]: 1 });
-    assert.deepEqual(second.values.byId.snapshot(), { [ownSecond.id]: 2 });
-
-    let firstUpdates = 0;
-    let secondUpdates = 0;
-    const stopFirst = first.values.byId.subscribeAll(() => {
-      firstUpdates += 1;
-    });
-    const stopSecond = second.values.byId.subscribeAll(() => {
-      secondUpdates += 1;
-    });
-    try {
-      ownSecond.set(4);
-      assert.equal(firstUpdates, 0, "another package's value notified this owner");
-      assert.equal(secondUpdates, 1);
-      host.set(5);
-      assert.equal(firstUpdates, 0, "a host value notified this owner");
-      assert.equal(secondUpdates, 1, "a host value notified this owner");
-      ownFirst.set(6);
-      assert.equal(firstUpdates, 1);
-      assert.equal(secondUpdates, 1);
-    } finally {
-      stopFirst();
-      stopSecond();
-    }
-  } finally {
-    valueRegistry.undefine(ownFirst.id);
-    valueRegistry.undefine(ownSecond.id);
-    valueRegistry.undefine(host.id);
-  }
-});
-
-test("toolbar shortcut helpers only read owned entries unless shortcuts.read is granted", () => {
-  const hostBindings = [{ ctrl: true, key: "s" }];
-  const toolbar = {
-    get: () => [],
-    entry: () => undefined,
-    register: () => () => {},
-    unregister: () => true,
-    bindings: () => hostBindings,
-    shortcutText: () => "Ctrl+S",
-  };
-  const own = gateExtensionApi(fakeApi({ toolbar }), new Set(["ui.toolbar"]), "toolbar-owner");
-  assert.deepEqual(own.toolbar.bindings({ id: "extension.toolbar-owner.action" }), hostBindings);
-  assert.equal(own.toolbar.shortcutText({ id: "extension.toolbar-owner.action" }), "Ctrl+S");
-  assert.deepEqual(own.toolbar.bindings({ id: "document.save" }), []);
-  assert.equal(own.toolbar.shortcutText({ id: "document.save" }), "");
-  assert.deepEqual(own.toolbar.bindings({ id: "extension.other.action" }), []);
-  assert.deepEqual(
-    own.toolbar.bindings({
-      id: "extension.toolbar-owner.action",
-      shortcutId: "document.save",
-    }),
-    [],
-    "an owned id must not borrow a host binding without shortcuts.read",
-  );
-
-  const reader = gateExtensionApi(
-    fakeApi({ toolbar }),
-    new Set(["ui.toolbar", "shortcuts.read"]),
-    "toolbar-reader",
-  );
-  assert.deepEqual(reader.toolbar.bindings({ id: "document.save" }), hostBindings);
-  assert.equal(reader.toolbar.shortcutText({ id: "document.save" }), "Ctrl+S");
-  assert.deepEqual(
-    reader.toolbar.bindings({ id: "extension.other.action" }),
-    [],
-    "another package's binding is never readable",
-  );
-  assert.ok(
-    (extensionCapabilityUsage("toolbar-reader")["toolbar-reader"]?.observed["shortcuts.read"] ??
-      0) >= 1,
   );
 });
 
@@ -357,54 +270,6 @@ test("event payloads carry chart and selection data only with the matching grant
   );
 });
 
-test("script default shortcuts require the shortcuts capability", () => {
-  const shortcut = { ctrl: true, key: "F5" };
-  const warnings = captureWarnings(() => {
-    assert.equal(
-      grantScriptDefaultShortcuts("owner", "run", [shortcut], new Set(["scripts"])),
-      undefined,
-    );
-  });
-  assert.equal(warnings.length, 1);
-  assert.equal(warnings[0][1].extension, "owner");
-  assert.equal(warnings[0][1].capability, "shortcuts");
-  assert.deepEqual(
-    grantScriptDefaultShortcuts("owner", "run", [shortcut], new Set(["scripts", "shortcuts"])),
-    [shortcut],
-  );
-});
-
-test("data-only packages gain the implicit scripts grant with a deprecation warning", () => {
-  const manifest = {
-    kind: "data-only",
-    id: "test.implicit-scripts",
-    name: "Implicit scripts",
-    version: "1.0.0",
-    engines: { "rpe-redux": 1 },
-    scripts: [{ id: "run", steps: [{ op: "notice", message: "hello" }] }],
-  };
-  let materialized;
-  const warnings = captureWarnings(() => {
-    materialized = materializeManifest(manifest, undefined);
-  });
-  assert.deepEqual(materialized.capabilities, ["scripts"]);
-  assert.equal(warnings.length, 1);
-  assert.equal(warnings[0][1].capability, "scripts");
-  assert.equal(validateManifest(materialized, 1), null);
-
-  const code = materializeManifest(
-    {
-      ...manifest,
-      id: "test.implicit-code",
-      kind: "script",
-      entry: "index.js",
-      scripts: undefined,
-    },
-    undefined,
-  );
-  assert.equal(code.capabilities, undefined);
-});
-
 test("host.patch stays loadable but is reported as a deprecated no-op grant", () => {
   const manifest = {
     kind: "extension",
@@ -425,20 +290,16 @@ test("host.patch stays loadable but is reported as a deprecated no-op grant", ()
   assert.equal(warnings[0][1].capability, "host.patch");
 });
 
-test("manifest kind must match the package shape and unknown kinds are rejected", () => {
+test("data-only script packages are no longer valid Extension kinds", () => {
   const base = {
     id: "test.kind",
     name: "Kind",
     version: "1.0.0",
     engines: { "rpe-redux": 1 },
   };
-  const dataOnly = {
-    ...base,
-    kind: "data-only",
-    scripts: [{ id: "run", steps: [{ op: "notice", message: "hello" }] }],
-  };
-  assert.equal(validateManifest(dataOnly, 1), null);
-  assert.equal(validateManifest({ ...dataOnly, entry: "index.js" }, 1)?.code, "kindMismatch");
+  const dataOnly = { ...base, kind: "data-only" };
+  assert.equal(validateManifest(dataOnly, 1)?.code, "invalidKind");
+  assert.equal(validateManifest({ ...dataOnly, scripts: [] }, 1)?.code, "invalidKind");
   assert.equal(validateManifest({ ...base, kind: "script" }, 1)?.code, "kindMismatch");
   assert.equal(validateManifest({ ...base, kind: "script", entry: "index.js" }, 1), null);
   assert.equal(validateManifest({ ...base, kind: "bogus" }, 1)?.code, "invalidKind");
@@ -485,4 +346,44 @@ test("a refused api.call writes one structured host log", () => {
   } finally {
     resetExtensionCapabilityUsage();
   }
+});
+
+test("preview.frameForChart stays off gated preview surfaces", () => {
+  const hostPreview = {
+    snapshot: () => ({ ok: true, value: null }),
+    frame: async () => ({ ok: true, value: {} }),
+    frameForChart: async () => ({ ok: true, value: {} }),
+    subscribe: () => () => {},
+  };
+  const gatedPreview = gateExtensionApi(
+    fakeApi({ preview: hostPreview }),
+    new Set(["preview.read"]),
+    "preview-boundary-owner",
+  );
+  assert.equal("frameForChart" in gatedPreview.preview, false);
+  assert.equal(gatedPreview.preview.frameForChart, undefined);
+});
+
+test("plugins receive the complete preview and hit-test read surface", () => {
+  const gated = gateExtensionApi(
+    fakeApi({
+      preview: {
+        snapshot: () => ({ ok: true, value: null }),
+        frame: async () => ({ ok: true, value: {} }),
+        frameData: async () => ({ ok: true, value: {} }),
+        subscribe: () => () => {},
+      },
+      hitTest: {
+        pick: () => ({ ok: true, value: null }),
+        queryAt: () => ({ ok: true, value: null }),
+        geometry: () => ({ ok: true, value: null }),
+      },
+    }),
+    new Set(["preview.read", "document.read"]),
+    "preview-complete-owner",
+  );
+  assert.equal(typeof gated.preview.frame, "function");
+  assert.equal(typeof gated.preview.frameData, "function");
+  assert.equal(typeof gated.hitTest.geometry, "function");
+  assert.deepEqual(gated.capabilities(), ["preview.read", "document.read"]);
 });

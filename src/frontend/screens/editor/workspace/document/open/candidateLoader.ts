@@ -22,6 +22,7 @@ import {
 } from "../../../../../../core/global/document/resources.ts";
 import { attachExternalEffects } from "../../../../../../core/global/document/effects.ts";
 import { type AssetMap } from "../../../../../../core/global/document/types.ts";
+import { reportOpenTiming } from "../../../../../../core/global/document/openTiming.ts";
 import type {
   ChartDocument,
   ChartMaterializeProgress,
@@ -31,20 +32,10 @@ import { HitSounds } from "../../../../../../core/media/hitsounds.ts";
 import { ProjectImages } from "../../../../../../core/media/images.ts";
 import type { EditorCandidate } from "../../../../../../core/global/document/types.ts";
 import type { ChartRevisionSeed } from "../../../../../../core/global/chart/chartRevisionSeed.ts";
-import type { LibraryProjectRef } from "../../../../../../core/global/library/types.ts";
+import type { DocumentRef } from "../../../../../../core/global/documentStore/types.ts";
 import { t } from "../../../../../../i18n/index.ts";
 
 const YIELD_INTERVAL = 512;
-/** Report one open-stage duration to the optional browser benchmark probe. */
-function reportOpenTiming(stage: string, durationMs: number): void {
-  const probe = (
-    globalThis as typeof globalThis & {
-      __reduxDocumentLoadTimingProbe?: (sample: { stage: string; durationMs: number }) => void;
-    }
-  ).__reduxDocumentLoadTimingProbe;
-  probe?.({ stage, durationMs });
-}
-
 /** Yield while visiting large note/event collections so loading progress can paint. */
 async function reportChartObjectProgress(chart: Chart, task: LoadTask): Promise<void> {
   const lines = chart.judgeLineList ?? [];
@@ -115,7 +106,7 @@ export interface CandidateLoaderDependencies {
     document?: ChartDocument,
     revisionSeed?: ChartRevisionSeed,
   ) => void;
-  setLibraryProject: (project: LibraryProjectRef | null) => void;
+  setDocumentRecord: (project: DocumentRef | null) => void;
   currentChart: () => Chart;
   currentAssets: () => AssetMap;
   currentChartName: () => string;
@@ -227,7 +218,7 @@ export function createCandidateLoader(deps: CandidateLoaderDependencies) {
           chartDocument,
           revisionSeed,
         );
-        deps.setLibraryProject(candidate.project ?? null);
+        deps.setDocumentRecord(candidate.project ?? null);
         installed = true;
         // Audio and the browser digest pool do not depend on materialized
         // lines, so both run beside the line parse. By the time the content
@@ -235,7 +226,9 @@ export function createCandidateLoader(deps: CandidateLoaderDependencies) {
         chartDocument.startFingerprintHydration?.();
         fingerprintReady = chartDocument.whenFingerprintReady();
         audioPromise = loadAudio(chart, nextAssets, candidate.name);
-        await chartDocument.materializeAll({ onProgress: publishMaterializeProgress });
+        await chartDocument.materializeAll({
+          onProgress: publishMaterializeProgress,
+        });
         reportOpenTiming("chart.materializeAll", performance.now() - started);
       } catch (error) {
         candidate.disposeDocument?.();
@@ -295,7 +288,7 @@ export function createCandidateLoader(deps: CandidateLoaderDependencies) {
         chartDocumentForSession,
         revisionSeed,
       );
-      deps.setLibraryProject(candidate.project ?? null);
+      deps.setDocumentRecord(candidate.project ?? null);
       // Start the track only after the old audio owner was released; the
       // decode then overlaps textures, scene preparation, and the first frame.
       audioPromise = loadAudio(chart, nextAssets, candidate.name);

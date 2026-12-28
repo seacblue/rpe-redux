@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Kinds returned in Item.Kind.
@@ -580,7 +581,7 @@ func parseChartReference(name string, data []byte) string {
 		values := strings.Split(lines[len(lines)-1], ",")
 		for index, header := range headers {
 			if strings.EqualFold(strings.TrimSpace(header), "chart") && index < len(values) {
-				if value, ok := safeRelativePath(values[index]); ok {
+				if value, ok := safeRelativePath(strings.TrimSpace(values[index])); ok {
 					return value
 				}
 			}
@@ -592,7 +593,7 @@ func parseChartReference(name string, data []byte) string {
 		if !ok || !strings.EqualFold(strings.TrimSpace(key), "chart") {
 			continue
 		}
-		if cleaned, ok := safeRelativePath(value); ok {
+		if cleaned, ok := safeRelativePath(strings.TrimSpace(value)); ok {
 			return cleaned
 		}
 	}
@@ -990,9 +991,43 @@ func isServiceChartName(name string) bool {
 		lower == "manifest.json"
 }
 
-// safeRelativePath accepts a package-relative POSIX path.
+// isWindowsDeviceName reports a reserved console or port name before its first
+// dot, including the trailing-space spelling Windows also reserves.
+func isWindowsDeviceName(segment string) bool {
+	stem := segment
+	if index := strings.IndexByte(stem, '.'); index >= 0 {
+		stem = stem[:index]
+	}
+	stem = strings.TrimRight(stem, " ")
+	switch strings.ToUpper(stem) {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	return len(stem) == 4 &&
+		(strings.EqualFold(stem[:3], "COM") || strings.EqualFold(stem[:3], "LPT")) &&
+		stem[3] >= '1' && stem[3] <= '9'
+}
+
+// validRelativeSegment matches the Rust host's shared Windows-safe filename
+// policy: no traversal, trailing dot or space, invalid filename characters,
+// control characters, or reserved device names.
+func validRelativeSegment(segment string) bool {
+	if segment == "" || segment == "." || segment == ".." ||
+		strings.HasSuffix(segment, ".") || strings.HasSuffix(segment, " ") ||
+		strings.ContainsAny(segment, "<>\"|?*") || isWindowsDeviceName(segment) {
+		return false
+	}
+	for _, character := range segment {
+		if unicode.IsControl(character) {
+			return false
+		}
+	}
+	return true
+}
+
+// safeRelativePath accepts a package-relative path whose segments pass the
+// shared Windows-safe filename policy; backslashes normalize to POSIX slashes.
 func safeRelativePath(value string) (string, bool) {
-	value = strings.Trim(strings.TrimSpace(value), "\"'")
 	if value == "" || len(value) > 512 || strings.ContainsRune(value, 0) {
 		return "", false
 	}
@@ -1000,16 +1035,13 @@ func safeRelativePath(value string) (string, bool) {
 	if strings.HasPrefix(value, "/") || strings.Contains(value, ":") {
 		return "", false
 	}
-	cleaned := path.Clean(value)
-	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-		return "", false
-	}
-	for _, segment := range strings.Split(cleaned, "/") {
-		if segment == "" || segment == "." || segment == ".." {
+	segments := strings.Split(value, "/")
+	for _, segment := range segments {
+		if !validRelativeSegment(segment) {
 			return "", false
 		}
 	}
-	return cleaned, true
+	return strings.Join(segments, "/"), true
 }
 
 // cleanValue trims whitespace and one pair of wrapping quotes.

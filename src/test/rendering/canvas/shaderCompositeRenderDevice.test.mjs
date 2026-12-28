@@ -101,3 +101,30 @@ test("shader composite device forwards a shared GPU input layer", () => {
 
   assert.equal(calls[0]?.[8], inputLayer);
 });
+
+test("shader composite device forwards globalOverlayCanvas and exposes composition status", () => {
+  const calls = [];
+  const globalOverlayCanvas = {};
+  const pipeline = {
+    lastGlobalOverlayComposited: true,
+    render: (...args) => {
+      calls.push(args);
+      return true;
+    },
+    dispose: () => {},
+  };
+  const device = new ShaderCompositeRenderDevice(pipeline);
+
+  device.render({
+    sourceCanvas: {},
+    targetCanvas: {},
+    passes: [{ shader: "tokonagi", global: true }],
+    seconds: 2.5,
+    sourceFor: () => "shader",
+    globalOverlayCanvas,
+  });
+
+  assert.equal(calls[0]?.length, 14);
+  assert.equal(calls[0]?.[13], globalOverlayCanvas);
+  assert.equal(device.globalOverlayComposited, true);
+});

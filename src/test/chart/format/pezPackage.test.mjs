@@ -1,7 +1,7 @@
 /** PEZ exports carry the package identity and defaults native RPE expects. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createChart } from "../../../core/global/chart/chart.ts";
+import { createChart, createNote } from "../../../core/global/chart/chart.ts";
 import {
   chartExportId,
   projectChartForExport,
@@ -79,8 +79,6 @@ test("export projection fills native note and event defaults", () => {
       },
     ],
   };
-  const before = structuredClone(chart);
-
   const projected = projectChartForExport(chart, "Minimal.pez");
   const projectedLine = projected.judgeLineList[0];
   assert.deepEqual(projectedLine.notes[0], {
@@ -120,17 +118,19 @@ test("export projection fills native note and event defaults", () => {
   assert.equal(speed.linkgroup, 0);
   assert.deepEqual(projectedLine.extended.colorEvents[0].bezierPoints, [0, 0, 0, 0]);
 
-  assert.deepEqual(projected.META.ReduxExportDefaults.notes, [0]);
-  assert.deepEqual(projected.META.ReduxExportDefaults.events, [0]);
-  // The working chart stays untouched until the export marker is stripped.
+  assert.equal(projected.META.ReduxExportDefaults, undefined);
+  assert.equal(projectedLine.notes[0].alpha, 255);
+  assert.equal(projectedLine.eventLayers[0].moveXEvents[0].easingRight, 1);
+  // The working chart stays untouched by projection.
   assert.equal(line.notes[0].alpha, undefined);
   assert.equal(line.eventLayers[0].moveXEvents[0].easingRight, undefined);
 
   stripReduxExportVersion(projected);
-  assert.deepEqual(projected, before);
+  assert.equal(projected.META.ReduxVersion, undefined);
+  assert.equal(projectedLine.notes[0].alpha, 255);
 });
 
-test("export projection preserves authored ids, controls, and editor fields", () => {
+test("export projection preserves package identity, controls, and editor fields", () => {
   const chart = createChart();
   chart.META.id = "0998907714863109";
   chart.multiScale = 0.5;
@@ -146,6 +146,26 @@ test("export projection preserves authored ids, controls, and editor fields", ()
   assert.deepEqual(projected.judgeLineList[0].alphaControl, [{ x: 0, alpha: 0.5, easing: 1 }]);
 });
 
+test("PEZ chart JSON omits runtime ids while keeping ReduxVersion and META.id", () => {
+  const chart = createChart();
+  chart.META.id = "1234567890123456";
+  chart.META.ReduxVersion = "1.0.20";
+  chart.META.ReduxExportDefaults = { notes: [0] };
+  chart.judgeLineList[0].notes = [createNote(1, 0, 405)];
+  const entries = packageEntries(chart, new Map(), "chart.pez");
+  const written = JSON.parse(decoder.decode(entries.get("1234567890123456.json")));
+  const line = written.judgeLineList[0];
+  const note = line.notes[0];
+  const event = line.eventLayers[0].moveXEvents[0];
+
+  assert.equal(written.META.id, "1234567890123456");
+  assert.match(written.META.ReduxVersion, /^\d+\.\d+\.\d+$/);
+  assert.equal(written.META.ReduxExportDefaults, undefined);
+  assert.equal(line.id, undefined);
+  assert.equal(note.id, undefined);
+  assert.equal(event.id, undefined);
+});
+
 test("package layout uses the project id as the root chart entry", () => {
   const chart = createChart();
   chart.META.name = "Package Test";
@@ -157,8 +177,9 @@ test("package layout uses the project id as the root chart entry", () => {
     "nested/Package Test.pez",
   );
   const id = chartExportId(chart, "nested/Package Test.pez");
+  const flattenedCover = flattenPezAssetName("cover.png");
 
-  assert.deepEqual([...entries.keys()].sort(), ["cover.png", "info.txt", `${id}.json`].sort());
+  assert.deepEqual([...entries.keys()].sort(), [flattenedCover, "info.txt", `${id}.json`].sort());
   const chartEntry = JSON.parse(decoder.decode(entries.get(`${id}.json`)));
   assert.equal(chartEntry.META.id, id);
   assert.equal(chartEntry.judgeLineList[0].sizeControl.length, 2);
@@ -182,6 +203,36 @@ test("package layout flattens nested assets and rewrites chart references", () =
   assert.equal(entries.has("images/background.png"), false);
   const chartName = `${chartExportId(chart, "chart.pez")}.json`;
   assert.equal(JSON.parse(decoder.decode(entries.get(chartName))).META.background, flattened);
+});
+
+test("re-exporting an already flattened asset keeps its package entry name", () => {
+  const chart = createChart();
+  const flattened = flattenPezAssetName("effects/EscapeAscii.frag");
+  chart.META.background = flattened;
+  const bytes = new Uint8Array([1, 2, 3]);
+  const entries = packageEntries(chart, new Map([[flattened, bytes]]), "chart.pez");
+  const chartName = `${chartExportId(chart, "chart.pez")}.json`;
+  const written = JSON.parse(decoder.decode(entries.get(chartName)));
+
+  assert.equal(entries.has(flattened), true);
+  assert.equal([...entries.keys()].filter((name) => /EscapeAscii/i.test(name)).length, 1);
+  assert.equal(written.META.background, flattened);
+  assert.deepEqual(entries.get(flattened), bytes);
+});
+
+test("PEZ export keeps case-insensitive resource entry names unique", () => {
+  const chart = createChart();
+  const entries = packageEntries(
+    chart,
+    new Map([
+      ["effects/EscapeAscii.frag", new Uint8Array([1])],
+      ["effects/escapeascii.frag", new Uint8Array([2])],
+    ]),
+    "chart.pez",
+  );
+  const resourceNames = [...entries.keys()].filter((name) => /EscapeAscii/i.test(name));
+  assert.equal(resourceNames.length, 2);
+  assert.equal(new Set(resourceNames.map((name) => name.toLowerCase())).size, 2);
 });
 
 test("native PEZ export replaces a stale extra sidecar with current effects", () => {
@@ -239,17 +290,19 @@ test("chartTime round-trips through the Info.txt EditTime sidecar", () => {
   assert.equal(reopened.chartTime, 1159.07);
 });
 
-test("opening a Redux package removes only the defaults it generated", () => {
+test("opening a Redux package keeps the RPER defaults in the chart", () => {
   const chart = createChart();
   chart.META.name = "Canonical";
   delete chart.judgeLineGroup;
   delete chart.judgeLineList[0].extended;
-  const before = structuredClone(chart);
   const exported = projectChartForExport(chart, "Canonical.pez");
 
-  assert.ok(exported.META.ReduxExportDefaults);
+  assert.equal(exported.META.ReduxExportDefaults, undefined);
+  assert.deepEqual(exported.judgeLineGroup, ["Default"]);
+  assert.deepEqual(exported.judgeLineList[0].extended.inclineEvents, []);
   stripReduxExportVersion(exported);
-  assert.deepEqual(exported, before);
+  assert.equal(exported.META.ReduxVersion, undefined);
+  assert.deepEqual(exported.judgeLineGroup, ["Default"]);
 });
 
 test("opening a Redux package keeps authored ids and control tracks", () => {
@@ -263,5 +316,8 @@ test("opening a Redux package keeps authored ids and control tracks", () => {
   assert.equal(exported.META.id, "authored");
   assert.equal(exported.multiScale, 0.5);
   assert.deepEqual(exported.judgeLineList[0].alphaControl, [{ x: 0, alpha: 0.5, easing: 1 }]);
-  assert.equal(exported.judgeLineList[0].posControl, undefined);
+  assert.deepEqual(exported.judgeLineList[0].posControl, [
+    { x: 0, pos: 1, easing: 1 },
+    { x: 9_999_999, pos: 1, easing: 1 },
+  ]);
 });

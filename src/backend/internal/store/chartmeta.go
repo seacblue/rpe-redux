@@ -1,6 +1,6 @@
-// Byte-level chart metadata scanner for the SQLite library.
+// Byte-level chart metadata scanner for the SQLite project.
 //
-// The library keeps only a few searchable fields plus two totals, so it must not
+// The project keeps only a few searchable fields plus two totals, so it must not
 // build a chart object graph: decoding a 47 MiB chart into `map[string]any`
 // costs seconds and hundreds of megabytes for counts that one linear pass over
 // the bytes produces. The scanner walks the source once, keeps the raw header

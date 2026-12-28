@@ -55,7 +55,6 @@ interface PresetActionHost {
 export interface TrajectoryPresetCallbacks {
   onTogglePreset(preset: CurvePreset | ValidatedCurvePreset | null): void;
   onPresetDraft(draft: PresetDraft): void;
-  onPresetError(error: unknown): void;
   onFillPreset(options: EditableTrajectoryOptions): void;
   onDeletePreset(preset: ValidatedCurvePreset): void;
   onEditCustom(preset: ValidatedCurvePreset): void;
@@ -200,7 +199,6 @@ export function createTrajectoryPresetCallbacks(host: PresetActionHost): Traject
   return {
     onTogglePreset: togglePreset.bind(host),
     onPresetDraft: presetDraft.bind(host),
-    onPresetError: host.error.bind(host),
     onFillPreset: fillPreset.bind(host),
     onDeletePreset: deletePreset.bind(host),
     onEditCustom: (preset) => host.loadCustom(preset, preset.name),

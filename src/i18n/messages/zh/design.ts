@@ -40,6 +40,9 @@ export default {
 
   "design.select.empty": "没有可选项",
 
+  "design.validation.title": "请先完成这些内容后再点击",
+  "design.validation.more": "{message}（另有 {count} 项）",
+
   // The three easing boxes. Family names keep the chart format's own curve
   // vocabulary; they are translated here only so a translation may relabel them.
   "design.easing.id": "缓动编号",

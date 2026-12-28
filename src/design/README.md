@@ -35,6 +35,7 @@ Canvas surfaces resolve the same roles through `canvasFont(role)` and `canvasTyp
 ## Fields and navigation
 
 - `FieldRow` is the one label/description/control/reset row. Settings, script parameters, inspector forms, and prompt fields use its `inline` or `split` layout instead of rebuilding the grid. A function `control` receives the control id and the generated description id.
+- `Slider` and `SliderField` draw the filled readout bar; `LineSlider` is the rail with a full-height position rule as its thumb, using `--playing-indicator` for the rule and keeping the native range as the pointer, keyboard, and accessibility surface. Use it for spatial markers such as the transport vertical stretch rail instead of building a circular thumb.
 - `FieldRows` owns the vertical rhythm of consecutive field rows. Pass `gap="none" | "compact" | "normal" | "roomy"` and optionally `divided`; a row inside the container carries no block margin, so a surface never re-derives spacing or patches it per screen.
 - `Segmented` paints its selected fill with one measured thumb that slides between options. The selected option keeps only its ink; do not add a second selected background.
 - `FieldRow` exposes its row geometry through `--field-row-*` variables. The inspector sets one default for every pane in `inspectorDesign.less`; a pane may choose a layout but must not redeclare the padding, gap, min-height, or margin. `check:style` rejects a feature-sheet declaration.
@@ -47,7 +48,7 @@ Canvas surfaces resolve the same roles through `canvasFont(role)` and `canvasTyp
 - `Disclosure` owns the native `<details>/<summary>` pattern; features supply the summary content and an `onOpenChange` callback.
 - `MenuSurface` / `MenuItem` own menu row anatomy; `RailNavItem` owns the right-hand navigation row. Feature menus and rails supply actions only. A menu row fills the popup edge to edge — the inset lives in the row's own padding, never in the surface — so its hover and focus fill reach both borders, exactly like a select option.
 - `useAnchoredPopover` owns placement, outside dismissal, Escape, focus return, and frame-tracked anchor following for pickers and floating panels. Its `align: "start" | "center" | "end"` field defines the horizontal baseline: `end` puts the measured panel's right edge on the anchor's right edge. Menus that share the context-menu popup accept the same field on their anchor snapshot instead of a caller-computed left offset.
-- `FloatingPanel` owns the shared draggable title bar, viewport clamping, and header/body/footer anatomy for compact floating editor panels. It reads `--titlebar-height` by default so every draggable surface stays below the host status bar; feature surfaces supply content and persist the position reported by `onPositionChange`.
+- `FloatingPanel` owns the shared draggable title bar, anchored lower-right resize, viewport clamping, and header/body/footer anatomy for compact floating editor panels. Its resize contract freezes at the anchored viewport edge instead of moving the opposite edge; it reads `--titlebar-height` by default so every draggable surface stays below the host status bar. Feature surfaces supply content and persist the position reported by `onPositionChange`.
 - `floatingAnchor.ts` is the one measurement loop for open floating surfaces. A control, menu, or picker registers the elements it depends on; the loop reports a changed box once per frame and `null` when the element leaves the document. Do not add a per-surface scroll listener, resize observer, or presence poll.
 - A floating surface acquires `useHoldFloatingSurface` while it is open. `floatingSurface.ts` publishes that activity for chrome that opts into it; the document drawer deliberately follows only pointer dwells, so leaving it collapses the list even when one of its pickers is still open.
 - `TreeFolder` owns the folder header, reorder grip slot, disclosure, icon, name slot, count, hover actions, drop-target states, and grid-row fold animation. The asset tree and judge-line tree pass data and row content only.
@@ -76,7 +77,7 @@ The media column is fixed at 56×36 CSS pixels; clips loop, stay muted, and use 
 
 ## Media
 
-`VideoPlayer` and `AudioPlayer` share one transport: the play button, seek rail, time readout, drag state, and keyboard stepping live in `components/media/mediaTransport.less` and the `mediaTime` helpers. `VideoPlayer` is deliberately silent; `AudioPlayer` is audible and previews an asset. Neither renders native media controls.
+`VideoPlayer` and `AudioPlayer` share one transport through `useClipTransport` in `components/media/useClipTransport.ts`: the hook owns the clip range, loop and end state, rail pointer capture, and keyboard stepping. The play button, seek rail, and time readout live in `components/media/mediaTransport.less` with the `mediaTime` helpers. Each player owns its native element and surface-specific controls. `VideoPlayer` is deliberately silent; `AudioPlayer` is audible and previews an asset. Neither renders native media controls.
 
 ## Progress
 
@@ -110,6 +111,7 @@ Tips inside a dialog stay in the browser top layer above the modal stack. The mo
 - `plain` is a transparent reset for menu, list, card, and window-chrome rows that paint their own hover surface. It is not a footer link or a page action.
 - `link` is the true text action: accent ink, no surface, and an underline on hover/focus. Use it for release links and inline help.
 - `size="sm" | "md"`, `density="compact"`, `block`, and `iconText` own the common height, padding, width, and icon-gap overrides. A page should not restyle a button to fit a card or toolbar cell when one of these presets already says it.
+- `SplitAction` joins a primary button to a chevron menu trigger that shares its frame. It accepts the `outlined` and `solid` button variants plus the `sm` and `md` sizes; the caller owns the anchored popup and option behavior, while the action half stays independently clickable.
 - `IconButton` owns icon-only controls; `compact` is the in-field 18px box, and the string sizes are `small` 24, `md` 32, and `caption` 46 (window chrome).
 - Product code renders actions through `Button` or `IconButton`. `check:style` rejects a raw `<button>` under `src/frontend/`; a new control belongs in the design system first.
 - A page or section primary action belongs in the section footer or a list toolbar, never in the heading row. Destructive actions use `danger` and ask for confirmation unless the same surface offers a reliable undo.
@@ -135,11 +137,11 @@ Narrow list columns use the compact variant: `.redux-footer-bar` plus `.redux-fo
 ## Icons
 
 - `src/design/components/icon/iconAssets.ts` is the published name catalog. An icon resolves from that catalog; a contributed action with an unknown name draws the fallback `help` glyph. A theme supplies PNG alpha masks only, so there is no SVG fallback.
-- Choose one icon family and one weight per surface; the catalog uses Lucide-compatible 24×24 outline geometry (ISC License), with local geometry glyphs vendored under `scripts/icon-sources/`. Window caption glyphs use Microsoft Fluent UI System Icons (MIT License).
-- Theme packages carry monochrome alpha masks. The icon primitive paints each mask with the active surface token, so light and dark differ by optical stroke (2.0 vs 1.75) and surface colour rather than by a second colour drawing.
+- Choose one icon family and one weight per surface; the catalog follows Lucide-compatible 24×24 outline geometry (ISC License), and window caption glyphs follow Microsoft Fluent UI System Icons (MIT License). Both licences sit under `scripts/icon-sources/`; every glyph ships as a PNG mask and the repository keeps no vector icon sources.
+- Theme packages carry monochrome alpha masks. The icon primitive paints each mask with the active surface token, so a package changes the ink by colour rather than by a second colour drawing.
 - Use 20 for transport and icon buttons, 18 for category and toolbar glyphs, 16 for compact controls, and 14 for disclosure chevrons and keycap affordances. Window caption glyphs use 14 because their source viewBox reserves padding. Callers use these sizes; the icon primitive defaults to 18.
 - One glyph names one meaning. Playback controls use `playbackPlay`; audio settings use `volume`; a plus does not stand in for a file, a line, and an extension.
-- Add a glyph to the dark package and to `iconAssets.ts`, then regenerate both packages with `npm run build:icons` and update `scripts/iconSources.mjs` alongside the catalog. `npm run icons:check` verifies the pair.
+- Add the PNG to `src/assets/themes/dark/icons` and its path to `iconAssets.ts`, then run `npm run build:icons` to sync the reference manifest and prune stale files. `npm run icons:check` verifies the set.
 - `npm run icons:export` writes a self-contained theme JSON with every glyph inlined as a PNG data URL.
 
 See [Architecture](../../docs/architecture.md) for module ownership before adding a shared component or another visual seam.

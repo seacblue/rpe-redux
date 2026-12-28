@@ -101,6 +101,21 @@ test("room server fields split and rebuild supported endpoints", () => {
   );
 });
 
+test("room server field parsing preserves an invalid port for validation", () => {
+  assert.deepEqual(parseRoomServerUrlParts("wss://room.example.com:70000/rooms"), {
+    address: "room.example.com",
+    port: "70000",
+    protocol: "wss",
+    path: "/rooms",
+  });
+  assert.deepEqual(parseRoomServerUrlParts("[2001:db8::1]:99999/rooms"), {
+    address: "2001:db8::1",
+    port: "99999",
+    protocol: "ws",
+    path: "/rooms",
+  });
+});
+
 test("invalid or incomplete invite links are rejected", () => {
   assert.equal(parseRoomInviteLink("https://example.com/join?room=x"), null);
   assert.equal(parseRoomInviteLink("rperedux://join?room=x&invite=y"), null);

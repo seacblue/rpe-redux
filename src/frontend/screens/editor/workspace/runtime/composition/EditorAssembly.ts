@@ -19,7 +19,6 @@ import { createPreviewRuntime } from "../providers/PreviewProvider.tsx";
 import { createTimelineRuntime } from "../providers/TimelineProvider.tsx";
 import { createInspectorRuntime } from "../providers/InspectorProvider.tsx";
 import { createDocumentRuntime } from "../providers/DocumentProvider.tsx";
-import { openAssets as openDocumentAssets } from "../../document/lifecycle/service.ts";
 import { appendAutomaticSnapshot } from "../../document/save/snapshots.ts";
 import type { EditorSurfaces } from "./editorSurfaces.ts";
 import type { Chart } from "../../../../../../core/global/chart/chart.ts";
@@ -30,11 +29,10 @@ import { MODAL_PRIORITY } from "../../../../../overlays/modals/modalQueue.ts";
 import { registerEditorShortcuts } from "../../../../../../core/edit/shortcuts/shortcutCatalog.ts";
 import { shortcutRegistry } from "../../../../../../core/shortcuts/registry.ts";
 import { t } from "../../../../../../i18n/index.ts";
-import { bindClipboardHistoryPersistence } from "../../../../../../core/edit/clipboard/clipboardHistoryPersistence.ts";
 import { openInspector, closeInspector } from "../../../inspector/controller.ts";
 import { nudgeBeat, type Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 import { createEditorHomeRuntime } from "../../../../welcome/editorHome.ts";
-import { CHART_FILE_ACCEPT } from "../../document/open/chartFiles.ts";
+import { CHART_BROWSER_FILE_ACCEPT, CHART_FILE_ACCEPT } from "../../document/open/chartFiles.ts";
 import { pickFiles } from "../../../../../platform/filePicker.ts";
 import { connectPeImport } from "../../../../welcome/peImportService.ts";
 import { connectRpeImport } from "../../../../welcome/rpeImportService.ts";
@@ -67,10 +65,6 @@ import {
   readEditorRefreshRate,
 } from "../../../../settings/editorDisplaySettings.ts";
 import { bindTimelineNavigation } from "../../timeline/interaction/timelineNavigation.ts";
-import { stageWheelAction } from "../../timeline/interaction/stageWheelOwnership.ts";
-import { freeCameraState } from "../../stage/freeCamera/freeCamera.ts";
-import { curvePreviewMode } from "../../../curveEvents/mode.ts";
-import { samplingSession } from "../../../sampling/samplingSession.ts";
 import {
   TimelineZoomAnimator,
   timelineZoomFactor,
@@ -82,8 +76,8 @@ import {
   setEditorVisibility,
 } from "../../../../../../core/edit/state/visibility.ts";
 import { leaveMultiLineEditing } from "../../../../../../core/edit/multiLine/multiLineEdit.ts";
+import { compensatedAudioOffsetSeconds } from "../../../../../../core/edit/playback/positionClock.ts";
 import { displayValues } from "../../../../settings/editorDisplaySettings.ts";
-import { visualLeadSeconds } from "../../../../../../core/media/outputLatency.ts";
 import { values } from "../../../../../../core/state/values.ts";
 import {
   editorLine,
@@ -93,6 +87,12 @@ import {
 } from "../../../../../../core/edit/state/publishedValues.ts";
 import { connectHitTestApi } from "../../../../../../core/edit/hitTest/api.ts";
 import { connectPreviewApi } from "../../../../../../core/edit/preview/api.ts";
+import {
+  evaluatePreviewFrameData,
+  type PreviewFrameDataResult,
+  type PreviewFrameDataSpec,
+} from "../../../../../../core/edit/preview/frameData.ts";
+import { createMemorySceneAdapter } from "../../../../../../core/global/chart/runtime/sceneAdapter.ts";
 import { connectLayoutApi } from "../../../../../../core/edit/layout/api.ts";
 import {
   IMPORT_AND_OPEN_CHART_EVENT,
@@ -104,9 +104,10 @@ import { TauriDocumentStore } from "../../../../../../core/platform/desktop/docu
 import { ResourceScope } from "../../../../../../core/utils/resourceScope.ts";
 import type { EditorCandidate } from "../../../../../../core/global/document/types.ts";
 import type { LoadTask } from "../../../../../../core/global/document/loading.ts";
-import type { LibraryProjectRef } from "../../../../../../core/global/library/types.ts";
+import type { DocumentRef } from "../../../../../../core/global/documentStore/types.ts";
 import { createEditorFrameRuntime } from "../frame/frameRuntime.ts";
 import { createEditorSessionRenderer } from "../bridge/sessionRenderer.ts";
+import { sessionPublicationKey } from "../bridge/sessionPublicationKey.ts";
 import { serializeChartOffThread } from "../../document/save/chartSerializeOffThread.ts";
 import {
   bindCurrentDocumentAssets,
@@ -120,13 +121,13 @@ import { getChartInfoExpanded } from "../../../../../chrome/statusbar/chartInfoP
 import { bindEditorInteractions } from "../bindings/editorBindings.ts";
 import { canvasShortcutTarget } from "../input/canvasShortcutTarget.ts";
 import type { CanvasShortcutTarget } from "../../../../../platform/shortcuts/canvasShortcuts.ts";
-import type { PrefixDigitSequenceSubmission } from "../../../../../../core/shortcuts/prefixDigitSequence.ts";
+import type { PrefixSequenceSubmission } from "../../../../../../core/shortcuts/prefixSequence.ts";
+import { shortcutKey } from "../../../../../../core/shortcuts/keyMatching.ts";
+import type { ShortcutEventLike } from "../../../../../../core/shortcuts/types.ts";
 import { bindEditorLanguageRefresh } from "../bindings/languageRefresh.ts";
-import {
-  createHitTestPicker,
-  createHitTestTimeQuery,
-  createPreviewGeometryReader,
-} from "../bindings/hitTestBindings.ts";
+import { createHitTestPicker, createPreviewGeometryReader } from "../bindings/hitTestBindings.ts";
+import { createTemporalAnalysisHost } from "../bindings/temporalAnalysisBindings.ts";
+import { connectTemporalAnalysisApi } from "../../../../../../core/edit/analysis/api.ts";
 import { createPreviewApiHost } from "../bindings/previewBindings.ts";
 import { createLayoutApiHost } from "../bindings/layoutBindings.ts";
 import { bindPreviewSelection } from "../../preview/interaction/previewSelection.ts";
@@ -143,12 +144,40 @@ import {
   markBootSettled,
   resetBootSettled,
 } from "../../../../../contracts/appRoute.ts";
+
+/** Read either physical digit block as the token used by line jump. */
+function lineJumpDigitToken(event: ShortcutEventLike): string | null {
+  const key = shortcutKey(event);
+  return /^(?:DIGIT|NUMPAD)[0-9]$/.test(key) ? key : null;
+}
+
+/** Decode a collected physical digit sequence into a zero-based line index. */
+function decodeLineJumpTokens(
+  tokens: readonly string[],
+): { kind: "number"; value: number } | { kind: "invalid" } {
+  if (!tokens.length || tokens.some((token) => !/^(?:DIGIT|NUMPAD)[0-9]$/.test(token))) {
+    return { kind: "invalid" };
+  }
+  const value = Number(tokens.map((token) => token.slice(-1)).join(""));
+  return Number.isSafeInteger(value) ? { kind: "number", value } : { kind: "invalid" };
+}
+
 registerEditorShortcuts();
+
+/** Optional host hooks injected into one mounted editor assembly. */
+export interface EditorAssemblyOptions {
+  /** Overrides structured chart frame-data sampling when supplied by a host or test. */
+  readonly captureFrameData?: (
+    request: PreviewFrameDataSpec,
+    signal?: AbortSignal,
+  ) => Promise<PreviewFrameDataResult>;
+}
 
 /** Builds the editor's services, bindings, and providers for one mounted session. */
 export function createEditorAssembly(
   surfaces: EditorSurfaces,
   session: EditorSessionRuntime,
+  options: EditorAssemblyOptions = {},
 ): { runtime: EditorRuntime } {
   resetBootSettled();
   // Profiles written by an older RPE hotkey import kept only the keyboard half
@@ -170,6 +199,11 @@ export function createEditorAssembly(
   // cache, so a theme switch schedules one more editor frame after the document
   // properties change.
   scope.listen(window, "redux-theme", () => invalidate());
+  // CSS resizes every canvas layer together, but the imperative renderer only
+  // paints dirty frames. Repaint the complete editor surface after a window
+  // resize so backing stores, viewport geometry, and size-dependent content all
+  // observe the same layout.
+  scope.listen(window, "resize", invalidate);
   scope.add(() => disposeProperties(ui.notes));
   scope.add(() => ui.events.clear());
   scope.add(() => ui.curve.fields.set(null));
@@ -199,10 +233,10 @@ export function createEditorAssembly(
     assetFolders: new Set<string>(),
     /** Whether an asset mutation still needs persistence. */
     assetDirty: false,
-    /** Display name used when no library project supplies one. */
+    /** Display name used when no Project document supplies one. */
     chartName: "chart.json",
-    /** Library record associated with the current document, if any. */
-    libraryProject: null as LibraryProjectRef | null,
+    /** Project record associated with the current document, if any. */
+    projectDocument: null as DocumentRef | null,
     /** Last draft kept for the unsaved-document recovery path. */
     lastDraftDocument: undefined as Chart | undefined,
     markAssetDirty() {
@@ -232,38 +266,34 @@ export function createEditorAssembly(
    */
   const runtimeRef: { current: EditorRuntime | null } = { current: null };
   let sessionRenderMode: "document" | "selection" | null = null;
-  let sessionRenderDeferred = false;
   /**
-   * Authoring layout the last full publication put on screen.
+   * Authoring context the last full publication put on screen.
    *
-   * Multi-line toggles and line switches change the editor's field layout, not
-   * just panel contents, so they must not wait for a running transport to pause.
+   * A selection publication that also changes this context still needs a full
+   * publication to refresh the panels that selection alone does not repaint.
    */
-  let publishedLayoutKey = "";
-  /** The session state that changes the authoring layout itself. */
-  function sessionLayoutKey(): string {
-    const current = session.current;
-    return `${current.multiLineActive}:${current.multiLineMode}:${current.multiLineMerge}:${current.lineIndex}`;
-  }
+  let publishedPublicationKey = "";
   /** Repaints the session-derived readouts and panel contents synchronously. */
   function renderSession() {
     const timing = sessionRendererRef.current?.render();
     if (timing) {
-      publishedLayoutKey = sessionLayoutKey();
+      publishedPublicationKey = sessionPublicationKey(session.current);
     }
     // Republishing here covers the effects that settle outside a history entry
     // — a save marking its baseline, or an asset commit.
     publishDirty();
   }
   let sessionRenderFrame: TimerHandle | null = null;
-  let deferSessionRenderDuringPlayback = () => false;
-  /** Paint the latest session mode after a deferred playback publication is released. */
+  /** Paint the latest coalesced session mode on the next animation frame. */
   function runSessionRender(): void {
     let mode = sessionRenderMode;
     sessionRenderMode = null;
-    // A layout change that coalesced into a selection publication still has to
-    // republish the field layout, or the editor keeps the previous arrangement.
-    if (mode === "selection" && sessionLayoutKey() !== publishedLayoutKey) {
+    // A context change that coalesced into a selection publication still has to
+    // republish the visible editor state, or it keeps the previous context.
+    if (
+      mode === "selection" &&
+      sessionPublicationKey(session.current) !== publishedPublicationKey
+    ) {
       mode = "document";
     }
     const timing =
@@ -271,11 +301,9 @@ export function createEditorAssembly(
         ? sessionRendererRef.current?.renderSelection()
         : sessionRendererRef.current?.render();
     if (mode !== "selection" && timing) {
-      publishedLayoutKey = sessionLayoutKey();
+      publishedPublicationKey = sessionPublicationKey(session.current);
     }
-    // Publish the dirty/read-only chrome state with the same coalesced session
-    // update. During playback this function is deferred, so the Shell does not
-    // perform a global React commit in the middle of a frame.
+    // Publish the dirty/read-only chrome state with the same coalesced update.
     publishDirty();
     const probe = (
       globalThis as typeof globalThis & {
@@ -293,32 +321,12 @@ export function createEditorAssembly(
       probe?.(timing);
     }
   }
-  /** Schedule panel publication away from a playback frame when idle time exists. */
-  function scheduleSessionCallback(callback: () => void, force = false): void {
-    if (!force && deferSessionRenderDuringPlayback()) {
-      // Canvas invalidation remains immediate, but inspector/readout React work
-      // waits for the transport to pause. One latest render is enough because
-      // every session publication is coalesced through sessionRenderMode.
-      sessionRenderDeferred = true;
-      return;
-    }
-    sessionRenderDeferred = false;
+  /** Coalesce the latest session publication into one animation frame. */
+  function scheduleSessionCallback(): void {
     sessionRenderFrame = requestAnimationFrame(() => {
       sessionRenderFrame = null;
-      callback();
+      runSessionRender();
     });
-  }
-  /** Release a coalesced React publication after playback is no longer active. */
-  function flushDeferredSessionRender(): void {
-    if (
-      !sessionRenderDeferred ||
-      sessionRenderFrame !== null ||
-      sessionRenderMode === null ||
-      deferSessionRenderDuringPlayback()
-    ) {
-      return;
-    }
-    scheduleSessionCallback(runSessionRender);
   }
   /**
    * Coalesces session repaints into one frame and schedules a draw.
@@ -333,11 +341,7 @@ export function createEditorAssembly(
     if (sessionRenderFrame !== null) {
       return;
     }
-    // A layout change (J/K, a line switch, a new multi-line selection) is a
-    // user-visible rearrangement. Deferring it until playback pauses leaves the
-    // timeline and Inspector on the previous layout, so paint it next frame even
-    // while the transport runs; ordinary panel/readout publications stay deferred.
-    scheduleSessionCallback(runSessionRender, sessionLayoutKey() !== publishedLayoutKey);
+    scheduleSessionCallback();
   }
   /** Coalesces selection-only repaints without rerunning document preparation. */
   function scheduleSelectionRender(): void {
@@ -348,14 +352,13 @@ export function createEditorAssembly(
     if (sessionRenderFrame !== null) {
       return;
     }
-    scheduleSessionCallback(runSessionRender);
+    scheduleSessionCallback();
   }
   scope.add(() => {
     if (sessionRenderFrame !== null) {
       cancelAnimationFrame(sessionRenderFrame as number);
       sessionRenderFrame = null;
     }
-    sessionRenderDeferred = false;
   });
   /** Opens the named inspector pane, or closes the active one for an empty name. */
   function activatePane(name: string) {
@@ -373,30 +376,26 @@ export function createEditorAssembly(
   scope.listen(window, "blur", () => editClock.pause());
   scope.listen(window, "focus", () => editClock.pause());
   scope.listen(document, "visibilitychange", () => editClock.pause());
-  const offsetSeconds = () => Number(session.current.chart.META.offset ?? 0) / 1000;
-  /**
-   * How far ahead of the audible position the picture is drawn.
-   *
-   * One value for every consumer: the frame clock adds it, and a seek publishes
-   * the viewport origin from it. Two bases would move the playhead by the lead at
-   * every pause.
-   */
-  const visualLead = () => {
+  const compensationMilliseconds = () => {
     const stored = values.byId.get<unknown>("audio-visual-lead");
     const value = typeof stored === "number" ? stored : Number(stored);
-    return visualLeadSeconds(Number.isFinite(value) ? value / 1000 : 0);
+    return Number.isFinite(value) ? value : 0;
   };
+  /** Return the authored chart-to-audio offset stored by the document. */
+  const authoredOffsetSeconds = () => Number(session.current.chart.META.offset ?? 0) / 1000;
+  /** Return the authored offset used by visible waveform and playhead surfaces. */
+  const waveformOffsetSeconds = authoredOffsetSeconds;
+  /** Return the internal audio offset after applying the user compensation. */
+  const offsetSeconds = () =>
+    compensatedAudioOffsetSeconds(authoredOffsetSeconds(), compensationMilliseconds() / 1000);
   const previewRuntime = createPreviewRuntime({
     preview: surfaces.preview,
     session,
     ui,
     invalidate,
     notify,
-    openAssets: () => {
-      void openDocumentAssets();
-    },
     atHome,
-    offsetSeconds,
+    offsetSeconds: authoredOffsetSeconds,
     tempo: tempo.get,
   });
   const {
@@ -416,13 +415,40 @@ export function createEditorAssembly(
     skin,
     images,
     chart: () => session.current.chart,
+    session: () => session.current,
     tempo: tempo.get,
     duration: () => audio.duration,
   });
   scope.add(() => frameCapture.dispose());
   /** Renders one validated chart frame for the API and the HTTP bridge. */
-  const captureFrame = (request: Parameters<typeof frameCapture.capture>[0]) =>
-    frameCapture.capture(request);
+  const captureFrame = (
+    request: Parameters<typeof frameCapture.capture>[0],
+    signal?: AbortSignal,
+  ) => {
+    if (!hasDocument()) {
+      throw new Error("No chart document is open");
+    }
+    return frameCapture.capture(request, signal);
+  };
+  const frameDataScene = createMemorySceneAdapter();
+  scope.add(() => frameDataScene.clear());
+  const customFrameDataSampler = options.captureFrameData;
+  /** Samples structured chart frame data headlessly for the preview API and MCP bridge. */
+  const captureFrameData = async (request: PreviewFrameDataSpec, signal?: AbortSignal) => {
+    if (!hasDocument()) {
+      throw Object.assign(new Error("No chart document is open"), { code: "unavailable" });
+    }
+    if (customFrameDataSampler) {
+      return customFrameDataSampler(request, signal);
+    }
+    return evaluatePreviewFrameData(request, {
+      chart: session.current.chart,
+      session: session.current,
+      tempo: tempo.get(),
+      scene: frameDataScene,
+      signal,
+    });
+  };
 
   let timelineMarkerController: TimelineMarkers | null = null;
   /** Edits one event of the given type at the current beat by default. */
@@ -442,6 +468,8 @@ export function createEditorAssembly(
     reportError,
     persistEditor,
     offsetSeconds,
+    waveformOffsetSeconds,
+    chartSeconds: previewRuntime.position.chartSeconds,
     editEvent,
     openTimelineContextMenu,
     selectOverviewLine,
@@ -458,15 +486,21 @@ export function createEditorAssembly(
     batchControls,
     selectionOverlay,
     lineSwitcher,
-    clipboardHistory,
     selectionClipboard,
+    inputDispatcher,
   } = timelineRuntime;
+  const temporalAnalysis = createTemporalAnalysisHost({
+    preview: realtimePreview,
+    timeline,
+  });
+  scope.add(() => temporalAnalysis.dispose());
+  scope.add(connectTemporalAnalysisApi(temporalAnalysis));
   // Hit-test geometry is demand-driven: `getCollisionGeometry()` performs one
   // complete preview pass and caches it by draw revision.
   scope.add(
     connectHitTestApi({
       pick: createHitTestPicker({ preview: realtimePreview, timeline }),
-      queryAt: createHitTestTimeQuery({ preview: realtimePreview, timeline }),
+      queryAt: temporalAnalysis.queryAt,
       getPreviewGeometry: createPreviewGeometryReader({ preview: realtimePreview }),
     }),
   );
@@ -477,6 +511,13 @@ export function createEditorAssembly(
       createPreviewApiHost({
         preview: realtimePreview,
         captureFrame,
+        captureFrameData,
+        captureFrameForChart: (chart, request) => {
+          if (!hasDocument()) {
+            return Promise.reject(new Error("No open document"));
+          }
+          return frameCapture.captureChart(chart, request);
+        },
       }),
     ),
   );
@@ -501,18 +542,11 @@ export function createEditorAssembly(
   const { multiEdit, trajectoryPanel, multiLinePanel, linePanel, assetLibrary, curveEditor } =
     inspectorRuntime;
   batchControls.onCommit = () => multiEdit.clearPreview();
-  scope.add(
-    bindClipboardHistoryPersistence(clipboardHistory, (message) => notify(message, "error"), {
-      session: () => session.current,
-      invalidate,
-      onExternalClipboard: () =>
-        notify(t("editor.app.notice.clipboardHistoryReceived"), "info", 5000),
-    }),
-  );
+  scope.add(selectionClipboard.startSystemSync());
   scope.add(
     bindAnalysisActions({
       audioAnalysis,
-      offsetSeconds,
+      waveformOffsetSeconds,
       reportError,
     }),
   );
@@ -520,7 +554,7 @@ export function createEditorAssembly(
   scope.add(bindTrajectoryAction(() => trajectoryPanel.open()));
   // The document runtime is created after playback because it consumes the
   // autosave clock, so browser backups resolve through this late-bound seam.
-  let libraryBackup: ((onProgress?: (value: number) => void) => Promise<unknown>) | null = null;
+  let projectBackup: ((onProgress?: (value: number) => void) => Promise<unknown>) | null = null;
   const playbackRuntime = createPlaybackRuntime({
     session,
     preview: previewRuntime,
@@ -530,17 +564,17 @@ export function createEditorAssembly(
       ? {}
       : {
           backup: (onProgress?: (value: number) => void) => {
-            if (!libraryBackup) {
+            if (!projectBackup) {
               throw new Error(t("editor.app.notice.desktopOnlyBackup"));
             }
-            return libraryBackup(onProgress);
+            return projectBackup(onProgress);
           },
         }),
-    // A library project also appends one node per automatic backup, so the
+    // A Project document also appends one node per automatic backup, so the
     // restore dialog can return to any autosaved point. A native file has no
     // project and returns null.
     branch: (chart: Chart, editSeconds: number) =>
-      appendAutomaticSnapshot(documentState.libraryProject?.id ?? null, chart, editSeconds),
+      appendAutomaticSnapshot(documentState.projectDocument?.id ?? null, chart, editSeconds),
     assets: () => documentState.assets,
     setLastDraftDocument,
     notify,
@@ -548,12 +582,10 @@ export function createEditorAssembly(
     invalidate,
     offsetSeconds,
     tempo: tempo.get,
-    visualLeadSeconds: visualLead,
-    onPlaybackStateChange: flushDeferredSessionRender,
   });
   const {
     chartSeconds,
-    drawnSeconds,
+    drawSeconds,
     currentBeat,
     playback,
     playbackMetrics,
@@ -561,7 +593,6 @@ export function createEditorAssembly(
     seekBeat,
     togglePlayback,
   } = playbackRuntime;
-  deferSessionRenderDuringPlayback = () => playback.audio.playing || playback.pending;
   scope.add(playbackRuntime.dispose);
   // Aligning the offset to a timeline line captures one press on a grid line.
   // The picked line's chart time becomes the time the unchanged audio clock
@@ -585,7 +616,8 @@ export function createEditorAssembly(
     if (beat === null) {
       return false;
     }
-    const nextOffsetMs = alignedOffsetMs(audio.time, tempo.get().seconds(beat));
+    const aligned = alignedOffsetMs(audio.time, tempo.get().seconds(beat));
+    const nextOffsetMs = aligned === null ? null : aligned + compensationMilliseconds();
     // Disarm first: a refused commit must not leave the pick swallowing presses.
     disarmOffsetAlign(runtimeRef.current);
     if (nextOffsetMs === null) {
@@ -711,6 +743,34 @@ export function createEditorAssembly(
     // value would jump instead of following the hand.
     return zoomAnimator.request(timelineZoomFactor(delta));
   };
+  const scrollMultiLineHorizontally = (event: WheelEvent, direction: -1 | 1): boolean => {
+    const target = event.target;
+    const sessionState = session.current;
+    const area =
+      target === timeline.notesCanvas
+        ? "notes"
+        : target === timeline.eventsCanvas
+          ? "events"
+          : null;
+    const activeArea = sessionState.multiLineMode === "events" ? "events" : "notes";
+    if (!area || area !== activeArea || !sessionState.multiLineActive) {
+      return false;
+    }
+    const canvas = area === "notes" ? timeline.notesCanvas : timeline.eventsCanvas;
+    if (timeline.viewport.panelCount(area) <= 1 || !event.deltaY || canvas.clientWidth <= 0) {
+      return false;
+    }
+    const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+    const distance = Math.abs(event.deltaY) * unit;
+    if (!distance) {
+      return false;
+    }
+    // `panMultiLine` consumes a pointer-style delta, so its positive value
+    // moves the content left. The binding direction is the requested viewport
+    // direction and remains stable if the user rebinds the wheel tokens.
+    timeline.viewport.panMultiLine(canvas.clientWidth, -direction * distance, area);
+    return true;
+  };
   const timelineNavigation = bindTimelineNavigation({
     timeline,
     session: () => session.current,
@@ -721,33 +781,14 @@ export function createEditorAssembly(
     }),
     lineSwitcher,
     zoomVertical: zoomTimelineVertically,
+    multiLineScroll: scrollMultiLineHorizontally,
   });
+  inputDispatcher.setWheelHandler((event) => timelineNavigation.wheel(event));
   // The preview and overview are under the timeline's stage, while progress is
   // a separate toolbar surface. Keep one wheel command so all three surfaces
   // seek the same transport and use the same inversion/acceleration settings.
   // A visible camera surface owns the gesture even if its overlay did not stop
   // propagation, so curve, free-camera, and sampling wheels never reach it.
-  scope.listen(
-    surfaces.timeline.stage,
-    "wheel",
-    (event) => {
-      const target = event.target;
-      if (target === surfaces.timeline.notes || target === surfaces.timeline.events) {
-        return;
-      }
-      const action = stageWheelAction({
-        freeCamera: freeCameraState.get().active,
-        curvePreview: curvePreviewMode.get(),
-        sampling: Boolean(samplingSession.get().target),
-        defaultPrevented: event.defaultPrevented,
-      });
-      if (action === "camera") {
-        return;
-      }
-      timelineNavigation.wheel(event);
-    },
-    { passive: false },
-  );
   scope.listen(
     surfaces.transport.scrubberWrap,
     "wheel",
@@ -787,7 +828,7 @@ export function createEditorAssembly(
     return true;
   }
   /** Resolves a passive line-jump submission through the overview selection path. */
-  function handleLineJump(submission: PrefixDigitSequenceSubmission): void {
+  function handleLineJump(submission: PrefixSequenceSubmission): void {
     if (submission.kind === "invalid") {
       notify({
         message: t("editor.app.notice.lineJumpInvalid"),
@@ -800,7 +841,17 @@ export function createEditorAssembly(
     if (submission.kind === "empty") {
       return;
     }
-    const index = submission.value;
+    const decoded = decodeLineJumpTokens(submission.tokens);
+    if (decoded.kind === "invalid") {
+      notify({
+        message: t("editor.app.notice.lineJumpInvalid"),
+        level: "warning",
+        duration: 4000,
+        key: "editor.lineJump",
+      });
+      return;
+    }
+    const index = decoded.value;
     if (selectOverviewLine(index)) {
       return;
     }
@@ -830,9 +881,9 @@ export function createEditorAssembly(
     guardReplace,
     loadCandidate,
     reportError,
-    getLibraryProject: () => documentState.libraryProject,
-    setLibraryProject: (project) => {
-      documentState.libraryProject = project;
+    getDocumentRecord: () => documentState.projectDocument,
+    setDocumentRecord: (project) => {
+      documentState.projectDocument = project;
     },
   });
   /**
@@ -877,23 +928,39 @@ export function createEditorAssembly(
   };
   /** Pick files or paths, import every one, and optionally open the single result. */
   const chooseImport = async (openAfterImport: boolean): Promise<void> => {
-    let imported: readonly string[];
-    if (documents) {
-      imported = await home.importPaths(await documents.chooseImportPaths());
-    } else {
-      const files = await pickFiles({ accept: CHART_FILE_ACCEPT, multiple: true });
-      if (!files?.length) {
+    let browserResource: string | undefined;
+    try {
+      let imported: readonly string[];
+      if (documents) {
+        imported = await home.importPaths(await documents.chooseImportPaths());
+      } else {
+        const files = await pickFiles({
+          accept: CHART_FILE_ACCEPT,
+          browserAccept: CHART_BROWSER_FILE_ACCEPT,
+          multiple: true,
+        });
+        if (!files?.length) {
+          return;
+        }
+        browserResource = files.map((file) => file.name).join(", ");
+        imported = await home.importPickedFiles(files);
+      }
+      if (!openAfterImport || imported.length !== 1) {
+        if (openAfterImport && imported.length > 1) {
+          notify(t("editor.app.notice.droppedManyImported", { count: imported.length }), "info");
+        }
         return;
       }
-      imported = await home.importPickedFiles(files);
-    }
-    if (!openAfterImport || imported.length !== 1) {
-      if (openAfterImport && imported.length > 1) {
-        notify(t("editor.app.notice.droppedManyImported", { count: imported.length }), "info");
+      await openImportedProject(imported[0]);
+    } catch (error) {
+      if (!browserResource) {
+        throw error;
       }
-      return;
+      reportError(error, {
+        operation: "welcome.import.browser",
+        resource: browserResource,
+      });
     }
-    await openImportedProject(imported[0]);
   };
   scope.listen(window, IMPORT_CHART_EVENT, () => {
     void chooseImport(false).catch(reportError);
@@ -1065,9 +1132,9 @@ export function createEditorAssembly(
     // A native archive open that holds no RPE chart is converted through the
     // external import pipeline instead of surfacing `pez_chart_missing`.
     openExternalChart: (path) => home.importExternalChartFile(path),
-    // File-open and the Welcome import action share the Library-backed path.
+    // File-open and the Welcome import action share the Project-backed path.
     // The native fallback remains available for formats the importer declines.
-    openFileThroughLibrary: (path) => home.importAndOpenFile(path),
+    openFileThroughProject: (path) => home.importAndOpenFile(path),
     session,
     applySessionSettings: () => sessionSettings.apply?.(),
     ui,
@@ -1081,10 +1148,11 @@ export function createEditorAssembly(
         lineInfoScene: previewRuntime.lineInfoScene,
         realtimePreview: previewRuntime.realtimePreview,
         captureFrame,
+        captureFrameData,
+        clearFrameDataScene: () => frameDataScene.clear(),
       },
       timeline: {
         audioAnalysis: timelineRuntime.audioAnalysis,
-        clipboardHistory: timelineRuntime.clipboardHistory,
         lineSwitcher: timelineRuntime.lineSwitcher,
         scrubberSpectrumLoader: timelineRuntime.scrubberSpectrumLoader,
         timeline: timelineRuntime.timeline,
@@ -1123,7 +1191,7 @@ export function createEditorAssembly(
     waitForFirstRender: frameRuntime.waitForFirstRender,
   });
   const { documentSaver } = documentRuntime;
-  libraryBackup = documentRuntime.backup;
+  projectBackup = documentRuntime.backup;
   /** Runs a document action after the unsaved-changes confirmation. */
   function guardReplace(action: () => unknown): Promise<boolean> {
     return documentRuntime.guardReplace(action);
@@ -1137,7 +1205,7 @@ export function createEditorAssembly(
     bindCurrentDocumentAssets(nextAssets);
     return documentRuntime.loadCandidate(candidate, nextAssets, task);
   }
-  /** Saves the live document into the library. */
+  /** Saves the live document into the Project document store. */
   function save(): Promise<unknown> {
     return documentRuntime.save();
   }
@@ -1150,6 +1218,8 @@ export function createEditorAssembly(
       togglePlayback,
       seekBeat,
       playback,
+      audioSeconds: previewRuntime.position.audioSeconds,
+      playing: () => audio.playing,
       getSession: () => session.current,
       invalidate,
       reportError,
@@ -1198,7 +1268,9 @@ export function createEditorAssembly(
       reportError,
       notify,
       lineJump: handleLineJump,
+      lineJumpToken: lineJumpDigitToken,
       cancelTimelineZoom: () => zoomAnimator.cancel(),
+      inputDispatcher,
     },
     timeline: {
       timeline,
@@ -1266,7 +1338,7 @@ export function createEditorAssembly(
       session: () => session.current,
       tempo: tempo.get,
       chartSeconds,
-      drawnSeconds,
+      drawSeconds,
       invalidate,
     },
     drawing: {
@@ -1283,6 +1355,7 @@ export function createEditorAssembly(
       audioAnalysis,
       realtimePreview,
       offsetSeconds,
+      waveformOffsetSeconds,
       updateLineInfo,
       completeFirstRender: frameRuntime.completeFirstRender,
       authoringRegionVisible: () => showsAuthoringRegion(getEditorRegionSnapshot()),
@@ -1290,6 +1363,7 @@ export function createEditorAssembly(
     readouts: {
       notes: ui.notes,
       audio,
+      playheadAudioSeconds: previewRuntime.position.playheadAudioSeconds,
       timeline,
       progress: ui.progress,
       editClock,
@@ -1411,14 +1485,19 @@ export function createEditorAssembly(
     images,
     metrics: playbackMetrics,
   });
-  disposeSelection = bindEditorSelection(() => session.current, timeline, selectionClipboard);
+  disposeSelection = bindEditorSelection(
+    () => session.current,
+    timeline,
+    selectionClipboard,
+    session.subscribe,
+  );
   /**
    * Apply the address that was present before the first render.
    *
    * Only an address opens a document at launch: a chart route opens that
    * project, and every other launch keeps the editor at home. Nothing is
    * reopened from the previous run, so a restart, a crash, a reload, and a hot
-   * reload all start on the library until the user opens a chart. The settled
+   * reload all start on the Project document store until the user opens a chart. The settled
    * flag lets the URL mirror wait until this work finishes.
    */
   const applyBootRoute = async (): Promise<void> => {
@@ -1459,12 +1538,12 @@ export function createEditorAssembly(
         }
         if (imported.length > 1) {
           // A folder can yield several charts; opening one of them without asking
-          // would pick for the user, so the library keeps them and the notice says
+          // would pick for the user, so the Project document store keeps them and the notice says
           // where they went.
           notify(t("editor.app.notice.droppedManyImported", { count: imported.length }), "info");
           return;
         }
-        // Keep the result in the library; the user can open it from the card.
+        // Keep the result in the Project document store; the user can open it from the card.
       },
       applyBootRoute,
       markBootSettled,
@@ -1487,6 +1566,8 @@ export function createEditorAssembly(
     getSession: () => session.current,
     timeline,
     audio,
+    audioOffsetSeconds: offsetSeconds,
+    displayOffsetSeconds: authoredOffsetSeconds,
     preview: realtimePreview,
     scope,
     documents,

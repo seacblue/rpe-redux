@@ -44,7 +44,7 @@ const RuntimePortSettings: SettingDefinition[] = [
     max: 65535,
     step: 1,
     integer: true,
-    // The bridge only binds its loopback port while AI code cells are enabled.
+    // The bridge only binds its loopback port while MCP access is enabled.
     enabledWhen: { key: "code-execution-enabled", equals: true },
   },
 ];

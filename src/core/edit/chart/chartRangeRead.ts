@@ -6,9 +6,23 @@ import { chartContentRange, type ChartContentRange } from "../../global/chart/ch
 import type { Chart } from "../../global/chart/chart.ts";
 import { TempoMap } from "../../global/chart/timing/tempo.ts";
 import { registeredChartDocument } from "../../global/chart/streaming/chartDocumentRegistry.ts";
+import { getPlaybackApi } from "../playback/api.ts";
+
+/** Read the mounted audio duration in seconds, or null when unavailable or non-positive. */
+function playbackAudioDuration(): number | null {
+  try {
+    const duration = getPlaybackApi()?.state().duration;
+    return typeof duration === "number" && Number.isFinite(duration) && duration > 0
+      ? duration
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Merge indexed bounds so a streamed chart is not shortened to its loaded lines. */
 export function chartRange(source: Chart | null): ChartContentRange {
+  const audioDuration = playbackAudioDuration();
   const range = chartContentRange(source);
   const summaries = source ? (registeredChartDocument(source)?.index?.lines ?? []) : [];
   const starts = summaries
@@ -23,7 +37,7 @@ export function chartRange(source: Chart | null): ChartContentRange {
   );
   const endSeconds = Math.max(...(range.endSeconds === null ? [] : [range.endSeconds]), ...ends);
   if (!Number.isFinite(startSeconds) && !Number.isFinite(endSeconds)) {
-    return range;
+    return { ...range, audioDuration };
   }
   let startBeat = range.startBeat;
   let endBeat = range.endBeat;
@@ -45,5 +59,6 @@ export function chartRange(source: Chart | null): ChartContentRange {
     endBeat: Number.isFinite(endBeat) ? endBeat : null,
     startSeconds: Number.isFinite(startSeconds) ? startSeconds : null,
     endSeconds: Number.isFinite(endSeconds) ? endSeconds : null,
+    audioDuration,
   };
 }

@@ -5,14 +5,14 @@
  * workspace overlay owns pointer sampling; this pane edits the shared draft
  * and commits it.
  */
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { SliderField } from "../../../../../design/components/slider/SliderField.tsx";
 import { EasingCurveEditor } from "../../../../../design/components/easing/EasingCurveEditor.tsx";
-import { showToast } from "../../../../../design/patterns/ToastHost.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import {
   SAMPLING_ALPHA_MAX,
   SAMPLING_ALPHA_MIN,
@@ -44,6 +44,32 @@ import {
 import { resolveCurveValues } from "../../sampling/samplingCurveModel.ts";
 
 const EMPTY_BINDINGS: readonly never[] = [];
+
+/** Finds the controls named by a rejected sampling curve commit. */
+function samplingCommitErrorControls(
+  message: string,
+  controls: {
+    bezierPoints: RefObject<HTMLInputElement | null>;
+    easingLeft: RefObject<HTMLInputElement | null>;
+    easingRight: RefObject<HTMLInputElement | null>;
+  },
+): HTMLElement[] {
+  if (/bezier/iu.test(message)) {
+    return controls.bezierPoints.current ? [controls.bezierPoints.current] : [];
+  }
+  const left = controls.easingLeft.current;
+  const right = controls.easingRight.current;
+  if (/easingLeft[^.]*exceed[^.]*easingRight/iu.test(message)) {
+    return [left, right].filter((control): control is HTMLInputElement => control !== null);
+  }
+  if (/easingLeft/iu.test(message)) {
+    return left ? [left] : [];
+  }
+  if (/easingRight/iu.test(message)) {
+    return right ? [right] : [];
+  }
+  return [];
+}
 
 /** Renders the current sampling session and its commit controls. */
 export function SamplingInspector() {
@@ -77,22 +103,49 @@ export function SamplingInspector() {
   const easingType = curve.easingType ?? session.easingType;
   const curveValues = resolveCurveValues(curve);
   const curveMode = curveValues.bezier ? "bezier" : "easing";
-  const canCommit = Boolean(draft.start && draft.end) && !session.dragging;
+  const confirmButton = useRef<HTMLButtonElement>(null);
+  const bezierPointsInput = useRef<HTMLInputElement>(null);
+  const easingLeftInput = useRef<HTMLInputElement>(null);
+  const easingRightInput = useRef<HTMLInputElement>(null);
 
   /** Commits the draft, reporting a rejected edit without closing. */
-  const commit = useCallback(() => {
-    if (!runtime) {
-      return;
-    }
-    const result = commitSampling(runtime.session);
-    if (!result.ok && result.error) {
-      showToast(
-        result.error instanceof Error ? result.error.message : String(result.error),
-        "error",
-        5000,
-      );
-    }
-  }, [runtime]);
+  const commit = useCallback(
+    (anchor?: HTMLElement | null) => {
+      if (!runtime) {
+        return;
+      }
+      if (
+        reportValidationIssues(anchor ?? confirmButton.current, [
+          {
+            control: draft.start && draft.end ? null : (anchor ?? confirmButton.current),
+            message: draft.start && draft.end ? "" : t("editorPanels.sampling.endpointsRequired"),
+          },
+        ])
+      ) {
+        return;
+      }
+      const result = commitSampling(runtime.session);
+      if (!result.ok) {
+        const message = result.error
+          ? result.error instanceof Error
+            ? result.error.message
+            : String(result.error)
+          : t("editorPanels.sampling.eventMissing");
+        const controls = samplingCommitErrorControls(message, {
+          bezierPoints: bezierPointsInput,
+          easingLeft: easingLeftInput,
+          easingRight: easingRightInput,
+        });
+        reportValidationIssues(
+          anchor ?? confirmButton.current,
+          controls.length > 0
+            ? controls.map((control) => ({ control, message }))
+            : [{ control: anchor ?? confirmButton.current, message }],
+        );
+      }
+    },
+    [draft.end, draft.start, runtime, t],
+  );
 
   // Sampling keeps both ends of the loop under the left hand: the fixed Escape
   // key cancels, the registered apply binding (F by default) confirms, and Enter
@@ -303,6 +356,11 @@ export function SamplingInspector() {
         }
         easingLabel={t("editorPanels.sampling.easing")}
         rangeIds={{ left: "sampling-easing-left", right: "sampling-easing-right" }}
+        inputRefs={{
+          bezierPoints: bezierPointsInput,
+          easingLeft: easingLeftInput,
+          easingRight: easingRightInput,
+        }}
         modeClassName="is-block"
         previewPlacement="after-controls"
         bezierEnabled={() => bezierEnabled}
@@ -320,11 +378,13 @@ export function SamplingInspector() {
             {t("editorPanels.sampling.cancel")}
           </Button>
           <Button
+            ref={confirmButton}
             type="button"
             variant="solid"
             aria-keyshortcuts="F Enter"
-            disabled={!canCommit}
-            onClick={commit}
+            disabled={session.dragging}
+            data-validation-state={!draft.start || !draft.end ? "incomplete" : undefined}
+            onClick={(event) => commit(event.currentTarget)}
           >
             {t("editorPanels.sampling.confirm")}
           </Button>

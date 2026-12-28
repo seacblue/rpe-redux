@@ -1,6 +1,6 @@
 [package]
 name = "rpe-redux"
-version = "1.0.16"
+version = "1.0.25"
 description = "RPE Redux desktop document host"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
@@ -24,7 +24,7 @@ minisign-verify = "0.3"
 semver = "1"
 uuid = { version = "1", features = ["v4"] }
 pathdiff = "0.2"
-notify = "8"
+notify = "9"
 sha2 = "0.11"
 hex = "0.4"
 base64 = "0.23"
@@ -32,7 +32,7 @@ regex = "1"
 reqwest = "0.13"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security", "Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock", "Win32_Security", "Win32_System_Threading"] }
 windows-core = "0.62"
 webview2-com = "0.39"
 winreg = "0.56"

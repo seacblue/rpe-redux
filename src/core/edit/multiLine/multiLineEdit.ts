@@ -45,6 +45,7 @@ export const multiLineShortcuts: readonly EditorShortcutDefinition[] = [
     id: "workspace.multiLine.toggle",
     category: "editor.selection",
     title: "shortcuts.editor.toggleMultiLine",
+    keywords: "shortcuts.keywords.toggleMultiLine",
     scope: "editor",
     // J and K are adjacent home-row keys, clear of the left-hand placement
     // keys. The sampling pane still owns the workspace while a sample is active.
@@ -55,6 +56,7 @@ export const multiLineShortcuts: readonly EditorShortcutDefinition[] = [
     id: "workspace.multiLine.switchMode",
     category: "editor.selection",
     title: "shortcuts.editor.switchMultiLineMode",
+    keywords: "shortcuts.keywords.switchMultiLineMode",
     scope: "editor",
     defaults: [{ key: "K" }],
     enabledFor: (context) => !context.samplingActive,

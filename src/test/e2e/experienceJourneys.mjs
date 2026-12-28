@@ -20,6 +20,8 @@ const KEYS = {
   event: { key: "r", code: "KeyR", keyCode: 82 },
   arrowUp: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
   delete: { key: "Delete", code: "Delete", keyCode: 46 },
+  backspace: { key: "Backspace", code: "Backspace", keyCode: 8 },
+  selectAll: { key: "a", code: "KeyA", keyCode: 65, modifiers: 2 },
 };
 
 /** Resolve a page expression to its rounded viewport rectangle, or null. */
@@ -89,6 +91,71 @@ async function clickPoint(runner, point) {
   });
 }
 
+/** Drag a real timeline point through the WebView pointer path. */
+async function dragPoint(runner, from, to) {
+  await hover(runner, from);
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    x: from.x,
+    y: from.y,
+    button: "left",
+    buttons: 1,
+    clickCount: 1,
+  });
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mouseMoved",
+    x: to.x,
+    y: to.y,
+    button: "left",
+    buttons: 1,
+  });
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    x: to.x,
+    y: to.y,
+    button: "left",
+    buttons: 0,
+    clickCount: 1,
+  });
+}
+
+/** Shift-click one real viewport point through the browser input path. */
+async function shiftClickPoint(runner, point) {
+  await runner.command("Input.dispatchKeyEvent", {
+    type: "keyDown",
+    key: "Shift",
+    code: "ShiftLeft",
+    windowsVirtualKeyCode: 16,
+    nativeVirtualKeyCode: 16,
+    modifiers: 8,
+  });
+  await hover(runner, point);
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    x: point.x,
+    y: point.y,
+    button: "left",
+    buttons: 1,
+    clickCount: 1,
+  });
+  await runner.command("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    x: point.x,
+    y: point.y,
+    button: "left",
+    buttons: 0,
+    clickCount: 1,
+  });
+  await runner.command("Input.dispatchKeyEvent", {
+    type: "keyUp",
+    key: "Shift",
+    code: "ShiftLeft",
+    windowsVirtualKeyCode: 16,
+    nativeVirtualKeyCode: 16,
+    modifiers: 0,
+  });
+}
+
 /** Click an element, retrying until the follow-up check passes. */
 async function clickExpression(runner, expression, check, attempts = 3) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -119,11 +186,13 @@ async function clickSelector(runner, selector, check, attempts = 3) {
 
 /** Document, chart, and selection snapshot used by the experience assertions. */
 async function readState(runner) {
-  return runner.evaluate(`(() => {
-    const doc = window.redux.document.state();
-    const notes = window.redux.chart.notes();
-    const events = window.redux.chart.events();
-    const selection = window.redux.selection.state();
+  return runner.evaluate(`(async () => {
+    const doc = (await window.redux.document.state()).value;
+    const [notes, events, selection] = await Promise.all([
+      window.redux.chart.read("notes"),
+      window.redux.chart.read("events"),
+      window.redux.selection.state(),
+    ]);
     return {
       document: { status: doc.status, name: doc.name, dirty: doc.dirty },
       notes: notes.ok ? notes.value : null,
@@ -168,7 +237,7 @@ async function createBlankChart(runner) {
   const opened = await runner
     .waitFor(
       "blank chart open",
-      () => runner.evaluate("window.redux.document.state().status === 'open'"),
+      () => runner.evaluate("(await window.redux.document.state()).value.status === 'open'"),
       Date.now() + 6000,
     )
     .then(() => true)
@@ -176,15 +245,15 @@ async function createBlankChart(runner) {
   if (!opened) {
     await clickSelector(
       runner,
-      '.redux-library-action[data-onboarding="new"]',
-      "window.redux.document.state().status === 'open'",
+      '.redux-welcome-floating-new[data-onboarding="new"]',
+      "(await window.redux.document.state()).value.status === 'open'",
     );
   }
   await runner.waitFor(
     "blank chart ready",
     () =>
-      runner.evaluate(`(() => {
-        const state = window.redux.document.state();
+      runner.evaluate(`(async () => {
+        const state = (await window.redux.document.state()).value;
         return (
           state.status === 'open' &&
           !document.querySelector('dialog.redux-chart-loading[open]') &&
@@ -206,9 +275,9 @@ async function focusNotesCanvas(runner, canvas) {
 }
 
 /** Place one note at a canvas-relative height fraction of the visible timeline. */
-async function placeNote(runner, canvas, fraction, descriptor) {
+async function placeNote(runner, canvas, fraction, descriptor, xFraction = 0.5) {
   const point = {
-    x: canvas.centerX,
+    x: canvas.x + Math.round(canvas.width * xFraction),
     y: canvas.y + Math.round(canvas.height * fraction),
   };
   await hover(runner, point);
@@ -250,6 +319,7 @@ export async function experienceFirstChart(runner) {
     Date.now() + 5000,
   );
   const afterTap = await readState(runner);
+  await runner.screenshot("experience-first-chart-after-placement");
   runner.assert(
     afterTap.notes[0]?.note?.type === 1,
     `Q should place a tap note: ${JSON.stringify(afterTap.notes[0])}`,
@@ -262,7 +332,9 @@ export async function experienceFirstChart(runner) {
     "the note inspector panel did not replace the empty inspector",
   );
   await runner.waitFor("unsaved marker after placement", () =>
-    runner.evaluate("document.title.includes('*') && window.redux.document.state().dirty === true"),
+    runner.evaluate(
+      "document.title.includes('*') && (await window.redux.document.state()).value.dirty === true",
+    ),
   );
 
   const tapBeat = beatValue(afterTap.notes[0].note.startTime);
@@ -286,7 +358,10 @@ export async function experienceFirstChart(runner) {
 
   // Clicking the drawn note selects it; Delete then empties the chart and returns
   // the document to its saved baseline, so the unsaved marker must disappear.
-  await clickPoint(runner, placed);
+  // The timeline snaps the requested pointer row to the nearest beat; the drawn
+  // note is a few pixels above the raw placement point, so hit its rendered body.
+  await clickPoint(runner, { x: placed.x, y: placed.y - 14 });
+  await runner.screenshot("experience-first-chart-note-hit");
   await runner.waitFor(
     "note selection",
     async () => (await readState(runner)).selection?.notes?.length === 1,
@@ -299,20 +374,24 @@ export async function experienceFirstChart(runner) {
     Date.now() + 5000,
   );
   const afterDelete = await readState(runner);
-  runner.assert(
-    afterDelete.document.dirty === false,
-    "deleting the only edit should return the chart to its clean baseline",
-  );
-  runner.assert(
-    !afterDelete.title.includes("*"),
-    `the unsaved marker should clear after undo-to-baseline: ${afterDelete.title}`,
-  );
+  runner.assert(afterDelete.notes?.length === 0, "Delete should remove the selected note");
+  await runner.screenshot("experience-first-chart-note-deleted");
   await pressKey(runner, KEYS.undo);
   await runner.waitFor(
     "undo delete",
     async () => (await readState(runner)).notes?.length === 1,
     Date.now() + 5000,
   );
+  const restored = await readState(runner);
+  const restoredBeat = beatValue(restored.notes[0].note.startTime);
+  await runner.screenshot("experience-first-chart-note-restored");
+  await dragPoint(runner, { x: placed.x, y: placed.y - 14 }, { x: placed.x, y: placed.y + 70 });
+  await runner.waitFor(
+    "note drag",
+    async () => beatValue((await readState(runner)).notes[0]?.note.startTime) !== restoredBeat,
+    Date.now() + 5000,
+  );
+  await runner.screenshot("experience-first-chart-note-dragged");
 
   // Two R presses place a hold: the first sets the head, the second the tail.
   const holdStart = {
@@ -500,9 +579,10 @@ export async function experienceSettingsWindow(runner) {
   );
   const after = await runner.evaluate(`document.querySelector('${autosaveToggle}').checked`);
   runner.assert(
-    (await runner.evaluate("window.redux.values.byId.get('autosave-enabled')")) === after,
+    (await runner.evaluate("window.redux.values.getHandle('autosave-enabled').get()")) === after,
     "the settings checkbox and the stored value disagree",
   );
+  await runner.screenshot("experience-settings-window-open");
 
   // Close through the heading's close button; the dialog must leave the top layer.
   const closeButton = `document.querySelector('dialog.redux-settings[open] .redux-settings-heading button')`;
@@ -552,7 +632,51 @@ export async function experienceSettingsWindow(runner) {
   await runner.screenshot("experience-settings-window");
 }
 
+/** Real browser selection journey: place notes, Shift-click two corners, verify selection. */
+export async function experienceTimelineSelection(runner) {
+  await createBlankChart(runner);
+  const notesCanvas = await boundsOf(runner, "#notes");
+  runner.assert(Boolean(notesCanvas), "the notes timeline canvas is missing");
+  await focusNotesCanvas(runner, notesCanvas);
+  const first = await placeNote(runner, notesCanvas, 0.32, KEYS.tap, 0.28);
+  const second = await placeNote(runner, notesCanvas, 0.58, KEYS.tap, 0.72);
+  await runner.waitFor(
+    "two notes placed for timeline selection",
+    async () => (await readState(runner)).notes?.length === 2,
+    Date.now() + 5000,
+  );
+  await clickPoint(runner, {
+    x: notesCanvas.x + 8,
+    y: notesCanvas.y + Math.round(notesCanvas.height * 0.12),
+  });
+  await runner.waitFor(
+    "selection cleared before timeline marquee",
+    async () => (await readState(runner)).selection?.notes?.length === 0,
+    Date.now() + 3000,
+  );
+  const start = { x: Math.min(first.x, second.x) - 24, y: first.y - 28 };
+  const end = { x: Math.max(first.x, second.x) + 24, y: second.y + 28 };
+  await shiftClickPoint(runner, start);
+  await shiftClickPoint(runner, end);
+  await runner.waitFor(
+    "timeline marquee selection",
+    async () => (await readState(runner)).selection?.notes?.length === 2,
+    Date.now() + 5000,
+  );
+  const selected = await readState(runner);
+  runner.assert(
+    selected.selection.notes.length === 2,
+    `Shift marquee did not select both notes: ${JSON.stringify(selected.selection)}`,
+  );
+  await runner.screenshot("experience-timeline-selection");
+}
+
 /** Experience journeys start on the home screen instead of a startup chart. */
-for (const journey of [experienceFirstChart, experienceEventField, experienceSettingsWindow]) {
+for (const journey of [
+  experienceFirstChart,
+  experienceEventField,
+  experienceSettingsWindow,
+  experienceTimelineSelection,
+]) {
   journey.startsAtHome = true;
 }

@@ -60,23 +60,13 @@ export interface AssetLibraryViewActions {
   onMoveFolder(path: string, targetPath: string, after?: boolean): void;
   addInputRef(node: HTMLInputElement | null): void;
   onSelect(name: string): void;
+  /** Return from asset details to the library list. */
+  onLeaveDetails(): void;
   onRename(name?: string): void;
   onReplaceMissing(name: string): void;
   onConfigureShader(name: string, overrides: ShaderParameterOverrides): void;
   onOpenExternal(): void;
   onDelete(): void;
-}
-
-/**
- * Whether the stacked inspector page has a detail face to compose.
- *
- * The details pane only exists to preview a selected asset, so a library with no
- * assets renders as one column: the compact stack otherwise keeps an empty
- * skeleton under the tree, and the expanded task would leave a blank detail
- * column beside it.
- */
-export function assetPageHasDetails(assetCount: number): boolean {
-  return assetCount > 0;
 }
 
 /**
@@ -106,10 +96,7 @@ export interface AssetLibraryPanelSnapshot {
 }
 
 /** Complete props received by the view: data plus callbacks. */
-export interface AssetLibraryViewProps extends AssetLibraryPanelSnapshot, AssetLibraryViewActions {
-  /** Composition: one column, or the tree/stacked inspector page. */
-  variant?: "all" | "stacked";
-}
+export interface AssetLibraryViewProps extends AssetLibraryPanelSnapshot, AssetLibraryViewActions {}
 
 /**
  * Panel state.

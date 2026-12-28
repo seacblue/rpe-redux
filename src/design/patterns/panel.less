@@ -21,9 +21,43 @@
 }
 
 // One heading rule, two densities. Top-level page and panel titles carry the
-// wide rule; compact inspector and settings section headings use the short one.
-// The list is explicit so every surface that already names its heading keeps
-// that name.
+// wide rule; compact inspector, settings, and list section headings use the
+// short one. Callers reuse these mixins instead of inventing local spacing.
+.redux-compact-section-heading() {
+  position: relative;
+  margin: 0 0 var(--space-3);
+  padding: 0 var(--space-3) var(--space-1);
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.redux-compact-section-heading-rule() {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 24px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.redux-compact-section-heading {
+  .redux-compact-section-heading();
+}
+
+.redux-compact-section-heading::after {
+  .redux-compact-section-heading-rule();
+  left: var(--space-3);
+}
+
+:is(.redux-setting-group > h3)::after {
+  .redux-compact-section-heading-rule();
+  left: var(--space-3);
+}
+
 :is(.panel-title, .redux-settings-page-title, .metadata-section-heading h2)::after {
   content: "";
   position: absolute;
@@ -43,17 +77,13 @@
   .redux-diagnostics-group h3,
   .bpm-attributes-head,
   .bpm-tool-title,
-  .curve-section-head > .redux-section-heading-title,
-  .redux-setting-group > h3
+  .curve-section-head > .redux-section-heading-title
 )::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 24px;
-  height: 2px;
-  border-radius: 999px;
-  background: var(--accent);
+  .redux-compact-section-heading-rule();
+}
+
+.redux-setting-group > h3 {
+  .redux-compact-section-heading();
 }
 
 // Footer strip shared by the line tree, asset tree, and global timing list.

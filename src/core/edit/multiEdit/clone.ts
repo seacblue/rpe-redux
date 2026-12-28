@@ -14,7 +14,8 @@ import { lineSelectionGroups, parseLineSelectionInput } from "../state/lineSelec
 import { resolveLineSequence } from "../state/lineSelectionTokens.ts";
 import type { SelectionSnapshot } from "../selection/snapshot.ts";
 import { NOISE_ACTIVE_EVENTS } from "../events/eventTracks.ts";
-import { distribution, randomSource, type Distribution } from "./distribution.ts";
+import { freshRandomSeed } from "../../utils/random.ts";
+import { deriveRandomSeed, distribution, randomSource, type Distribution } from "./distribution.ts";
 import { assemble, validateChange } from "./plan.ts";
 import {
   CLONE_CHANNELS,
@@ -35,8 +36,6 @@ export interface EventClonePreview {
   targets: readonly number[];
   /** How many selected events supplied the copies. */
   sourceCount: number;
-  /** Whether a target line is also one of the source lines. */
-  overlapsSource: boolean;
 }
 
 /** Build one channel's distribution from the same fields the edit page uses. */
@@ -63,11 +62,16 @@ function cloneTargets(chart: Chart, targets: string): number[] {
  * `k` shifts times by `k * increment / division` beats and adds that entry's
  * channel distribution to both event values. Removing the source happens after
  * the copies are planned, so a target sequence may include a source line.
+ *
+ * `seed` is the master seed for this preview. The panel passes the seed it also
+ * uses for a later apply, while an omitted seed draws fresh randomness so two
+ * clone runs do not replay the same channel disturbances.
  */
 export function previewEventClone(
   snapshot: SelectionSnapshot,
   options: CloneParameters,
   division: number,
+  seed: number = freshRandomSeed(),
 ): EventClonePreview {
   const sourceCount = snapshot.events.length;
   if (!sourceCount) {
@@ -93,20 +97,17 @@ export function previewEventClone(
   }
   const parts = Number.isFinite(division) && division > 0 ? division : 4;
   const increment = incrementValue / parts;
-  const random = randomSource(options.seed ?? 1);
   const modifiers = new Map<CloneChannelType, Distribution>();
   for (const type of CLONE_CHANNELS) {
+    // Every channel owns its stream: cloning X and Y with the same disturbance
+    // must not shift both axes by the same sequence.
+    const random = randomSource(deriveRandomSeed(seed, type));
     modifiers.set(
       type,
       channelDistribution(options.channels[type] ?? defaultCloneChannelParameters(), random),
     );
   }
   const lineCount = snapshot.chart.judgeLineList?.length ?? 0;
-  const sourceLines = new Set(
-    snapshot.events.map((entry) =>
-      Number.isInteger(entry.lineIndex) ? entry.lineIndex : snapshot.lineIndex,
-    ),
-  );
   const changes: BatchChange[] = [];
   for (const entry of snapshot.events) {
     const { type, index, event } = entry;
@@ -148,6 +149,5 @@ export function previewEventClone(
     result: assemble(snapshot, changes, "events", options.retainSource === false, true),
     targets,
     sourceCount,
-    overlapsSource: targets.some((line) => sourceLines.has(line)),
   };
 }

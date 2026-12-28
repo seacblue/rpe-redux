@@ -9,6 +9,7 @@ import { createValue } from "../../state/values.ts";
 import { clamp01 } from "../../utils/numbers.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
 import type { ChartDiagnostic } from "../chart/diagnostics.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 /** Ordered phases reported while a document loads. */
 export type LoadStage =
@@ -138,7 +139,7 @@ export function beginLoading(name: string): LoadTask {
       publish({
         ...current,
         status: "error",
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
         errorCode: typeof errorRecord?.code === "string" ? errorRecord.code : undefined,
         errorSolution: typeof errorRecord?.solution === "string" ? errorRecord.solution : undefined,
         issues: resolvedIssues?.length ? resolvedIssues : undefined,

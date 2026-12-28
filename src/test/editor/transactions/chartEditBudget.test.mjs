@@ -39,6 +39,8 @@ import {
   locateNote,
   resetChartLocationDiagnostics,
 } from "../../../core/edit/transaction/locations.ts";
+import { SceneRuntime } from "../../../core/global/chart/runtime/scene.ts";
+import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 
 /**
  * Builds a chart with `lineCount` judge lines and `notesPerLine` notes each.
@@ -327,4 +329,137 @@ test("a copy-on-write line edit can fold a chart fingerprint from changed lines"
   const incremental = chartFingerprintWithLineChanges(source, target, [changedIndex]);
   const cold = chartFingerprint(parseChart(serializeChart(target)));
   assert.equal(incremental, cold);
+});
+
+test("note update hints classify isFake transitions with canonical noteIsFake", () => {
+  const transitions = [
+    [2, 1, "timing"],
+    ["0", 1, "timing"],
+    ["false", 1, "timing"],
+    [0, 1, "timing"],
+    [1, 0, "timing"],
+    [1, 2, "timing"],
+    [1, "0", "timing"],
+    [false, true, "timing"],
+    [0, 2, "visual"],
+    [0, "0", "visual"],
+    [0, "false", "visual"],
+    [1, "1", "visual"],
+    [1, true, "visual"],
+  ];
+
+  for (const [beforeFake, afterFake, expectedKind] of transitions) {
+    const chart = makeChart(4, 10);
+    chart.judgeLineList[1].notes[2].isFake = beforeFake;
+    const session = new EditorSession(chart);
+    const target = session.chart.judgeLineList[1].notes[2];
+
+    assertNoIndexBuild(() => {
+      apply(session, {
+        notes: { update: [{ id: target.id, patch: { isFake: afterFake } }] },
+      });
+    });
+
+    assert.deepEqual(
+      session.lastNoteChangeHints,
+      [
+        {
+          lineIndex: 1,
+          noteIndexes: [2],
+          kind: expectedKind,
+          overlapChanged: false,
+        },
+      ],
+      `expected ${String(beforeFake)} -> ${String(afterFake)} to emit ${expectedKind}`,
+    );
+  }
+});
+
+test("note update hints merge rank and overlapChanged and keep inverted non-Hold position edits visual", () => {
+  const chart = makeChart(2, 6);
+  // Note 1 is a Tap (index % 5 !== 0) with inverted endTime; note 2 starts with non-fake isFake: 2.
+  chart.judgeLineList[0].notes[1].startTime = [4, 0, 1];
+  chart.judgeLineList[0].notes[1].endTime = [0, 0, 1];
+  chart.judgeLineList[0].notes[2].isFake = 2;
+
+  const session = new EditorSession(chart);
+  const invertedTap = session.chart.judgeLineList[0].notes[1];
+  const fakeTransitionTap = session.chart.judgeLineList[0].notes[2];
+  const holdNote = session.chart.judgeLineList[0].notes[0];
+
+  // Visual edit on an inverted non-Hold stays visual and does not touch raw endTime.
+  apply(session, {
+    notes: { update: [{ id: invertedTap.id, patch: { positionX: 99 } }] },
+  });
+  assert.deepEqual(session.lastNoteChangeHints, [
+    { lineIndex: 0, noteIndexes: [1], kind: "visual", overlapChanged: true },
+  ]);
+  assert.deepEqual(session.chart.judgeLineList[0].notes[1].endTime, [0, 0, 1]);
+
+  // Merging a visual positionX patch and a timing isFake flip on the same line promotes to timing + overlapChanged.
+  apply(session, {
+    notes: {
+      update: [
+        { id: invertedTap.id, patch: { positionX: 111 } },
+        { id: fakeTransitionTap.id, patch: { isFake: 1 } },
+      ],
+    },
+  });
+  assert.deepEqual(session.lastNoteChangeHints, [
+    { lineIndex: 0, noteIndexes: [1, 2], kind: "timing", overlapChanged: true },
+  ]);
+
+  // Explicit endTime and type edits emit timing with expected overlapChanged flags.
+  apply(session, {
+    notes: { update: [{ id: holdNote.id, patch: { endTime: [2, 0, 1] } }] },
+  });
+  assert.deepEqual(session.lastNoteChangeHints, [
+    { lineIndex: 0, noteIndexes: [0], kind: "timing", overlapChanged: false },
+  ]);
+
+  apply(session, {
+    notes: { update: [{ id: invertedTap.id, patch: { type: 2 } }] },
+  });
+  assert.deepEqual(session.lastNoteChangeHints, [
+    { lineIndex: 0, noteIndexes: [1], kind: "timing", overlapChanged: true },
+  ]);
+});
+
+test("transaction isFake hints stay aligned with SceneRuntime notesRevision reuse and rebuild", () => {
+  const chart = makeChart(2, 4);
+  chart.judgeLineList[0].notes[1].isFake = 2;
+  const session = new EditorSession(chart);
+  const tempo = new TempoMap(session.chart.BPMList);
+  const scene = new SceneRuntime();
+  scene.compile(session.chart, tempo);
+  const targetId = session.chart.judgeLineList[0].notes[1].id;
+
+  const initialRevision = scene.lines[0].notesRevision;
+  const initialStorage = scene.lines[0].noteStorageIdentity;
+
+  // 2 -> 1 flips fake on: apply emits "timing", SceneRuntime rebuilds & bumps notesRevision.
+  apply(session, { notes: { update: [{ id: targetId, patch: { isFake: 1 } }] } });
+  assert.equal(session.lastNoteChangeHints[0].kind, "timing");
+  scene.compile(session.chart, tempo, undefined, [0], session.lastNoteChangeHints);
+  const afterFakeOnRevision = scene.lines[0].notesRevision;
+  const afterFakeOnStorage = scene.lines[0].noteStorageIdentity;
+  assert.ok(afterFakeOnRevision > initialRevision);
+  assert.notEqual(afterFakeOnStorage, initialStorage);
+  assert.equal(scene.lines[0].noteEntriesByIndex[1].note.isFake, 1);
+
+  // 1 -> "1" keeps fake status unchanged: apply emits "visual", SceneRuntime reuses & preserves notesRevision.
+  apply(session, { notes: { update: [{ id: targetId, patch: { isFake: "1" } }] } });
+  assert.equal(session.lastNoteChangeHints[0].kind, "visual");
+  scene.compile(session.chart, tempo, undefined, [0], session.lastNoteChangeHints);
+  assert.equal(scene.lines[0].notesRevision, afterFakeOnRevision);
+  assert.equal(scene.lines[0].noteStorageIdentity, afterFakeOnStorage);
+  assert.equal(scene.lines[0].noteEntriesByIndex[1].note.isFake, "1");
+
+  // "1" -> 2 flips fake off: apply emits "timing", SceneRuntime rebuilds & bumps notesRevision.
+  apply(session, { notes: { update: [{ id: targetId, patch: { isFake: 2 } }] } });
+  assert.equal(session.lastNoteChangeHints[0].kind, "timing");
+  scene.compile(session.chart, tempo, undefined, [0], session.lastNoteChangeHints);
+  assert.ok(scene.lines[0].notesRevision > afterFakeOnRevision);
+  assert.notEqual(scene.lines[0].noteStorageIdentity, afterFakeOnStorage);
+  assert.equal(scene.lines[0].noteEntriesByIndex[1].note.isFake, 2);
 });

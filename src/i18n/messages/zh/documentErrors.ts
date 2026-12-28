@@ -70,7 +70,7 @@ export default {
     "请先把外部资源复制到谱面目录，再重新保存或导出 PEZ。",
   "workspace.document.solution.saveFailed":
     "请检查目标路径、资源和磁盘空间，然后重试；如果问题持续，请保留底部错误代码。",
-  "workspace.document.solution.libraryRevisionConflict":
+  "workspace.document.solution.documentRevisionConflict":
     "请重新载入谱面库中的最新版本，确认修改后再保存。",
   "workspace.document.solution.saveConflict":
     "请确认是否保留本地修改，必要时使用“另存为”保存到新文件。",

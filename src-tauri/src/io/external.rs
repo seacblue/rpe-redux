@@ -2,7 +2,7 @@
 //!
 //! The webview cannot enumerate a chart folder. This command reads one selected
 //! file or folder, returns the chart text, metadata sidecars and media paths, and
-//! leaves conversion and library writing to TypeScript. It accepts only chart
+//! leaves conversion and project writing to TypeScript. It accepts only chart
 //! text and media; archives are read as bytes by the frontend so the existing
 //! ZIP reader owns their limits.
 

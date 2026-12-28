@@ -16,6 +16,13 @@
  */
 
 import { normalizeIconMap } from "../platform/browser/iconOverrides.ts";
+import {
+  isLayoutPresetId,
+  parseLayoutPreset,
+  type LayoutPresetDefinition,
+} from "../shell/layoutPresetSchema.ts";
+import { parseHexColor as parseSharedHexColor } from "../utils/colors.ts";
+import { record } from "../utils/guards.ts";
 import { isPackageName, type PackageName } from "../utils/packageName.ts";
 import { isSafePngDataUrl } from "../utils/pngDataSource.ts";
 import { parseChrome, type ThemeChrome } from "./chrome.ts";
@@ -58,7 +65,24 @@ export type ThemeActionForegroundRule = Readonly<
 >;
 
 /** Where a package was found; shown in settings and used to refuse edits. */
-export type ThemeSource = "builtin" | "portable" | "resource" | "user";
+export type ThemeSource = "builtin" | "extension" | "portable" | "resource" | "user";
+
+/** Interface family slots a theme package may supply a font for. */
+export const THEME_FONT_ROLES = ["sans", "mono"] as const;
+export type ThemeFontRole = (typeof THEME_FONT_ROLES)[number];
+
+/** Font weight descriptor accepted by the bounded theme field. */
+export type ThemeFontWeight = "normal" | "bold" | `${number}` | `${number} ${number}`;
+
+/** One bundled font source and its optional FontFace descriptors. */
+export interface ThemeFontSource {
+  readonly source: string;
+  readonly weight?: ThemeFontWeight;
+  readonly style?: "normal" | "italic";
+}
+
+/** Fonts a theme contributes to the interface sans and mono family stacks. */
+export type ThemeFonts = Readonly<Partial<Record<ThemeFontRole, ThemeFontSource>>>;
 
 /** A validated theme document with its discovery source. */
 export interface ThemePackage {
@@ -79,10 +103,54 @@ export interface ThemePackage {
   chrome: ThemeChrome;
   /** Declarative slot/component replacements rendered by the host. */
   ui: ThemeUi;
+  /** Optional interface fonts loaded as host-named FontFace families. */
+  fonts?: ThemeFonts;
+  /**
+   * Optional registered layout preset id the theme is designed for.
+   *
+   * A package may supply that id as a string, or supply an inline preset object
+   * which the parser registers under `theme:<theme-id>:<preset-id>`. The shell
+   * applies the preset once when the theme becomes active; a theme without
+   * this field leaves the user's saved layout alone.
+   */
+  layoutPreset?: string;
+  /** Inline layout data owned by this package; absent when `layoutPreset` is a reference. */
+  layout?: LayoutPresetDefinition;
+  /**
+   * Optional editor backdrop image.
+   *
+   * The cover-background layer uses it when no custom background or open-chart
+   * cover is available. A bundled source uses a relative PNG path; a
+   * distributable document uses a PNG data URL.
+   */
+  background?: string;
   source: ThemeSource;
 }
 
+/** Data an Extension passes to `theme.register`; omitted members use theme defaults. */
+export type ThemeContribution = Partial<
+  Omit<
+    ThemePackage,
+    "id" | "name" | "source" | "kind" | "schemaVersion" | "layoutPreset" | "chrome" | "ui"
+  >
+> &
+  Pick<ThemePackage, "id" | "name"> & {
+    schemaVersion?: number;
+    kind?: ThemePackageKind;
+    layoutPreset?: string | LayoutPresetDefinition;
+    chrome?: {
+      surface?: Partial<ThemeChrome["surface"]>;
+      motion?: Partial<ThemeChrome["motion"]>;
+      titlebar?: Partial<ThemeChrome["titlebar"]>;
+    };
+    ui?: {
+      slots?: ThemeUi["slots"];
+      components?: ThemeUi["components"];
+    };
+  };
+
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const LAYOUT_PRESET_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const COLOR_NAME_PATTERN = /^--[a-z0-9-]+$/i;
 const COLOR_VALUE_PATTERN = /^(#[\da-f]{3,8}|(?:rgb|hsl)a?\(\s*[\d.%\s,/]+\)|transparent)$/i;
 const MAX_VALUE_LENGTH = 240;
@@ -92,6 +160,12 @@ const MAX_COLOR_TOKENS = 512;
 const MAX_ICON_OVERRIDES = 512;
 const MAX_ICON_LENGTH = 512 * 1024;
 const MAX_ICON_BYTES = 4 * 1024 * 1024;
+const MAX_BACKGROUND_LENGTH = 3 * 1024 * 1024;
+const MAX_FONT_SOURCE_LENGTH = 3 * 1024 * 1024;
+const MAX_FONT_TOTAL_LENGTH = 4 * 1024 * 1024;
+const FONT_SOURCE_PATTERN = /\.(?:woff2?|ttf|otf)$/iu;
+const FONT_DATA_PATTERN = /^data:font\/(?:woff2|woff|ttf|otf);base64,[A-Za-z0-9+/]+={0,2}$/u;
+const FONT_WEIGHT_PATTERN = /^(?:normal|bold|[1-9]00(?: [1-9]00)?)$/u;
 const MIN_ACTION_CONTRAST = 4.5;
 /**
  * Extension/package fields a theme may never declare.
@@ -119,8 +193,8 @@ const FORBIDDEN_THEME_FIELDS: ReadonlySet<string> = new Set([
  * in a data-only theme package. The bundled and exported packages already use
  * the two accepted forms.
  */
-function isSafeThemeIconSource(value: string): boolean {
-  if (!value || value.length > MAX_ICON_LENGTH) {
+function isSafeThemeImageSource(value: string, maxLength: number): boolean {
+  if (!value || value.length > maxLength) {
     return false;
   }
   if (value.startsWith("data:image/png;base64,")) {
@@ -139,11 +213,86 @@ function isSafeThemeIconSource(value: string): boolean {
   );
 }
 
-/** Read an unknown value as a plain object, or null for arrays and primitives. */
-function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+/**
+ * A theme font is a bundled `.woff2`/`.woff`/`.ttf`/`.otf` path or a base64
+ * data URL of those types. Remote URLs, SVG, CSS, and path traversal are
+ * rejected before the bytes can reach FontFace.
+ */
+function isSafeThemeFontSource(value: string): boolean {
+  if (!value || value.length > MAX_FONT_SOURCE_LENGTH) {
+    return false;
+  }
+  if (value.startsWith("data:")) {
+    return FONT_DATA_PATTERN.test(value);
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.startsWith("//")) {
+    return false;
+  }
+  if (value.includes("\\") || value.startsWith("/")) {
+    return false;
+  }
+  const segments = value.split("/");
+  return (
+    segments.every((segment) => segment !== "" && segment !== "." && segment !== "..") &&
+    FONT_SOURCE_PATTERN.test(value)
+  );
+}
+
+/** Validate the optional font contribution; undefined means the field is absent. */
+function parseThemeFonts(value: unknown): ThemeFonts | null | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const input = record(value);
+  if (
+    !input ||
+    Object.keys(input).some((role) => !THEME_FONT_ROLES.includes(role as ThemeFontRole))
+  ) {
+    return null;
+  }
+  let totalLength = 0;
+  const fonts: Partial<Record<ThemeFontRole, ThemeFontSource>> = {};
+  for (const role of THEME_FONT_ROLES) {
+    const raw = input[role];
+    if (raw === undefined) {
+      continue;
+    }
+    const font = record(raw);
+    if (
+      !font ||
+      Object.keys(font).some((key) => key !== "source" && key !== "weight" && key !== "style")
+    ) {
+      return null;
+    }
+    const source = text(font.source);
+    if (!isSafeThemeFontSource(source)) {
+      return null;
+    }
+    totalLength += source.length;
+    if (totalLength > MAX_FONT_TOTAL_LENGTH) {
+      return null;
+    }
+    const weight = font.weight === undefined ? undefined : text(font.weight);
+    if (weight !== undefined) {
+      if (!FONT_WEIGHT_PATTERN.test(weight)) {
+        return null;
+      }
+      const range = weight.split(" ");
+      if (range.length === 2 && Number(range[0]) > Number(range[1])) {
+        return null;
+      }
+    }
+    const style = font.style === undefined ? undefined : text(font.style);
+    if (style !== undefined && style !== "normal" && style !== "italic") {
+      return null;
+    }
+    fonts[role] = Object.freeze({
+      source,
+      ...(weight === undefined ? {} : { weight: weight as ThemeFontWeight }),
+      ...(style === undefined ? {} : { style }),
+    });
+  }
+  return Object.keys(fonts).length > 0 ? Object.freeze(fonts) : undefined;
 }
 
 /** Trim a string field, returning an empty string for any other value. */
@@ -173,18 +322,13 @@ function parseActionForegroundRule(value: unknown): ThemeActionForegroundRule | 
 
 type Rgb = readonly [number, number, number];
 
-/** Parse `#rgb` or `#rrggbb` into channel values, or null for other formats. */
+/** Parse CSS `#rgb` or `#rrggbb` into channel values, rejecting explicit alpha. */
 function parseHexColor(value: string): Rgb | null {
-  const hex = value.trim().replace(/^#/, "");
-  if (![3, 6].includes(hex.length) || !/^[\da-f]+$/i.test(hex)) {
+  const parsed = parseSharedHexColor(value);
+  if (!parsed || parsed.hasAlpha) {
     return null;
   }
-  const expanded = hex.length === 3 ? hex.replace(/./g, (channel) => channel + channel) : hex;
-  return [
-    Number.parseInt(expanded.slice(0, 2), 16),
-    Number.parseInt(expanded.slice(2, 4), 16),
-    Number.parseInt(expanded.slice(4, 6), 16),
-  ];
+  return [parsed.red, parsed.green, parsed.blue];
 }
 
 /** WCAG relative luminance of an sRGB color. */
@@ -317,6 +461,47 @@ export function parseThemePackage(value: unknown, source: ThemeSource): ThemePac
   if (!ui) {
     return null;
   }
+  const fonts = parseThemeFonts(input.fonts);
+  if (fonts === null) {
+    return null;
+  }
+  const rawLayoutPreset = input.layoutPreset;
+  let layoutPreset: string | undefined;
+  let layout: LayoutPresetDefinition | undefined;
+  if (rawLayoutPreset !== undefined) {
+    if (typeof rawLayoutPreset === "string") {
+      const trimmed = rawLayoutPreset.trim();
+      if (!LAYOUT_PRESET_ID_PATTERN.test(trimmed)) {
+        return null;
+      }
+      layoutPreset = trimmed;
+    } else {
+      if (!record(rawLayoutPreset)) {
+        return null;
+      }
+      let parsed: LayoutPresetDefinition;
+      try {
+        parsed = parseLayoutPreset(rawLayoutPreset);
+      } catch {
+        return null;
+      }
+      const qualifiedId = `theme:${id}:${parsed.id}`;
+      if (!isLayoutPresetId(qualifiedId)) {
+        return null;
+      }
+      layout = Object.freeze({ ...parsed, id: qualifiedId });
+      layoutPreset = qualifiedId;
+    }
+  }
+  const rawBackground = input.background;
+  let background: string | undefined;
+  if (rawBackground !== undefined) {
+    const value = text(rawBackground);
+    if (!value || !isSafeThemeImageSource(value, MAX_BACKGROUND_LENGTH)) {
+      return null;
+    }
+    background = value;
+  }
   const rawColors = record(input.colors);
   if (!rawColors && !legacyIconPackage) {
     return null;
@@ -348,7 +533,7 @@ export function parseThemePackage(value: unknown, source: ThemeSource): ThemePac
   let iconBytes = 0;
   for (const [key, raw] of iconEntries) {
     const value = text(raw);
-    if (!isSafeThemeIconSource(value)) {
+    if (!isSafeThemeImageSource(value, MAX_ICON_LENGTH)) {
       continue;
     }
     iconBytes += value.length;
@@ -374,6 +559,10 @@ export function parseThemePackage(value: unknown, source: ThemeSource): ThemePac
     icons,
     chrome,
     ui,
+    ...(fonts === undefined ? {} : { fonts }),
+    ...(layoutPreset === undefined ? {} : { layoutPreset }),
+    ...(layout === undefined ? {} : { layout }),
+    ...(background === undefined ? {} : { background }),
     source,
   };
 }

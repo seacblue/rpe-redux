@@ -7,11 +7,7 @@
  * rules stay in their own modules.
  */
 import { TimelineViewport } from "../viewport/timelineViewport.ts";
-import {
-  pointerTimingEnd,
-  pointerTimingStart,
-  TimelineGestures,
-} from "../interaction/timelineGestures.ts";
+import { TimelineGestures } from "../interaction/timelineGestures.ts";
 import { TimelineAppearance } from "../drawing/timelineAppearance.ts";
 import { TimelineCache } from "../drawing/timelineCache.ts";
 import { setTimelineDragPreview } from "../../../../../../core/edit/timeline/dragPreviewState.ts";
@@ -33,6 +29,7 @@ import {
   type TimelineCanvasBindingSnapshot,
 } from "./timelineBindings.ts";
 import type { MultiLineScrollState } from "../multiLine/multiLineScrollBinding.ts";
+import type { WorkspaceSelectionManager } from "../../selection/workspaceSelectionManager.ts";
 
 import { timelineMethods } from "../drawing/timelineMethods.ts";
 import type { TimelineRuntimeSurface } from "../drawing/timelineReceiver.ts";
@@ -57,6 +54,8 @@ export class Timeline {
   readonly noteBatch: NoteBatch;
   readonly noteSolidBatch: TimelineSolidBatch;
   notesCue: HTMLCanvasElement;
+  /** External left gutter that paints beat numbers outside the editing fields. */
+  beatRuler: HTMLCanvasElement;
   /** The event field's own backdrop layer; see `notesBackdrop`. */
   eventsBackdrop: HTMLCanvasElement;
   readonly eventsGridBatch: TimelineLineBatch;
@@ -125,8 +124,6 @@ export class Timeline {
   changed: () => void;
   /** Revision for the retained selection overlay, independent of content. */
   selectionOverlayRevision = 0;
-  /** Schedule only the selection overlay without invalidating timeline content. */
-  changedSelectionOverlay: () => void;
 
   /** The injected live session, kept apart so the preview cannot replace it. */
   private readonly liveSession: () => EditorSession;
@@ -135,6 +132,7 @@ export class Timeline {
   private readonly bindingState: TimelineBindingsState;
   private disposed = false;
   renderRevision = 0;
+  readonly workspaceSelection: WorkspaceSelectionManager;
 
   /** Assemble the timeline engine over its canvases, session accessors, and bindings. */
   constructor(
@@ -160,8 +158,11 @@ export class Timeline {
     eventsPlayheadBatchCanvas: HTMLCanvasElement,
     noteSolidBatchCanvas: HTMLCanvasElement,
     notesCueCanvas: HTMLCanvasElement,
+    beatRulerCanvas: HTMLCanvasElement,
     eventOverlayBatchCanvas: HTMLCanvasElement,
+    workspaceSelection: WorkspaceSelectionManager,
   ) {
+    this.workspaceSelection = workspaceSelection;
     this.notesCanvas = notesCanvas;
     this.notesBackdrop = notesBackdropCanvas;
     this.notesPlayhead = notesPlayheadCanvas;
@@ -172,6 +173,7 @@ export class Timeline {
     this.noteBatch = new NoteBatch(noteBatchCanvas, "timeline");
     this.noteSolidBatch = new TimelineSolidBatch(noteSolidBatchCanvas);
     this.notesCue = notesCueCanvas;
+    this.beatRuler = beatRulerCanvas;
     this.eventsCanvas = eventsCanvas;
     this.eventsBackdrop = eventsBackdropCanvas;
     this.eventsPlayhead = eventsPlayheadCanvas;
@@ -200,13 +202,7 @@ export class Timeline {
     );
     this.gestures.onEvent = onEvent;
     this.changed = () => {
-      const started = pointerTimingStart();
       this.renderRevision += 1;
-      changed();
-      pointerTimingEnd(started, "timelineInvalidate");
-    };
-    this.changedSelectionOverlay = () => {
-      this.selectionOverlayRevision += 1;
       changed();
     };
     this.gestures.onContextMenu = onContextMenu;
@@ -376,6 +372,7 @@ export class Timeline {
     this.setPreview(null);
     this.cache.clear();
     this.viewport.reset();
+    this.viewport.resetMultiLineScroll();
     this.gestures.resetDocument();
     this.changed();
   }

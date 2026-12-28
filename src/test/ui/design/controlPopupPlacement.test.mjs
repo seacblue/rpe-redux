@@ -36,6 +36,18 @@ test("a top-right anchor stays below and clamps to the right edge", () => {
   assert.equal(style["--control-origin-x"], "276px");
 });
 
+test("an end-aligned panel shares the anchor's trailing edge", () => {
+  const { style } = placeControlPopup({
+    anchor: { left: 500, top: 10, bottom: 30, width: 200 },
+    ...panel,
+    viewport,
+    align: "end",
+  });
+
+  assert.equal(style.left, 400);
+  assert.equal(style["--control-origin-x"], "200px");
+});
+
 test("a bottom-left anchor flips above and clamps to the left edge", () => {
   const { style, flipUp } = placeControlPopup({
     anchor: { left: 2, top: 760, bottom: 790, width: 40 },
@@ -167,6 +179,39 @@ test("a dialog clamps both edges and keeps the origin inside the panel", () => {
   assert.equal(style.left, 294);
   assert.equal(style.top, 147);
   assert.equal(style["--control-origin-x"], "292px");
+});
+
+test("a bounded popup stays inside its owning surface", () => {
+  const { style } = placeControlPopup({
+    anchor: { left: 560, top: 150, bottom: 180, width: 40 },
+    panelWidth: 300,
+    panelHeight: 400,
+    boundary: { left: 100, top: 50, width: 500, height: 300 },
+    viewport,
+    clampHeight: true,
+    placement: "below",
+  });
+
+  assert.equal(style.position, "absolute");
+  assert.equal(style.left, 194);
+  assert.equal(style.top, 133);
+  assert.equal(style.maxHeight, 162);
+  assert.equal(style["--control-origin-x"], "286px");
+});
+
+test("an overflowing popup keeps the anchor's left edge", () => {
+  const { style } = placeControlPopup({
+    anchor: { left: 480, top: 150, bottom: 180, width: 80 },
+    panelWidth: 600,
+    panelHeight: 100,
+    boundary: { left: 100, top: 50, width: 500, height: 300 },
+    viewport,
+    placement: "below",
+    clampHorizontal: false,
+  });
+
+  assert.equal(style.left, 380);
+  assert.equal(style.top, 133);
 });
 
 test("flipAboveInset preserves the colour panel's raw top comparison", () => {

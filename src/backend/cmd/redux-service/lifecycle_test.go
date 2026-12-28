@@ -3,16 +3,20 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"rperedux/server/internal/config"
 	"rperedux/server/internal/httpapi"
 	"rperedux/server/internal/instances"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/store"
 )
 
@@ -137,5 +141,37 @@ func TestHealthStaysOKWhenCollaborationIsDisabled(t *testing.T) {
 	}
 	if _, present := collab["degraded"]; present {
 		t.Fatalf("disabled collab reported degraded: %#v", collab)
+	}
+}
+
+func TestMCPStdioModeForwardsWithoutOpeningDatabase(t *testing.T) {
+	serverDB := filepath.Join(t.TempDir(), "unused.db")
+	cellSrv := mcp.NewServer(serverDB)
+	clientToken, tokenErr := mcp.EnsureClientToken(serverDB)
+	if tokenErr != nil {
+		t.Fatalf("client token: %v", tokenErr)
+	}
+	t.Setenv("REDUX_MCP_CLIENT_TOKEN", clientToken)
+	ts := httptest.NewServer(nil)
+	ts.Config.Handler = cellSrv.HandlerForListener(ts.Listener.Addr())
+	defer ts.Close()
+	defer cellSrv.CloseAll()
+
+	missingDB := filepath.Join(t.TempDir(), "never-created", "redux.db")
+	var stdout bytes.Buffer
+	stdin := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n")
+	err := runWithIO([]string{
+		"--mcp-stdio",
+		"--db", missingDB,
+		"--mcp-url", ts.URL + "/mcp",
+	}, stdin, &stdout)
+	if err != nil {
+		t.Fatalf("runWithIO --mcp-stdio failed: %v", err)
+	}
+	if !strings.Contains(stdout.String(), `"result":{}`) {
+		t.Fatalf("stdio output = %q, want ping result", stdout.String())
+	}
+	if _, statErr := os.Stat(missingDB); !os.IsNotExist(statErr) {
+		t.Fatalf("--mcp-stdio unexpectedly created database file %s", missingDB)
 	}
 }

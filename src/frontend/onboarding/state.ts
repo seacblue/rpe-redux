@@ -2,15 +2,15 @@
  * Persistence and restart signals for the first-run walkthrough.
  *
  * The record remembers how the player described themselves and whether the
- * walkthrough was finished. A restart signal lets Help replay the choice modal
+ * walkthrough was finished. A restart signal lets Help replay the setup modal
  * without reloading the application.
  */
 import { isRecord } from "../../core/utils/guards.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../core/state/preferences.ts";
-/** The three answers offered by the first-run choice modal. */
+/** The stored guide paths retained for replay and legacy profile compatibility. */
 export type OnboardingChoice = "rpe" | "new" | "none";
 
-/** A replayable walkthrough path; the choice modal's "none" path is excluded. */
+/** A replayable walkthrough path; the legacy "none" path is excluded. */
 export type OnboardingTourChoice = Exclude<OnboardingChoice, "none">;
 
 /** Options sent to the mounted walkthrough host when a caller starts a tour. */
@@ -20,7 +20,7 @@ export interface OnboardingLaunch {
   stepId?: string;
   /** Registered custom tutorial id; omitted for the built-in editor tour. */
   tutorialId?: string;
-  /** True only while resolving the first-run choice modal. */
+  /** True only while resolving a first-run walkthrough choice. */
   firstRun?: boolean;
 }
 
@@ -30,7 +30,7 @@ export interface OnboardingRecord {
   choice: OnboardingChoice | null;
 }
 
-/** Window event that asks the mounted host to show the choice modal again. */
+/** Window event that asks the mounted host to show the preference modal again. */
 export const RESTART_ONBOARDING_EVENT = "redux-restart-onboarding";
 
 /** Window event that asks the mounted host to begin the anchored walkthrough. */
@@ -67,10 +67,10 @@ export function onboardingReplayChoice(): OnboardingTourChoice {
   return readOnboardingRecord().choice === "rpe" ? "rpe" : "new";
 }
 
-/** Start the shared anchored walkthrough without reopening its choice modal. */
+/** Start the shared anchored walkthrough without reopening the setup modal. */
 export function startOnboardingTour(launch: OnboardingLaunch): void {
   // Replays are help actions, not a new first run; closing one must not make
-  // the choice modal appear again on the next launch.
+  // the setup modal appear again on the next launch.
   writeOnboardingRecord({ completed: true, choice: launch.choice });
   window.dispatchEvent(
     new CustomEvent<OnboardingLaunch>(START_ONBOARDING_EVENT, {
@@ -79,7 +79,7 @@ export function startOnboardingTour(launch: OnboardingLaunch): void {
   );
 }
 
-/** Re-open the choice modal and clear the completed flag. */
+/** Re-open the preference modal and clear the completed flag. */
 export function restartOnboarding(): void {
   writeOnboardingRecord({ completed: false, choice: null });
   window.dispatchEvent(new Event(RESTART_ONBOARDING_EVENT));

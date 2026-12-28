@@ -4,14 +4,14 @@
  * Choice, confirm, input, select, and notice requests share these pieces
  * so every prompt reads and answers the same way.
  */
-import { useId, type KeyboardEvent } from "react";
+import { useId, type KeyboardEvent, type RefObject } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
 import { ChoiceList } from "../../../design/components/modal/ChoiceList.tsx";
 import { FieldRow } from "../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
 import { Textarea } from "../../../design/components/input/Textarea.tsx";
 import { useTranslation } from "../../../i18n/react.ts";
-import type { ScriptUiSelectOption } from "../../../core/extensions/scriptUi.ts";
+import type { ScriptUiSelectOption } from "../../../core/scripts/scriptUi.ts";
 
 /** Cancel and confirm buttons shared by confirm, input, and select prompts. */
 export function PromptActions({
@@ -252,7 +252,9 @@ export function InputActions({
   submit,
   cancelDisabled = false,
   submitDisabled = false,
+  submitIncomplete = false,
   submitVariant = "solid",
+  submitRef,
 }: {
   confirmLabel?: string;
   cancelLabel?: string;
@@ -260,7 +262,9 @@ export function InputActions({
   submit(): void;
   cancelDisabled?: boolean;
   submitDisabled?: boolean;
+  submitIncomplete?: boolean;
   submitVariant?: "solid" | "danger";
+  submitRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useTranslation();
   return (
@@ -268,7 +272,13 @@ export function InputActions({
       <Button variant="outlined" disabled={cancelDisabled} onClick={cancel}>
         {cancelLabel ?? t("common.action.cancel")}
       </Button>
-      <Button variant={submitVariant} disabled={submitDisabled} onClick={submit}>
+      <Button
+        ref={submitRef}
+        variant={submitVariant}
+        disabled={submitDisabled}
+        data-validation-state={submitIncomplete ? "incomplete" : undefined}
+        onClick={submit}
+      >
         {confirmLabel ?? t("common.action.apply")}
       </Button>
     </>

@@ -6,10 +6,35 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bezier, easing, easingIntegral, easingWithRange } from "../../../core/utils/easing.ts";
+import {
+  bezier,
+  easing,
+  easingIntegral,
+  easingWithRange,
+  EASING_TYPE_IDS,
+  EASING_TYPE_NAMES,
+} from "../../../core/utils/easing.ts";
+import { easingParts } from "../../../design/components/easing/easingTable.ts";
 import { EventTrack } from "../../../core/global/chart/timing/events.ts";
 
 const tempo = { seconds: (beat) => Number(beat) };
+
+test("documented easing preset names match the editor easing table", () => {
+  assert.equal(EASING_TYPE_IDS.length, 29);
+  assert.deepEqual(
+    [...EASING_TYPE_IDS],
+    Array.from({ length: 29 }, (_, index) => index + 1),
+  );
+  for (const id of EASING_TYPE_IDS) {
+    const parts = easingParts(id);
+    const expected = id === 1 ? "Linear" : `${parts.family} ${parts.direction}`;
+    assert.equal(EASING_TYPE_NAMES[id - 1], expected, `easingType ${id}`);
+  }
+  assert.equal(EASING_TYPE_NAMES[1], "Sine Out");
+  assert.equal(EASING_TYPE_NAMES[7], "Cubic Out");
+  assert.equal(EASING_TYPE_NAMES[23], "Elastic Out");
+  assert.equal(EASING_TYPE_NAMES[28], "Elastic InOut");
+});
 
 test("a flat easing sub-range falls back to linear progress", () => {
   const progresses = [0, 0.17, 0.5, 0.83, 1];

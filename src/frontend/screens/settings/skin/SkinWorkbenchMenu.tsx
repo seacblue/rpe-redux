@@ -18,6 +18,7 @@ import type { WorkbenchSlotDefinition } from "./skinWorkbenchSlots.ts";
 export function SkinWorkbenchMenu({
   definition,
   asset,
+  readOnly = false,
   reuseOpen,
   onPick,
   onCut,
@@ -27,6 +28,8 @@ export function SkinWorkbenchMenu({
 }: {
   definition: WorkbenchSlotDefinition;
   asset: PhiraWorkbenchAsset | undefined;
+  /** Hide all asset-changing actions while the parent workbench is read-only. */
+  readOnly?: boolean;
   reuseOpen: boolean;
   onPick(): void;
   onCut(): void;
@@ -36,6 +39,9 @@ export function SkinWorkbenchMenu({
   close(): void;
 }) {
   const { t } = useTranslation();
+  if (readOnly) {
+    return null;
+  }
   return (
     <>
       <MenuItem

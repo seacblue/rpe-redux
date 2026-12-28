@@ -1,7 +1,6 @@
 /** English rows for the shell's panel sizes. */
 export default {
   "settings.group.layout": "Panel sizes",
-  "settings.unit.layout-scale": "×",
   "settings.field.layout-toolbar-scale.label": "Toolbar size",
   "settings.field.layout-toolbar-scale.description":
     "Scales the toolbar and everything drawn in it. Drag the toolbar's lower edge or double-click it to reset.",
@@ -17,4 +16,7 @@ export default {
   "settings.field.layout-progress-scale.label": "Progress card width",
   "settings.field.layout-progress-scale.description":
     "Scales the transport card beside the toolbar, and the scrubber drawn inside it.",
+  "settings.field.layout-sidebar-hidden.label": "Hide sidebar",
+  "settings.field.layout-sidebar-hidden.description":
+    "Hide the trailing icon rail and give its width to the workspace. Inspector pages stay available from the inspector.",
 };

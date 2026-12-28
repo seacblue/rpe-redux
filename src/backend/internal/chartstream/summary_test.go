@@ -230,3 +230,43 @@ func TestHeaderDefaultsForMissingFields(t *testing.T) {
 		t.Fatal("empty index did not encode")
 	}
 }
+
+func TestLineSummaryAnchorsNonHoldNotesToStartTime(t *testing.T) {
+	text := []byte(`{
+		"judgeLineList":[
+			{
+				"notes":[
+					{"type":1,"startTime":[5,0,1],"endTime":[50,0,1],"visibleTime":0},
+					{"type":3,"startTime":[4,0,1],"endTime":[1,0,1],"visibleTime":0}
+				],
+				"eventLayers":[{"alphaEvents":[{"startTime":[0,0,1],"endTime":[5,0,1],"end":0}]}]
+			},
+			{
+				"notes":[
+					{"type":2,"startTime":[2,0,1],"endTime":[8,0,1],"visibleTime":0}
+				],
+				"eventLayers":[{"alphaEvents":[{"startTime":[0,0,1],"endTime":[5,0,1],"end":0}]}]
+			}
+		],
+		"META":{},
+		"BPMList":[{"bpm":60,"startTime":[0,0,1]}]
+	}`)
+	artifact, err := Build(text)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	nonHold := artifact.Index.Lines[0]
+	if nonHold.EndSeconds == nil || math.Abs(*nonHold.EndSeconds-5) > 1e-9 {
+		t.Fatalf("non-Hold endSeconds = %v, want 5", nonHold.EndSeconds)
+	}
+	if want := [][2]float64{{0, 5}}; !reflect.DeepEqual(nonHold.Intervals, want) {
+		t.Fatalf("non-Hold intervals = %#v, want %#v", nonHold.Intervals, want)
+	}
+	hold := artifact.Index.Lines[1]
+	if hold.EndSeconds == nil || math.Abs(*hold.EndSeconds-8) > 1e-9 {
+		t.Fatalf("Hold endSeconds = %v, want 8", hold.EndSeconds)
+	}
+	if want := [][2]float64{{0, 8}}; !reflect.DeepEqual(hold.Intervals, want) {
+		t.Fatalf("Hold intervals = %#v, want %#v", hold.Intervals, want)
+	}
+}

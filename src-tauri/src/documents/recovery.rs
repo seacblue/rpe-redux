@@ -2,7 +2,7 @@
 //! editor offers after an unclean shutdown.
 //!
 //! Drafts are implementation data, not user files. They share `redux.db` with the
-//! library and preferences, so no recovery directory is created and no draft is
+//! project and preferences, so no recovery directory is created and no draft is
 //! listed on the files settings page.
 
 use super::{

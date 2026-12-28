@@ -44,7 +44,7 @@ export interface ShortcutContext {
  * they are written in.
  */
 export interface Shortcut {
-  /** The primary key: `"S"`, `"SPACE"`, `"MOUSE0"`, `"WHEELUP"`. */
+  /** The primary key: `"S"`, `"DIGIT1"`, `"NUMPAD1"`, `"SPACE"`, `"MOUSE0"`, `"WHEELUP"`. */
   key: string;
   /** Omitted when the key is pressed on its own. */
   modifiers?: readonly Modifier[];
@@ -103,6 +103,14 @@ export interface ShortcutDefinition {
   category: string;
   /** Message key of the shortcut's name. */
   title: string;
+  /**
+   * Extra search-only text for this command; the shortcut editor never renders it.
+   *
+   * Host shortcuts name a message key; extensions may pass literal text or their
+   * own catalog key. Search derives English and pinyin aliases like it does for
+   * titles.
+   */
+  keywords?: string;
   /** Canonical bindings. The first is the primary one shown in the UI. */
   defaults: readonly Shortcut[];
   /** The dispatch scope every registered command declares. */

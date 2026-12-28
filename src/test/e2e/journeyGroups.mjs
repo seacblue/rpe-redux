@@ -22,6 +22,7 @@ import {
   experienceEventField,
   experienceFirstChart,
   experienceSettingsWindow,
+  experienceTimelineSelection,
 } from "./experienceJourneys.mjs";
 
 function sequence(steps) {
@@ -55,4 +56,5 @@ export const journeys = {
   "experience-create": experienceFirstChart,
   "experience-events": experienceEventField,
   "experience-settings": experienceSettingsWindow,
+  "experience-timeline-selection": experienceTimelineSelection,
 };

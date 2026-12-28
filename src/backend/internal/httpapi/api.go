@@ -1,4 +1,4 @@
-// HTTP surface of the local chart-library service: health, project, and
+// HTTP surface of the local chart-project service: health, project, and
 // revision routes over the SQLite store, plus the JSON decode, status, and error
 // helpers they share.
 
@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"rperedux/server/internal/codecell"
 	"rperedux/server/internal/instances"
+	"rperedux/server/internal/mcp"
 	"rperedux/server/internal/preferences"
 	"rperedux/server/internal/store"
 )
@@ -56,6 +56,7 @@ type API struct {
 	store             *store.Store
 	instances         *instances.Hub
 	collab            CollabHealth
+	aiPort            int
 	shutdown          func()
 	origins           map[string]bool
 	docs              *docsHandler
@@ -67,13 +68,13 @@ type API struct {
 // NewAPI builds the HTTP handler tree. extraOrigins adds CORS origins on top of
 // the built-in application origins.
 func NewAPI(data *store.Store, extraOrigins ...string) http.Handler {
-	return newAPI(data, instances.NewHub(), CollabHealth{}, nil, "", extraOrigins...)
+	return newAPI(data, instances.NewHub(), CollabHealth{}, nil, "", 0, extraOrigins...)
 }
 
 // NewAPIWithInstances builds the same tree with a hub the host can inspect for
 // idle shutdown decisions.
 func NewAPIWithInstances(data *store.Store, hub *instances.Hub, extraOrigins ...string) http.Handler {
-	return newAPI(data, hub, CollabHealth{}, nil, "", extraOrigins...)
+	return newAPI(data, hub, CollabHealth{}, nil, "", 0, extraOrigins...)
 }
 
 // NewAPIWithRuntime adds the desktop-owned collaboration status and the
@@ -85,7 +86,7 @@ func NewAPIWithRuntime(
 	shutdown func(),
 	extraOrigins ...string,
 ) http.Handler {
-	return newAPI(data, hub, collab, shutdown, "", extraOrigins...)
+	return newAPI(data, hub, collab, shutdown, "", 0, extraOrigins...)
 }
 
 // NewAPIWithRuntimeAndDocs adds the read-only documentation directory served
@@ -98,7 +99,21 @@ func NewAPIWithRuntimeAndDocs(
 	docsDir string,
 	extraOrigins ...string,
 ) http.Handler {
-	return newAPI(data, hub, collab, shutdown, docsDir, extraOrigins...)
+	return newAPI(data, hub, collab, shutdown, docsDir, 0, extraOrigins...)
+}
+
+// NewAPIWithFullRuntime adds the collaboration status, graceful shutdown hook,
+// static documentation directory, and bound AI bridge port reported in health.
+func NewAPIWithFullRuntime(
+	data *store.Store,
+	hub *instances.Hub,
+	collab CollabHealth,
+	shutdown func(),
+	docsDir string,
+	aiPort int,
+	extraOrigins ...string,
+) http.Handler {
+	return newAPI(data, hub, collab, shutdown, docsDir, aiPort, extraOrigins...)
 }
 
 // newAPI assembles the route table shared by the public constructors.
@@ -108,12 +123,14 @@ func newAPI(
 	collab CollabHealth,
 	shutdown func(),
 	docsDir string,
+	aiPort int,
 	extraOrigins ...string,
 ) http.Handler {
 	a := &API{
 		store:             data,
 		instances:         hub,
 		collab:            collab,
+		aiPort:            aiPort,
 		shutdown:          shutdown,
 		origins:           originSet(extraOrigins),
 		docs:              newDocsHandler(docsDir),
@@ -121,7 +138,7 @@ func newAPI(
 		commitSessions:    newCommitSessionManager(),
 		revisionSnapshots: newRevisionSnapshotCache(),
 	}
-	// Streamed commits stage the incoming chart beside the library so an upload
+	// Streamed commits stage the incoming chart beside the project so an upload
 	// never depends on the process account being able to write to the system
 	// temp directory.
 	a.commitSessions.setStagingRoot(commitStagingRoot(data.Path))
@@ -129,14 +146,13 @@ func newAPI(
 
 	mux.HandleFunc("GET /api/health", a.handleHealth)
 	mux.HandleFunc("POST /api/intake/classify", a.handleClassifyIntake)
-	mux.HandleFunc("GET /api/cell/endpoint", a.handleCodeCellEndpoint)
+	mux.HandleFunc("GET /api/mcp/endpoint", a.handleCodeCellEndpoint)
 	mux.HandleFunc("POST /api/shutdown", a.handleShutdown)
 	mux.HandleFunc("GET /api/instances", a.handleListInstances)
 	mux.HandleFunc("POST /api/instances/register", a.handleRegisterInstance)
 	mux.HandleFunc("POST /api/instances/heartbeat", a.handleHeartbeatInstance)
 	mux.HandleFunc("POST /api/instances/leave", a.handleLeaveInstance)
 	mux.HandleFunc("POST /api/instances/clear", a.handleClearInstance)
-	mux.HandleFunc("POST /api/instances/prune", a.handlePruneInstances)
 	mux.HandleFunc("POST /api/occupancy/acquire", a.handleAcquireDocument)
 	mux.HandleFunc("POST /api/occupancy/release", a.handleReleaseDocument)
 	mux.HandleFunc("POST /api/occupancy/clear-backend", a.handleClearDocument)
@@ -326,7 +342,7 @@ func errorSource(code string) string {
 // meaningful without first changing the request or recovering the database.
 func errorRetryable(code string) bool {
 	switch code {
-	case "unavailable", "transport", "codecell_endpoint_unavailable", "session_unavailable":
+	case "unavailable", "transport", "mcp_endpoint_unavailable", "session_unavailable":
 		return true
 	default:
 		return false
@@ -415,7 +431,7 @@ func queryInt(r *http.Request, key string, def int) (int, error) {
 // whether the embedded collaboration listener is usable, and whether the
 // documentation site is mounted.
 func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
-	_, total, err := a.store.ListProjects(r.Context(), store.ListProjectsInput{Archived: "all", Limit: 1})
+	_, total, err := a.store.ListProjects(r.Context(), store.ListProjectsInput{Limit: 1})
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -423,7 +439,7 @@ func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
 	collab := a.collab
 	collab.Degraded = collab.Enabled && !collab.OK
 	degraded := collab.Degraded
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"name":       Name,
 		"api":        APIVersion,
 		"ok":         !degraded,
@@ -436,34 +452,42 @@ func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"collabPort": collab.Port,
 		"collab":     collab,
 		"docs":       a.docs.available(),
-	})
+	}
+	if a.aiPort > 0 {
+		payload["aiPort"] = a.aiPort
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 // handleCodeCellEndpoint reports the path of the bridge handshake file without
 // exposing its token. The token stays in the user's data directory and travels
 // from the desktop host to the editor over the native file bridge.
 func (a *API) handleCodeCellEndpoint(w http.ResponseWriter, r *http.Request) {
-	if !codecell.LoopbackRequest(r) {
+	if !mcp.LoopbackRequest(r) {
 		writeError(w, http.StatusForbidden, "loopback_required", "the Code Cell endpoint is only available on loopback")
 		return
 	}
-	if !codecell.OriginAllowed(r) {
-		writeError(w, http.StatusForbidden, "origin_denied", "the Code Cell endpoint rejects browser origins")
+	if _, ok := originInSet(r.Header.Get("Origin"), a.origins); !ok {
+		writeError(w, http.StatusForbidden, "origin_denied", "the Code Cell endpoint rejects this origin")
 		return
 	}
-	path, err := codecell.EnsureEndpoint(a.store.Path)
+	path, err := mcp.EnsureEndpoint(a.store.Path)
 	if err != nil {
-		writeError(w, http.StatusServiceUnavailable, "codecell_endpoint_unavailable", "the Code Cell bridge credential is unavailable")
+		writeError(w, http.StatusServiceUnavailable, "mcp_endpoint_unavailable", "the Code Cell bridge credential is unavailable")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"path": path, "bridge": codecell.BridgePath})
+	writeJSON(w, http.StatusOK, map[string]any{"path": path, "bridge": mcp.BridgePath})
 }
 
 // handleShutdown asks the desktop-owned sidecar to stop gracefully. The route
-// stays loopback-only because the main listener may be exposed for rooms.
+// stays loopback-only and requires the internal write token because the main
+// listener may be exposed for rooms.
 func (a *API) handleShutdown(w http.ResponseWriter, r *http.Request) {
-	if !codecell.LoopbackRequest(r) {
+	if !mcp.LoopbackRequest(r) {
 		writeError(w, http.StatusForbidden, "loopback_required", "shutdown is only available on loopback")
+		return
+	}
+	if !a.requireInternalWrite(w, r) {
 		return
 	}
 	if a.shutdown == nil {
@@ -485,14 +509,6 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	offset, err := queryInt(r, "offset", 0)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_query", "offset must be an integer")
-		return
-	}
-	archived := strings.ToLower(strings.TrimSpace(q.Get("archived")))
-	if archived == "" {
-		archived = "all"
-	}
-	if archived != "all" && archived != "true" && archived != "false" {
-		writeError(w, http.StatusBadRequest, "invalid_query", "archived must be one of all|true|false")
 		return
 	}
 	sort := strings.ToLower(strings.TrimSpace(q.Get("sort")))
@@ -522,7 +538,6 @@ func (a *API) handleListProjects(w http.ResponseWriter, r *http.Request) {
 	projects, total, err := a.store.ListProjects(r.Context(), store.ListProjectsInput{
 		Search:    q.Get("search"),
 		Group:     q.Get("group"),
-		Archived:  archived,
 		Sort:      sort,
 		Direction: direction,
 		Limit:     limit,
@@ -544,6 +559,9 @@ type createProjectRequest struct {
 
 // handleCreateProject creates a project from a minimal descriptor.
 func (a *API) handleCreateProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req createProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -573,7 +591,7 @@ func (a *API) handleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"project": project})
+	writeJSON(w, http.StatusCreated, map[string]any{"document": project})
 }
 
 // handleGetProject returns one project with its chart.
@@ -583,7 +601,7 @@ func (a *API) handleGetProject(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": project})
+	writeJSON(w, http.StatusOK, map[string]any{"document": project})
 }
 
 // handleGetProjectSummary returns project metadata without the chart payload.
@@ -593,26 +611,28 @@ func (a *API) handleGetProjectSummary(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": project})
+	writeJSON(w, http.StatusOK, map[string]any{"document": project})
 }
 
 // patchProjectRequest uses pointers so absent keys stay unchanged.
 type patchProjectRequest struct {
 	Name     *string          `json:"name"`
 	Group    *string          `json:"group"`
-	Archived *bool            `json:"archived"`
 	Chart    *json.RawMessage `json:"chart"`
 }
 
 // handlePatchProject applies a partial update.
 func (a *API) handlePatchProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req patchProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
 		return
 	}
-	if req.Name == nil && req.Group == nil && req.Archived == nil && req.Chart == nil {
-		writeError(w, http.StatusBadRequest, "empty_update", "request body must contain at least one of name, group, archived, chart")
+	if req.Name == nil && req.Group == nil && req.Chart == nil {
+		writeError(w, http.StatusBadRequest, "empty_update", "request body must contain at least one of name, group, chart")
 		return
 	}
 	if req.Name != nil && strings.TrimSpace(*req.Name) == "" {
@@ -626,7 +646,6 @@ func (a *API) handlePatchProject(w http.ResponseWriter, r *http.Request) {
 	project, err := a.store.UpdateProject(r.Context(), r.PathValue("id"), store.UpdateProjectInput{
 		Name:     req.Name,
 		Group:    req.Group,
-		Archived: req.Archived,
 		Chart:    req.Chart,
 	})
 	if err != nil {
@@ -637,11 +656,14 @@ func (a *API) handlePatchProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_update", "the update could not be applied")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": project})
+	writeJSON(w, http.StatusOK, map[string]any{"document": project})
 }
 
 // handleDeleteProject deletes a project and its revisions.
 func (a *API) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	if err := a.store.DeleteProject(r.Context(), r.PathValue("id")); err != nil {
 		writeStoreError(w, err)
 		return
@@ -649,7 +671,7 @@ func (a *API) handleDeleteProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
-// commitProjectRequest is the atomic library-save body. `chart` is spelled as
+// commitProjectRequest is the atomic project-save body. `chart` is spelled as
 // raw JSON so the renderer can send its worker-produced text unchanged.
 type commitProjectRequest struct {
 	BaseRevision *int                  `json:"baseRevision"`
@@ -666,6 +688,9 @@ type commitProjectRequest struct {
 // handleCommitProject saves a chart and its complete asset manifest in one
 // transaction, refusing a stale base revision.
 func (a *API) handleCommitProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req commitProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -700,7 +725,7 @@ func (a *API) handleCommitProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_commit", "the chart could not be committed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": project})
+	writeJSON(w, http.StatusOK, map[string]any{"document": project})
 }
 
 // duplicateProjectRequest names the copy.
@@ -710,6 +735,9 @@ type duplicateProjectRequest struct {
 
 // handleDuplicateProject copies a project's chart and asset manifest.
 func (a *API) handleDuplicateProject(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req duplicateProjectRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -724,7 +752,7 @@ func (a *API) handleDuplicateProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_duplicate", "the project could not be duplicated")
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"project": project})
+	writeJSON(w, http.StatusCreated, map[string]any{"document": project})
 }
 
 // handleListAssets returns the project's asset manifest.
@@ -744,6 +772,9 @@ func (a *API) handleListAssets(w http.ResponseWriter, r *http.Request) {
 // handleStageAsset stores one blob without attaching it; the following commit
 // replaces the manifest atomically.
 func (a *API) handleStageAsset(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	name := strings.TrimSpace(r.URL.Query().Get("name"))
 	if name == "" {
 		writeError(w, http.StatusBadRequest, "missing_name", "asset name is required")
@@ -784,8 +815,8 @@ func isContentHash(value string) bool {
 	return true
 }
 
-// handleReadAssetByHash serves one library blob by its content hash. Room
-// downloads use it to reuse bytes already stored in the local library.
+// handleReadAssetByHash serves one project blob by its content hash. Room
+// downloads use it to reuse bytes already stored in the local project.
 func (a *API) handleReadAssetByHash(w http.ResponseWriter, r *http.Request) {
 	hash := strings.ToLower(strings.TrimSpace(r.PathValue("hash")))
 	if !isContentHash(hash) {
@@ -881,6 +912,9 @@ type createRevisionRequest struct {
 
 // handleCreateRevision stores a new chart snapshot.
 func (a *API) handleCreateRevision(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var req createRevisionRequest
 	if err := decodeBody(r, &req); err != nil {
 		badJSON(w)
@@ -914,6 +948,9 @@ func (a *API) handleGetRevision(w http.ResponseWriter, r *http.Request) {
 
 // handleDeleteRevision removes one snapshot.
 func (a *API) handleDeleteRevision(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	if err := a.store.DeleteRevision(r.Context(), r.PathValue("id")); err != nil {
 		writeStoreError(w, err)
 		return
@@ -966,6 +1003,9 @@ func (a *API) handlePutPreferences(w http.ResponseWriter, r *http.Request) {
 
 // handleCheckpoint makes the SQLite file safe for the native backup command.
 func (a *API) handleCheckpoint(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	if err := a.store.Checkpoint(r.Context()); err != nil {
 		writeStoreError(w, err)
 		return

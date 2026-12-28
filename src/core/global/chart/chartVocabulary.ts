@@ -46,6 +46,9 @@ export function isEventTrack(value: unknown): value is EventTrackName {
 /** Note types the chart format defines: Tap, Hold, Drag and Flick. */
 export const NOTE_TYPES = [1, 2, 3, 4] as const;
 
+/** The Hold note type; a Hold below its line is encoded as `0`, not `2`. */
+export const NOTE_TYPE_HOLD = 2;
+
 export type NoteType = (typeof NOTE_TYPES)[number];
 
 /** True when `value` is one of the four supported note types. */

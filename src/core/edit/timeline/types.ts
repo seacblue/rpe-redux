@@ -17,6 +17,22 @@ export interface TimelinePoint {
   y: number;
 }
 
+/** Geometry captured when a pointer drag starts and held until that drag ends. */
+export interface TimelineDragGeometry {
+  /** The canvas's document-space left edge at drag start. */
+  left: number;
+  /** The canvas's document-space top edge at drag start. */
+  top: number;
+  /** The canvas width used for multi-line panel calculations at drag start. */
+  width: number;
+  /** The note panel width used for horizontal drag deltas at drag start. */
+  panelWidth: number;
+  /** The time scale used for vertical drag deltas at drag start. */
+  scale: number;
+  /** The projected timeline height used for edge-time calculations at drag start. */
+  viewHeight: number;
+}
+
 export type TimelineNote = JudgeLineNote & {
   positionX: number;
   tint?: number[];
@@ -71,10 +87,16 @@ export interface MultiLineZoom {
 }
 
 interface DragCommon {
+  /** Pointer id and button that own this active gesture. */
   pointerId?: number;
+  button?: number;
   start: TimelinePoint;
   current: TimelinePoint;
+  /** Layout geometry frozen for pointer drags that must survive a relayout. */
+  geometry?: TimelineDragGeometry;
   scrolled?: boolean;
+  /** Accumulated seconds moved by timeline edge auto-scroll during this drag. */
+  scrollSeconds?: number;
   finished?: boolean;
   currentWorldX?: number;
   startWorldX?: number;
@@ -90,7 +112,11 @@ interface DragCommon {
 export interface MoveDrag extends DragCommon {
   kind: "move" | "startTime" | "endTime";
   anchor: number;
+  /** True until the pressed pointer crosses the drag threshold. */
+  armed?: boolean;
   originSeconds?: number;
+  /** A selected target to collapse to when the press ends without movement. */
+  clickSelection?: { lineIndex: number; index: number };
 }
 
 export interface PanDrag extends DragCommon {
@@ -104,12 +130,16 @@ export interface RectangleDrag extends DragCommon {
   area?: TimelineArea;
   append?: boolean;
   remove?: boolean;
+  /** The first Shift+click ended in place and awaits a second Shift+click. */
+  awaitingEndpoint?: boolean;
   /** History signature when the gesture began; a change resets a stale baseline. */
   historyKey?: string;
   /** Selection that existed when a Shift/Ctrl marquee began. */
   baselineNotes?: ReadonlyMap<number, ReadonlySet<number>>;
   /** Event selection that existed when a Shift/Ctrl marquee began. */
   baselineEvents?: ReadonlyMap<number, ReadonlySet<string>>;
+  /** True after the endpoint refresh has already applied the final rectangle. */
+  selectionApplied?: boolean;
 }
 
 /** A pointer path that adds to or removes from one timeline area. */

@@ -11,17 +11,27 @@ import { recordDiagnosticIssue } from "../../core/diagnostics/interactionLog.ts"
 /** Preserve the useful call stack without losing non-Error thrown values. */
 export function diagnosticText(error: unknown): string {
   if (error instanceof Error) {
-    return error.stack || `${error.name}: ${error.message}`;
-  }
-  if (error && typeof error === "object" && "stack" in error && typeof error.stack === "string") {
-    return error.stack;
+    const stack = error.stack;
+    if (!stack) {
+      return `${error.name}: ${error.message}`;
+    }
+    return stack.includes(error.message) ? stack : `${error.name}: ${error.message}\n${stack}`;
   }
   if (error && typeof error === "object" && "message" in error) {
     const message = (error as { message?: unknown }).message;
     const code = (error as { code?: unknown }).code;
     if (typeof message === "string") {
-      return typeof code === "string" && code ? `${code}: ${message}` : message;
+      const prefix = typeof code === "string" && code ? `${code}: ${message}` : message;
+      const stack = (error as { stack?: unknown }).stack;
+      return typeof stack === "string" && stack && !stack.includes(message)
+        ? `${prefix}\n${stack}`
+        : typeof stack === "string" && stack
+          ? stack
+          : prefix;
     }
+  }
+  if (error && typeof error === "object" && "stack" in error && typeof error.stack === "string") {
+    return error.stack;
   }
   return String(error);
 }

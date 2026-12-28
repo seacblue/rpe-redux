@@ -33,13 +33,6 @@
   padding-inline: var(--space-1);
 }
 
-// A rejected id keeps the text the author typed and turns the box red instead of
-// being clamped, so the chart keeps its old value while the mistake stays visible.
-.easing-field-id[aria-invalid="true"] {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
 // The drawn easing curve. It is the replacement for the 29 shipped pictures: the
 // same picture is produced from the chart's own easing functions. The canvas
 // owns no surface of its own — no border, fill, or radius — so the plot frame

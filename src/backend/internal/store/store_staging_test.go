@@ -126,7 +126,7 @@ func TestGCKeepsFreshStagedBlobAcrossAnotherProjectCommit(t *testing.T) {
 }
 
 // TestGCKeepsStagedBlobAcrossStoreInstances opens two SQLite handles over the
-// same file to model two service instances sharing one library.
+// same file to model two service instances sharing one project.
 func TestGCKeepsStagedBlobAcrossStoreInstances(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "shared.db")
 	first, err := Open(path)
@@ -231,7 +231,7 @@ func TestFailedCommitReleasesOnlyItsOwnStagedBlob(t *testing.T) {
 }
 
 // TestConcurrentStageCommitAndGC runs staging, commits, and collection sweeps
-// for two projects on one library. A save must never lose its just-staged bytes
+// for two projects on one project. A save must never lose its just-staged bytes
 // to another project's commit or delete.
 func TestConcurrentStageCommitAndGC(t *testing.T) {
 	store := testStore(t)
@@ -325,10 +325,10 @@ func TestReferencedBlobSurvivesExpiredStagingLease(t *testing.T) {
 	}
 }
 
-// TestOpenAddsStagingColumnToExistingLibrary verifies the additive schema
+// TestOpenAddsStagingColumnToExistingProject verifies the additive schema
 // migration: an a5 database gains staged_at, inherits created_at, and reopens
 // without changing the value again.
-func TestOpenAddsStagingColumnToExistingLibrary(t *testing.T) {
+func TestOpenAddsStagingColumnToExistingProject(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
 	raw, err := sql.Open("sqlite", path)
 	if err != nil {

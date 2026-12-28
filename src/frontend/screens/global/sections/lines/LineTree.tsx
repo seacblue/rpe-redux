@@ -1,12 +1,7 @@
-﻿/**
+/* eslint-disable max-lines -- the line tree owns row rendering, grouping, focus, and marquee wiring for one list. */
+/**
  * The judge-line folder tree: one flat folder level, multi-select rows, hover
- * delete actions, and inline folder/line creation. The list is a static
- * selector; structural edits happen through the property controls and footer.
- *
- * Selection keys are line ids rather than indices because deleting a line
- * changes every later index; the mounted panel above this view owns that stable
- * selection. Shift-drag marquees rows in the list layout, but rows and folders
- * never start a move operation.
+ * delete actions, inline creation, and stable-id multi-select.
  */
 import {
   useCallback,
@@ -22,21 +17,27 @@ import {
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
-import { Input } from "../../../../../design/components/input/Input.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
+import { handleFolderTitleClick } from "../../../../../design/patterns/tree/folderTitleClick.ts";
 import { createLine, type Chart, type JudgeLine } from "../../../../../core/global/chart/chart.ts";
 import { deleteLine } from "../../../../../core/global/chart/line/lineEdits.ts";
 import { lineGroupIndex, groupNames } from "../../../../../core/global/chart/line/lineGroups.ts";
 import {
   addLineGroup,
   removeLineGroup,
-  renameLineGroup,
   reorderLineGroup,
   sanitizeLineGroupName,
 } from "../../../../../core/global/chart/line/lineTreeEdits.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
+import {
+  createListSelectionState,
+  listSelectionStateAfterClick,
+  type ListSelectionModifiers,
+  type ListSelectionState,
+} from "../../../../../design/patterns/list/listSelection.ts";
 import { t } from "../../../../../i18n/index.ts";
 import { lineGroupLabels } from "../../../editor/workspace/lineLabels.ts";
-import { lineFocusAfterRemoval, lineTreeKey } from "./lineTreeModel.ts";
+import { lineTreeKey } from "./lineTreeModel.ts";
 import { lineTreePropsEqual } from "./lineTreeMemo.ts";
 import {
   LineTreeCreatePrompt,
@@ -48,7 +49,7 @@ import { useLineTreeMarquee } from "./useLineTreeMarquee.ts";
 import { useLineTreeReveal, type LineTreeReveal } from "./useLineTreeReveal.ts";
 import { FolderDropSection, LineCard, LineFolderSection, LineRow } from "./LineTreeRows.tsx";
 import type { GlobalView } from "../../globalView.ts";
-
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 /** Props supplied by the mounted line panel; selection ids stay stable across edits. */
 interface LineTreeProps {
   session: EditorSession;
@@ -69,18 +70,34 @@ interface LineTreeProps {
   onCommit(label: string, chart: Chart, index?: number): void;
   onNotify(message: string, kind?: string): void;
 }
-
-interface GroupRenameDraft {
-  index: number;
-  value: string;
-}
-
 const LONG_PRESS_MS = 480;
 const CLICK_SUPPRESS_MS = 250;
-
 /** Case-insensitive, trimmed comparison used to reject duplicate group names. */
 function sameGroupName(a: string, b: string): boolean {
   return a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
+}
+
+/** Whether the open create form lacks a valid line count or group name. */
+function createPromptIncomplete(
+  prompt: CreatePrompt | null,
+  existingGroups: readonly string[],
+): boolean {
+  if (!prompt) {
+    return false;
+  }
+  if (prompt.mode === "count") {
+    const amount = Number(prompt.value);
+    return !Number.isSafeInteger(amount) || amount < 1 || amount > MAX_BATCH_LINES;
+  }
+  const name = prompt.kind === "group" ? prompt.value : prompt.value.trim();
+  if (!name) {
+    return true;
+  }
+  if (prompt.kind !== "group") {
+    return false;
+  }
+  const safeName = sanitizeLineGroupName(name, existingGroups);
+  return !safeName || existingGroups.some((existing) => sameGroupName(existing, safeName));
 }
 
 export const LineTree = memo(function LineTree({
@@ -104,15 +121,14 @@ export const LineTree = memo(function LineTree({
   const rowRefs = useRef(new Map<number, HTMLElement>());
   const pendingReveal = useRef<LineTreeReveal | null>(null);
   const [createPrompt, setCreatePrompt] = useState<CreatePrompt | null>(null);
-  const [renameGroup, setRenameGroup] = useState<GroupRenameDraft | null>(null);
   const longPressTimer = useRef<number | null>(null);
   const longPressRecord = useRef<{ fired: boolean } | null>(null);
   const suppressAddClick = useRef(false);
   const suppressTimer = useRef<number | null>(null);
   const createInputRef = useRef<HTMLInputElement>(null);
-
-  // A paged chart reuses its facade and may mutate line arrays in place, so the
-  // revision must create a fresh dependency object for every tree collection.
+  const createConfirmRef = useRef<HTMLButtonElement>(null);
+  const selectionStateRef = useRef<ListSelectionState<string> | null>(null);
+  // Revision invalidates a paged facade that mutates line arrays in place.
   const treeData = useMemo(
     () => ({
       lines: chart.judgeLineList ?? [],
@@ -124,29 +140,29 @@ export const LineTree = memo(function LineTree({
   );
   const { lines, rawNames, labels } = treeData;
   const folderSelected = folderGroup !== null;
-  // Folder mode highlights the chosen folder. Line mode still derives the
-  // footer's target folder from the active line, but folder rows stay unselected
-  // because a line is the one selected row.
+  // Folder mode highlights the folder; line mode highlights the active line.
   const activeGroup = Math.min(
     Math.max(folderSelected ? folderGroup : lineGroupIndex(lines[session.lineIndex]), 0),
     Math.max(0, labels.length - 1),
   );
   const buckets = useMemo(() => {
     const next: number[][] = treeData.labels.map(() => []);
-    // Flat order is the line number, so pushing in order keeps every folder
-    // ascending even after lines move between folders.
+    // Pushing in line order keeps every folder ascending after moves.
     treeData.lines.forEach((line, index) => {
       const group = Math.min(Math.max(lineGroupIndex(line), 0), treeData.labels.length - 1);
       next[group]?.push(index);
     });
     return next;
   }, [treeData]);
+  const lineOrder = useMemo(
+    () => buckets.flatMap((indices) => indices.map((index) => lineTreeKey(treeData.lines, index))),
+    [buckets, treeData.lines],
+  );
   const lineIndices = useMemo(
     () => new Map(treeData.lines.map((line, index) => [lineTreeKey(treeData.lines, index), index])),
     [treeData],
   );
-  // A paged chart can hold far more rows than a DOM list can mount. Show a
-  // window around the active line and leave navigation to line jump.
+  // Large charts mount a window around the active line.
   const LARGE_TREE_LIMIT = 400;
   const largeTree = lines.length > 10_000;
   const windowed = (indices: readonly number[]): readonly number[] => {
@@ -161,7 +177,6 @@ export const LineTree = memo(function LineTree({
     );
     return indices.slice(start, start + LARGE_TREE_LIMIT);
   };
-
   const selected = useMemo(() => {
     const next = new Set<string>(folderSelected ? [] : selectedLineIds);
     if (!folderSelected && !next.size) {
@@ -179,6 +194,7 @@ export const LineTree = memo(function LineTree({
     lines: readonly JudgeLine[];
     selected: ReadonlySet<string>;
     lineIndices: ReadonlyMap<string, number>;
+    order: readonly string[];
     lineIndex: number;
     onSelectionChange(ids: ReadonlySet<string>): void;
     onSelectLine(index: number, scrollTop: number): void;
@@ -186,6 +202,7 @@ export const LineTree = memo(function LineTree({
     lines,
     selected,
     lineIndices,
+    order: lineOrder,
     lineIndex: session.lineIndex,
     onSelectionChange,
     onSelectLine,
@@ -195,18 +212,32 @@ export const LineTree = memo(function LineTree({
       lines,
       selected,
       lineIndices,
+      order: lineOrder,
       lineIndex: session.lineIndex,
       onSelectionChange,
       onSelectLine,
     };
-  }, [treeData, lines, selected, lineIndices, session.lineIndex, onSelectionChange, onSelectLine]);
+    const focusKey = lineTreeKey(lines, session.lineIndex);
+    const state = selectionStateRef.current;
+    selectionStateRef.current = state
+      ? { ...state, selection: [...selected] }
+      : createListSelectionState(lineOrder, [...selected], focusKey);
+  }, [
+    treeData,
+    lines,
+    selected,
+    lineIndices,
+    lineOrder,
+    session.lineIndex,
+    onSelectionChange,
+    onSelectLine,
+  ]);
   useLayoutEffect(() => {
     if (listRef.current && scrollTopRef.current !== null) {
       listRef.current.scrollTop = Math.max(0, scrollTopRef.current);
     }
   }, [scrollTopRef]);
   useLineTreeReveal(listRef, rowRefs, pendingReveal, contentRevision, folderGroup);
-
   useEffect(() => {
     return () => {
       if (longPressTimer.current !== null) {
@@ -217,7 +248,6 @@ export const LineTree = memo(function LineTree({
       }
     };
   }, []);
-
   const createPromptOpen = createPrompt !== null;
   useEffect(() => {
     if (!createPromptOpen) {
@@ -232,67 +262,70 @@ export const LineTree = memo(function LineTree({
     }, 40);
     return () => window.clearTimeout(timer);
   }, [createPromptOpen]);
-
   const currentScroll = () => listRef.current?.scrollTop ?? 0;
-
-  /** Toggles Shift multi-selection for a row and focuses the remaining selection. */
-  const selectRow = useCallback((index: number, event?: ReactMouseEvent<HTMLElement>) => {
+  const selectRow = useCallback((index: number, modifiers: ListSelectionModifiers = {}) => {
     const current = selectionRef.current;
     const key = lineTreeKey(current.lines, index);
-    const next = new Set(current.selected);
-    if (event?.shiftKey) {
-      if (next.has(key)) {
-        if (next.size > 1) {
-          next.delete(key);
-        }
-      } else {
-        next.add(key);
-      }
-    } else {
-      next.clear();
-      next.add(key);
-    }
-    if (!next.size) {
-      next.add(key);
-    }
-    let focusIndex = index;
-    if (!next.has(key)) {
-      let bestDistance = Infinity;
-      for (const id of next) {
-        const candidate = current.lineIndices.get(id);
-        if (candidate === undefined) {
-          continue;
-        }
-        const distance = Math.abs(candidate - index);
-        if (distance < bestDistance) {
-          focusIndex = candidate;
-          bestDistance = distance;
-        }
-      }
-    }
+    const focusKey = lineTreeKey(current.lines, current.lineIndex);
+    const state =
+      selectionStateRef.current ??
+      createListSelectionState(current.order, [...current.selected], focusKey);
+    const result = listSelectionStateAfterClick(current.order, state, key, modifiers, true);
+    const next = new Set(result.selection);
+    selectionStateRef.current = result;
     current.onSelectionChange(next);
+    const focusIndex = result.focus ? (current.lineIndices.get(result.focus) ?? index) : index;
     current.onSelectLine(focusIndex, listRef.current?.scrollTop ?? 0);
   }, []);
-
-  /** Selects a folder instead of its first line; line focus stays unchanged. */
   const selectGroup = (group: number) => {
     onSelectFolder(group);
   };
-
   const { marquee, beginMarquee } = useLineTreeMarquee({
     listRef,
     rowRefs,
     lines,
     selectedIds: selected,
     lineIndices,
-    focusAfterRemoval: (removed, next) =>
-      lineFocusAfterRemoval(removed, next, lines, lineIndices, session.lineIndex),
+    order: lineOrder,
     currentScroll,
-    onSelectionChange,
+    onSelectionChange: (ids) => {
+      const current = selectionRef.current;
+      const focusKey = lineTreeKey(current.lines, current.lineIndex);
+      const state =
+        selectionStateRef.current ??
+        createListSelectionState(current.order, [...current.selected], focusKey);
+      selectionStateRef.current = { ...state, selection: [...ids] };
+      onSelectionChange(ids);
+    },
+    onSelectionFirstLineChange: (index) => {
+      const current = selectionRef.current;
+      if (index >= 0 && index < current.lines.length) {
+        const focusKey = lineTreeKey(current.lines, current.lineIndex);
+        const state =
+          selectionStateRef.current ??
+          createListSelectionState(current.order, [...current.selected], focusKey);
+        selectionStateRef.current = {
+          ...state,
+          firstLine: lineTreeKey(current.lines, index),
+        };
+      }
+    },
+    onSelectionFocusChange: (index) => {
+      const current = selectionRef.current;
+      if (index >= 0 && index < current.lines.length) {
+        const focusKey = lineTreeKey(current.lines, current.lineIndex);
+        const state =
+          selectionStateRef.current ??
+          createListSelectionState(current.order, [...current.selected], focusKey);
+        selectionStateRef.current = {
+          ...state,
+          focus: lineTreeKey(current.lines, index),
+        };
+      }
+    },
     onSelectLine,
+    onClick: selectRow,
   });
-
-  /** Appends a batch of lines with the supplied name or the shared Untitled default. */
   const addLines = (group: number, amount: number, name?: string) => {
     const count = Math.max(1, Math.min(MAX_BATCH_LINES, Math.trunc(amount)));
     const start = lines.length;
@@ -324,8 +357,6 @@ export const LineTree = memo(function LineTree({
       start + count - 1,
     );
   };
-
-  /** Inserts groups after the active folder. */
   const addGroups = (amount: number, name?: string) => {
     const count = Math.max(1, Math.min(MAX_BATCH_LINES, Math.trunc(amount)));
     const safeName =
@@ -338,12 +369,10 @@ export const LineTree = memo(function LineTree({
       let groupName =
         safeName && count === 1 ? safeName : t("model.line.group", { index: existing.length + 1 });
       if (safeName !== undefined && count === 1 && !safeName) {
-        onNotify(t("editorPanels.linePanel.groupNameRequired"), "warning");
         return;
       }
       if (existing.some((current) => sameGroupName(current, groupName))) {
         if (count === 1) {
-          onNotify(t("editorPanels.linePanel.duplicateGroupName"), "warning");
           return;
         }
         let suffix = existing.length + 1;
@@ -373,10 +402,15 @@ export const LineTree = memo(function LineTree({
       return;
     }
     const prompt = createPrompt;
+    const fail = (message: string) => {
+      reportValidationIssues(createConfirmRef.current, [
+        { control: createInputRef.current, message },
+      ]);
+    };
     if (prompt.mode === "count") {
       const amount = Number(prompt.value);
       if (!Number.isSafeInteger(amount) || amount < 1 || amount > MAX_BATCH_LINES) {
-        onNotify(t("editorPanels.linePanel.addLinesInvalid"), "warning");
+        fail(t("editorPanels.linePanel.addLinesInvalid"));
         return;
       }
       if (prompt.kind === "line") {
@@ -387,15 +421,25 @@ export const LineTree = memo(function LineTree({
     } else {
       const name = prompt.kind === "group" ? prompt.value : prompt.value.trim();
       if (!name) {
-        onNotify(
+        fail(
           t(
             prompt.kind === "line"
               ? "editorPanels.linePanel.lineNameRequired"
               : "editorPanels.linePanel.groupNameRequired",
           ),
-          "warning",
         );
         return;
+      }
+      if (prompt.kind === "group") {
+        const safeName = sanitizeLineGroupName(name, rawNames);
+        if (!safeName) {
+          fail(t("editorPanels.linePanel.groupNameRequired"));
+          return;
+        }
+        if (rawNames.some((existing) => sameGroupName(existing, safeName))) {
+          fail(t("editorPanels.linePanel.duplicateGroupName"));
+          return;
+        }
       }
       if (prompt.kind === "line") {
         addLines(prompt.group, 1, name);
@@ -405,7 +449,6 @@ export const LineTree = memo(function LineTree({
     }
     setCreatePrompt(null);
   };
-
   /** Starts the long-press timer that opens the batch-count prompt. */
   const beginCreatePress = (
     event: ReactPointerEvent<HTMLButtonElement>,
@@ -432,7 +475,6 @@ export const LineTree = memo(function LineTree({
       });
     }, LONG_PRESS_MS);
   };
-
   /** Cancels the long-press timer and suppresses the click it would also fire. */
   const endCreatePress = () => {
     if (longPressTimer.current !== null) {
@@ -452,7 +494,6 @@ export const LineTree = memo(function LineTree({
       }, CLICK_SUPPRESS_MS);
     }
   };
-
   /** Opens the single-name prompt unless a long press just handled this click. */
   const clickCreate = (kind: "line" | "group", event: ReactMouseEvent<HTMLButtonElement>) => {
     if (suppressAddClick.current) {
@@ -467,7 +508,6 @@ export const LineTree = memo(function LineTree({
       value: kind === "line" ? t("model.line.untitled") : "",
     });
   };
-
   /** Deletes one line and focuses the nearest remaining line. */
   const deleteRow = (index: number) => {
     const next = deleteLine(chart, index);
@@ -494,7 +534,7 @@ export const LineTree = memo(function LineTree({
         );
         onSelectFolder(labels.length > 1 ? Math.max(0, activeGroup - 1) : null);
       } catch (error) {
-        onNotify(error instanceof Error ? error.message : String(error), "error");
+        onNotify(errorMessage(error), "error");
       }
       return;
     }
@@ -506,46 +546,6 @@ export const LineTree = memo(function LineTree({
       : bucket[bucket.length - 1];
     deleteRow(index);
   };
-
-  /** Opens inline rename for a folder. */
-  const startGroupRename = (index: number) => {
-    setRenameGroup({ index, value: sanitizeLineGroupName(rawNames[index] ?? "") });
-  };
-
-  /** Validates, commits, or rejects the inline rename. */
-  const commitGroupRename = () => {
-    if (!renameGroup) {
-      return;
-    }
-    const name = sanitizeLineGroupName(
-      renameGroup.value,
-      rawNames.filter((unused, current) => current !== renameGroup.index),
-    );
-    if (!name) {
-      onNotify(t("editorPanels.linePanel.groupNameRequired"), "warning");
-      return;
-    }
-    if (
-      rawNames.some(
-        (existing, index) => index !== renameGroup.index && sameGroupName(existing, name),
-      )
-    ) {
-      onNotify(t("editorPanels.linePanel.duplicateGroupName"), "warning");
-      return;
-    }
-    if (name === (rawNames[renameGroup.index] ?? "").trim()) {
-      setRenameGroup(null);
-      return;
-    }
-    const index = renameGroup.index;
-    setRenameGroup(null);
-    onCommit(
-      t("editorPanels.linePanel.renameGroupLabel"),
-      renameLineGroup(chart, index, name),
-      session.lineIndex,
-    );
-  };
-
   /** Renders one line row with its stable id and current selection state. */
   const renderRow = (index: number, line: JudgeLine, group: number) => {
     const key = lineTreeKey(lines, index);
@@ -581,6 +581,24 @@ export const LineTree = memo(function LineTree({
         role="tree"
         aria-label={t("editorPanels.linePanel.title")}
         aria-multiselectable="true"
+        onPointerDown={(event) => {
+          const target = event.target;
+          if (!(target instanceof HTMLElement)) {
+            return;
+          }
+          // Folder headers and their controls own clicks and keyboard focus.
+          // Starting marquee input here would suppress the follow-up click.
+          if (
+            target.closest(
+              ".line-folder-header, button, input, select, textarea, a, [contenteditable='true']",
+            )
+          ) {
+            return;
+          }
+          if (!target.closest("[data-line-index]")) {
+            beginMarquee(event);
+          }
+        }}
         onScroll={(event) => {
           scrollTopRef.current = event.currentTarget.scrollTop;
         }}
@@ -661,7 +679,6 @@ export const LineTree = memo(function LineTree({
           </div>
         ) : (
           labels.map((label, group) => {
-            const renaming = renameGroup?.index === group;
             const folded = collapsedGroups.has(label);
             return (
               <LineFolderSection
@@ -671,78 +688,27 @@ export const LineTree = memo(function LineTree({
                 selected={folderSelected && group === activeGroup}
                 folded={folded}
                 name={
-                  renaming ? (
-                    <Input
-                      className="line-folder-rename"
-                      value={renameGroup.value}
-                      aria-label={t("editorPanels.linePanel.groupNamePlaceholder")}
-                      autoFocus
-                      onChange={(event) => {
-                        const value = sanitizeLineGroupName(
-                          event.currentTarget.value,
-                          rawNames.filter((unused, current) => current !== group),
-                        );
-                        setRenameGroup((current) => (current ? { ...current, value } : current));
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          commitGroupRename();
-                        } else if (event.key === "Escape") {
-                          event.preventDefault();
-                          setRenameGroup(null);
-                        }
-                      }}
-                    />
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="plain"
-                      className="redux-tree-folder-name"
-                      onClick={() => selectGroup(group)}
-                      onDoubleClick={() => {
-                        if (showGroups) {
-                          startGroupRename(group);
-                        }
-                      }}
-                    >
-                      {label}
-                    </Button>
-                  )
+                  <Button
+                    type="button"
+                    variant="plain"
+                    className="redux-tree-folder-name"
+                    onClick={(event) =>
+                      handleFolderTitleClick(
+                        event,
+                        () => onToggleGroup(label),
+                        () => selectGroup(group),
+                      )
+                    }
+                  >
+                    {label}
+                  </Button>
                 }
                 count={t("editorPanels.linePanel.count", {
                   count: buckets[group]?.length ?? 0,
                 })}
-                actionsPersistent={renaming}
-                actions={
-                  renaming ? (
-                    <>
-                      <Button
-                        type="button"
-                        variant="plain"
-                        className="redux-tree-folder-action"
-                        aria-label={t("common.action.confirm")}
-                        data-tip-title={t("common.action.confirm")}
-                        onClick={commitGroupRename}
-                      >
-                        <Icon name="check" size={16} />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="plain"
-                        className="redux-tree-folder-action"
-                        aria-label={t("common.action.cancel")}
-                        data-tip-title={t("common.action.cancel")}
-                        onClick={() => setRenameGroup(null)}
-                      >
-                        <Icon name="close" size={16} />
-                      </Button>
-                    </>
-                  ) : undefined
-                }
                 onToggle={() => onToggleGroup(label)}
+                onFolderClick={() => onToggleGroup(label)}
                 onSelectName={() => selectGroup(group)}
-                onHeaderClick={() => selectGroup(group)}
                 expandLabel={t("editorPanels.linePanel.expandGroup", { name: label })}
                 collapseLabel={t("editorPanels.linePanel.collapseGroup", { name: label })}
               >
@@ -776,12 +742,13 @@ export const LineTree = memo(function LineTree({
         onCreate={clickCreate}
         onDelete={deleteSelected}
       />
-
       <LineTreeMarqueeBox box={marquee} />
       <LineTreeCreatePrompt
         prompt={createPrompt}
         labels={labels}
         inputRef={createInputRef}
+        confirmRef={createConfirmRef}
+        confirmIncomplete={createPromptIncomplete(createPrompt, rawNames)}
         onValueChange={(value) =>
           setCreatePrompt((current) => (current ? { ...current, value } : current))
         }

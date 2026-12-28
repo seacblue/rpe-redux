@@ -38,6 +38,21 @@ test("a binding reads and writes held-key chords in one canonical order", () => 
   );
 });
 
+test("numpad keys stay distinct from the matching top-row keys", () => {
+  const topRow = recordShortcut({ key: "1", code: "Digit1" });
+  const numpad = recordShortcut({ key: "1", code: "Numpad1" });
+
+  assert.deepEqual(topRow, { key: "DIGIT1", modifiers: [] });
+  assert.deepEqual(numpad, { key: "NUMPAD1", modifiers: [] });
+  assert.deepEqual(parseShortcut("1").shortcut, { key: "DIGIT1", modifiers: [] });
+  assert.equal(parseShortcut("NUMPAD1").ok, true);
+  assert.equal(displayText(topRow), "1");
+  assert.equal(displayText(numpad), "Num 1");
+  assert.equal(matches({ key: "1", code: "Numpad1" }, numpad), true);
+  assert.equal(matches({ key: "1", code: "Digit1" }, numpad), false);
+  assert.equal(matches({ key: "1", code: "Numpad1" }, { key: "1" }), false);
+});
+
 test("invalid chords are refused at the key model boundary", () => {
   assert.equal(shortcutIssue({ key: "E", keys: ["E"] }), "shortcuts.error.duplicateKey");
   assert.equal(
@@ -258,6 +273,40 @@ test("chord dispatch prefers the more specific binding", () => {
     clearShortcutKeys();
     disposeChord();
     disposePlain();
+    category.dispose();
+  }
+});
+
+test("pointer dispatch requires an exact modifier set", () => {
+  const registry = new ShortcutRegistry();
+  const category = registry.registerCategory({
+    id: "test.modifiers",
+    title: "Modifiers",
+    order: 0,
+  });
+  const disposeAlt = registry.registerShortcut({
+    id: "test.modifiers.alt",
+    category: category.id,
+    title: "Alt left click",
+    defaults: [{ key: "MOUSE0", modifiers: ["ALT"] }],
+    scope: "editor",
+  });
+  const disposeAltShift = registry.registerShortcut({
+    id: "test.modifiers.altShift",
+    category: category.id,
+    title: "Alt Shift left click",
+    defaults: [{ key: "MOUSE0", modifiers: ["ALT", "SHIFT"] }],
+    scope: "editor",
+  });
+  try {
+    assert.equal(
+      registry.match({ button: 0, altKey: true, shiftKey: true })?.id,
+      "test.modifiers.altShift",
+    );
+    assert.equal(registry.match({ button: 0, altKey: true })?.id, "test.modifiers.alt");
+  } finally {
+    disposeAltShift();
+    disposeAlt();
     category.dispose();
   }
 });

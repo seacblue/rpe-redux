@@ -5,6 +5,7 @@
  * The ledger is host-side only: packages never receive it, and the host reads
  * it through `extensionCapabilityUsage()` for audits and tests.
  */
+import { ApiProtocolError } from "../contracts/result.ts";
 import type { ReduxApi } from "../api/index.ts";
 import { createLateBound } from "../utils/lateBound.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
@@ -20,7 +21,11 @@ export function connectExtensionApi(api: ReduxApi): () => void {
 export function requireExtensionApi(): ReduxApi {
   const api = extensionApiBinding.value();
   if (!api) {
-    throw new Error("The complete Redux API is unavailable to this Extension host");
+    throw new ApiProtocolError(
+      "unavailable",
+      "The complete Redux API is unavailable to this Extension host",
+      { retryable: true },
+    );
   }
   return api;
 }

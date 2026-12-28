@@ -1,7 +1,7 @@
 /**
- * Chart backups on the library's branch tree.
+ * Chart backups on the documentStore's branch tree.
  *
- * A library project keeps one automatic snapshot for every autosave tick and one
+ * A documentStore project keeps one automatic snapshot for every autosave tick and one
  * before each restore, so a restore can always be undone by restoring the node it
  * recorded. This module is the single caller of the snapshot endpoints: the frame
  * autosave appends nodes, and the restore dialog lists and applies them.
@@ -12,26 +12,26 @@
 import { serializeChartStream } from "./chartSerializeOffThread.ts";
 import { assertSnapshotComplete } from "./snapshotIntegrity.ts";
 import { registeredChartDocument } from "../../../../../../core/global/chart/streaming/chartDocumentRegistry.ts";
-import { localService } from "../../../../../../core/global/library/service.ts";
+import { localService } from "../../../../../../core/global/documentStore/service.ts";
 import type {
-  LibrarySnapshotReason,
-  LibrarySnapshotSummary,
-} from "../../../../../../core/global/library/client.ts";
+  DocumentSnapshotReason,
+  DocumentSnapshotSummary,
+} from "../../../../../../core/global/documentStore/client.ts";
 import type { Chart } from "../../../../../../core/global/chart/chart.ts";
 
-/** The library this module reads and writes. */
-async function requireLibrary() {
+/** The documentStore this module reads and writes. */
+async function requireDocumentStore() {
   const found = await localService();
   if (!found) {
-    throw new Error("the library service is unavailable");
+    throw new Error("the documentStore service is unavailable");
   }
-  return found.library;
+  return found.project;
 }
 
 /**
  * Resolve a chart to a complete snapshot source.
  *
- * A library document is opened through its paged facade, which exposes placeholder
+ * A documentStore document is opened through its paged facade, which exposes placeholder
  * lines for content it has not paged in. Serializing the facade directly can work,
  * but the completeness guard below inspects the object graph, so materialize first:
  * a backup must succeed and must contain every line. A plain chart has no document
@@ -44,7 +44,7 @@ async function completeChart(chart: Chart): Promise<Chart> {
 }
 
 /**
- * Append one snapshot node for a library project.
+ * Append one snapshot node for a documentStore project.
  *
  * The chart is completed, checked for unmaterialized lines, and then serialized in
  * bounded chunks through the same stream the save path uses. Autosave runs inside
@@ -59,20 +59,20 @@ async function completeChart(chart: Chart): Promise<Chart> {
 export async function appendSnapshot(
   projectId: string | null,
   chart: Chart,
-  reason: LibrarySnapshotReason,
+  reason: DocumentSnapshotReason,
   editSeconds = 0,
-): Promise<LibrarySnapshotSummary | null> {
+): Promise<DocumentSnapshotSummary | null> {
   if (!projectId) {
     return null;
   }
   const complete = await completeChart(chart);
   assertSnapshotComplete(complete);
-  const library = await requireLibrary();
+  const documentStore = await requireDocumentStore();
   let chartJson = "";
   for await (const chunk of serializeChartStream(complete)) {
     chartJson += chunk;
   }
-  const result = await library.createSnapshot(projectId, {
+  const result = await documentStore.createSnapshot(projectId, {
     chartJson,
     reason,
     advanceHead: true,
@@ -86,7 +86,7 @@ export function appendAutomaticSnapshot(
   projectId: string | null,
   chart: Chart,
   editSeconds = 0,
-): Promise<LibrarySnapshotSummary | null> {
+): Promise<DocumentSnapshotSummary | null> {
   return appendSnapshot(projectId, chart, "auto", editSeconds);
 }
 
@@ -94,9 +94,9 @@ export function appendAutomaticSnapshot(
 export async function listSnapshots(
   projectId: string,
   limit = 100,
-): Promise<LibrarySnapshotSummary[]> {
-  const library = await requireLibrary();
-  const history = await library.snapshots(projectId, { limit });
+): Promise<DocumentSnapshotSummary[]> {
+  const documentStore = await requireDocumentStore();
+  const history = await documentStore.snapshots(projectId, { limit });
   return history.snapshots;
 }
 
@@ -107,8 +107,8 @@ export async function listSnapshots(
  * head onto the restored node, so the replaced chart stays reachable and the next
  * automatic backup continues from the restored branch.
  */
-export async function restoreSnapshot(snapshotId: string): Promise<LibrarySnapshotSummary> {
-  const library = await requireLibrary();
-  const result = await library.restoreSnapshot(snapshotId);
+export async function restoreSnapshot(snapshotId: string): Promise<DocumentSnapshotSummary> {
+  const documentStore = await requireDocumentStore();
+  const result = await documentStore.restoreSnapshot(snapshotId);
   return result.snapshot;
 }

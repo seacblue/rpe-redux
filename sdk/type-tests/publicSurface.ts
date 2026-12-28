@@ -6,22 +6,49 @@
  * exists in the host source but is missing from `src/core/api/sdk.ts`.
  */
 import type {
+  ApiError,
+  ApiErrorDetails,
+  ApiErrorOptions,
   ChartObjectId,
-  ChartReadAllOptions,
+  Beat,
   ChartReadCollection,
   ChartReadItem,
+  ChartReadLineSummary,
   ChartReadState,
-  CodeCellApi,
+  McpApi,
+  EntityDeltaStats,
   ExtensionDesignCatalog,
   ExtensionDesignNode,
   ExtensionDesignPanelDefinition,
+  ExtensionThemeSummary,
+  DocumentHandle,
   DocumentRevisions,
   ExtensionEventPayloads,
   ExtensionHookPayloads,
+  PreviewFrameDataEvent,
+  PreviewFrameDataFrame,
+  PreviewFrameDataInclude,
+  PreviewFrameDataLine,
+  PreviewFrameDataNote,
+  PreviewFrameDataRequest,
+  PreviewFrameDataResult,
   PreviewFrameImage,
   PreviewFrameRequest,
   ReduxApi,
-  ScriptUiContext,
+  RuntimeNoteFieldValue,
+  RuntimeShaderLayerMaskDefinition,
+  RuntimeShaderMaskBinding,
+  RuntimeShaderMaskDefinition,
+  RuntimeShaderNoteFieldMaskDefinition,
+  RuntimeShaderPassDefinition,
+  RuntimeShaderPassPatch,
+  RuntimeShaderPassStatus,
+  RuntimeShaderPosition,
+  RuntimeShaderRenderPass,
+  RuntimeShaderUniforms,
+  RuntimeShaderUniformValue,
+  ShaderHandle,
+  ExtensionUiContext,
   SelectedEventRef,
   SelectedNoteRef,
   SandboxAnchoredSurfaceDefinition,
@@ -35,8 +62,14 @@ import type {
   SandboxSidebarDefinition,
   SandboxStyle,
   SandboxSurfaceResult,
+  ThemeContribution,
+  ThemeFonts,
   TransactionConflict,
+  TransactionDiffSummary,
+  TransactionEventMove,
+  TransactionNoteMove,
   TransactionPreviewStatus,
+  TransactionUndoOptions,
 } from "@rpe-redux/extension-sdk";
 
 /** Every property must resolve; removing an export breaks this interface. */
@@ -45,7 +78,6 @@ interface PublishedSurface {
   readonly chartCollection: ChartReadCollection;
   readonly chartItem: ChartReadItem<"notes">;
   readonly timingItem: ChartReadItem<"timing">;
-  readonly readAllOptions: ChartReadAllOptions;
   readonly selectedNote: SelectedNoteRef;
   readonly revisions: DocumentRevisions;
   readonly eventPayloads: ExtensionEventPayloads;
@@ -58,9 +90,38 @@ interface PublishedSurface {
   readonly previewStatus: TransactionPreviewStatus;
   readonly frameRequest: PreviewFrameRequest;
   readonly frameImage: PreviewFrameImage;
+  readonly runtimeNoteFieldValue: RuntimeNoteFieldValue;
+  readonly shaderLayerMask: RuntimeShaderLayerMaskDefinition;
+  readonly shaderFieldMask: RuntimeShaderNoteFieldMaskDefinition;
+  readonly shaderMask: RuntimeShaderMaskDefinition;
+  readonly shaderMaskBinding: RuntimeShaderMaskBinding;
+  readonly runtimeShaderDefinition: RuntimeShaderPassDefinition;
+  readonly runtimeShaderPatch: RuntimeShaderPassPatch;
+  readonly runtimeShaderStatus: RuntimeShaderPassStatus;
+  readonly runtimeShaderPosition: RuntimeShaderPosition;
+  readonly runtimeShaderRenderPass: RuntimeShaderRenderPass;
+  readonly runtimeShaderUniforms: RuntimeShaderUniforms;
+  readonly runtimeShaderUniformValue: RuntimeShaderUniformValue;
+  readonly shaderHandle: ShaderHandle;
+  readonly frameDataRequest: PreviewFrameDataRequest;
+  readonly frameDataResult: PreviewFrameDataResult;
+  readonly frameDataFrame: PreviewFrameDataFrame;
+  readonly frameDataLine: PreviewFrameDataLine;
+  readonly frameDataNote: PreviewFrameDataNote;
+  readonly frameDataEvent: PreviewFrameDataEvent;
+  readonly frameDataInclude: PreviewFrameDataInclude;
+  readonly entityDeltaStats: EntityDeltaStats;
+  readonly noteMove: TransactionNoteMove;
+  readonly eventMove: TransactionEventMove;
   readonly designCatalog: ExtensionDesignCatalog;
   readonly designNode: ExtensionDesignNode;
   readonly designPanel: ExtensionDesignPanelDefinition;
+  readonly apiError: ApiError;
+  readonly apiErrorDetails: ApiErrorDetails;
+  readonly apiErrorOptions: ApiErrorOptions;
+  readonly themeContribution: ThemeContribution;
+  readonly themeSummary: ExtensionThemeSummary;
+  readonly themeFonts: ThemeFonts;
 }
 
 /** Concrete assignments also pin field names and literal unions. */
@@ -105,29 +166,175 @@ const designPanel: ExtensionDesignPanelDefinition = {
   slot: "inspector.panel",
   component: designNode,
 };
+const entityDeltaStats: EntityDeltaStats = {
+  added: 1,
+  updated: 2,
+  deleted: 0,
+  totalAfter: 3,
+};
+const noteMove: TransactionNoteMove = {
+  id: "note-id" as ChartObjectId,
+  lineId,
+  patch: { positionX: 120 },
+};
+const eventMove: TransactionEventMove = {
+  id: "event-id" as ChartObjectId,
+  lineId,
+  eventType: "moveYEvents",
+  layer: 0,
+  patch: { start: 0, end: 100 },
+};
 const designCatalog: ExtensionDesignCatalog = {
   sdkVersion: "1.0.0",
   slots: [],
   components: [],
 };
+const runtimeNoteFieldValue: RuntimeNoteFieldValue = true;
+const shaderLayerMask: RuntimeShaderLayerMaskDefinition = {
+  kind: "layers",
+  layers: ["chart.note.tap", "chart.note.flick"],
+};
+const shaderFieldMask: RuntimeShaderNoteFieldMaskDefinition = {
+  kind: "note-field",
+  field: "next",
+  value: true,
+};
+const shaderMask: RuntimeShaderMaskDefinition = shaderFieldMask;
+const shaderMaskBinding: RuntimeShaderMaskBinding = {
+  key: "note-field:next",
+  atlas: "note-fields",
+  selection: [1, 0, 0, 0],
+  field: "next",
+  value: true,
+  owner: "example.owner",
+};
+const shaderDefinition: RuntimeShaderPassDefinition = {
+  id: "next-note-tint",
+  label: "Next note tint",
+  source: "void main() { gl_FragColor = vec4(1.0); }",
+  mask: shaderFieldMask,
+  values: { tintColor: [1, 0.8, 0.4] },
+};
+const shaderPatch: RuntimeShaderPassPatch = { values: { tintColor: [1, 0, 0] } };
+const shaderUniforms: RuntimeShaderUniforms = { tintColor: [1, 0.8, 0.4] };
+const shaderUniformValue: RuntimeShaderUniformValue = [1, 0.8, 0.4];
+const shaderPassStatus: RuntimeShaderPassStatus = {
+  ...shaderDefinition,
+  values: shaderUniforms,
+  position: "after-chart",
+  order: 0,
+  enabled: true,
+  global: true,
+  mask: shaderFieldMask,
+};
+const shaderRenderPass: RuntimeShaderRenderPass = {
+  shader: "runtime:next-note-tint",
+  runtimePassId: "next-note-tint",
+  values: shaderUniforms,
+  global: true,
+  mask: shaderMaskBinding,
+};
+
+export {
+  runtimeNoteFieldValue,
+  shaderFieldMask,
+  shaderLayerMask,
+  shaderMask,
+  shaderMaskBinding,
+  shaderPatch,
+  shaderPassStatus,
+  shaderRenderPass,
+  shaderUniformValue,
+};
 
 /**
  * The package facade omits the host-only handles; `workspace` and `extensions`
- * must stay outside both `ReduxApi` and `CodeCellApi`. `help` is available when
+ * must stay outside both `ReduxApi` and `McpApi`. `help` is available when
  * the package holds `ui.guide`.
  */
 type AssertNever<T extends never> = T;
 type ExcludedSandboxHandle = AssertNever<Extract<"workspace" | "extensions", keyof ReduxApi>>;
-type ExcludedCellHandle = AssertNever<Extract<"workspace" | "extensions", keyof CodeCellApi>>;
+type ExcludedCellHandle = AssertNever<
+  Extract<
+    | "workspace"
+    | "extensions"
+    | "toolbar"
+    | "sidebar"
+    | "contextMenu"
+    | "settings"
+    | "values"
+    | "shortcuts"
+    | "diagnostics"
+    | "extendFields",
+    keyof McpApi
+  >
+>;
+type ExcludedCellMethods = AssertNever<
+  | Extract<"save" | "create" | "openPath" | "openBytes" | "close", keyof McpApi["document"]>
+  | Extract<"undo" | "redo", keyof McpApi["transaction"]>
+  | Extract<"play" | "pause" | "stop" | "seek" | "seekBeat" | "setRate", keyof McpApi["playback"]>
+>;
+declare const cellApi: McpApi;
+async function checkCodeCellSurface(): Promise<void> {
+  void (await cellApi.capabilities());
+  const metadata = await cellApi.chart.metadata();
+  const lines = await cellApi.chart.lines();
+  const notes = await cellApi.chart.notes();
+  const events = await cellApi.chart.events();
+  void metadata;
+  void lines;
+  void notes;
+  void events;
+  const summaries = await cellApi.chart.read("lines", { projection: "summary" });
+  if (summaries.ok) {
+    const first: ChartReadLineSummary | undefined = summaries.value[0] as unknown as
+      ChartReadLineSummary | undefined;
+    void first?.noteCount;
+  }
+  const previewed = await cellApi.transaction.write.preview({ metadata: { name: "x" } });
+  if (previewed.ok) {
+    const diff: TransactionDiffSummary | undefined = previewed.value.diff;
+    void diff?.lines.inserted;
+  }
+  const undoOpts: TransactionUndoOptions = { requestId: "req-1" };
+  void (await cellApi.transaction.write.undo(undoOpts));
+  void (await cellApi.preview.frame({ beat: 1, previewId: "p-1" }));
+  void (await cellApi.preview.frameData({
+    fromBeat: 0,
+    toBeat: 4,
+    fps: 10,
+    visibleOnly: true,
+    include: ["lines", "notes", "events", "timing"],
+    previewId: "p-1",
+  }));
+  void (await cellApi.hitTest.geometry());
+  void (await cellApi.playback.state());
+}
+void checkCodeCellSurface;
+
+/** The lifecycle result is a live handle that can read and write the mounted chart. */
+async function checkDocumentHandleSurface(api: ReduxApi): Promise<void> {
+  const created = await api.document.create();
+  if (created.ok) {
+    const handle: DocumentHandle = created.value;
+    void (await handle.state());
+    void (await handle.chart.read("notes"));
+    void (await handle.transaction.read.history());
+    void (await handle.transaction.write.apply({ request: { metadata: { name: "x" } } }));
+  }
+}
+void checkDocumentHandleSurface;
 
 /**
- * Host-tool operations stay off the package facade. `layout.availability`
- * remains, but its anchors do not.
+ * Pagination controls and host-only playback inspection stay off the package facade.
  */
 type RemovedPackageMethod =
-  | Extract<"snapshot" | "metadata" | "lines" | "notes" | "events", keyof ReduxApi["chart"]>
+  | Extract<"readAll" | "snapshot" | "lineSummaries", keyof ReduxApi["chart"]>
   | Extract<
       | "replay"
+      | "stop"
+      | "seek"
+      | "seekBeat"
       | "inspect"
       | "renderAt"
       | "textures"
@@ -139,19 +346,20 @@ type RemovedPackageMethod =
       keyof ReduxApi["playback"]
     >
   | Extract<"refresh" | "available" | "bindings" | "shortcutText", keyof ReduxApi["toolbar"]>
-  | Extract<"getHandle", keyof ReduxApi["values"]>
-  | Extract<"subscribeAll" | "snapshot", keyof ReduxApi["values"]["byId"]>
+  | Extract<"byId", keyof ReduxApi["values"]>
   | Extract<"trace", keyof ReduxApi["diagnostics"]>
-  | Extract<"geometry", keyof ReduxApi["hitTest"]>
-  | Extract<"frame", keyof ReduxApi["preview"]>
-  | Extract<"layout", keyof ReduxApi>
+  | Extract<"frameForChart", keyof ReduxApi["preview"]>
+  | Extract<"media" | "workspace", keyof ReduxApi>
   | Extract<"openChangelog" | "openGuide", keyof ReduxApi["help"]>;
 type AssertRemovedPackageMethods = AssertNever<RemovedPackageMethod>;
+type AssertRemovedCellPreviewMethods = AssertNever<
+  Extract<"frameForChart", keyof McpApi["preview"]>
+>;
 
 /** A whole-collection read resolves to one array without any page fields. */
 declare const api: ReduxApi;
-async function readAllNotes(): Promise<void> {
-  const result = await api.chart.readAll("notes", { limit: 10 });
+async function readNotes(): Promise<void> {
+  const result = await api.chart.read("notes");
   if (result.ok) {
     for (const note of result.value) {
       void note.id;
@@ -159,9 +367,30 @@ async function readAllNotes(): Promise<void> {
   }
 }
 
+/** The common chart collections remain available as convenience reads. */
+async function readCommonCollections(): Promise<void> {
+  const metadata = await api.chart.metadata();
+  const lines = await api.chart.lines();
+  const notes = await api.chart.notes();
+  const events = await api.chart.events();
+  void metadata;
+  void lines;
+  void notes;
+  void events;
+}
+
+/** Exact chart arithmetic is published through the asynchronous chart facade. */
+async function addBeats(): Promise<void> {
+  const result = await api.beats.addFraction([2, 0, 1], 1, 2);
+  if (result.ok) {
+    const beat: Beat = result.value;
+    void beat;
+  }
+}
+
 /** The timing collection exposes the tempo map accepted by the transaction handle. */
-async function readAllTiming(): Promise<void> {
-  const result = await api.chart.readAll("timing");
+async function readTiming(): Promise<void> {
+  const result = await api.chart.read("timing");
   if (result.ok) {
     for (const entry of result.value) {
       void entry.bpm;
@@ -172,14 +401,17 @@ async function readAllTiming(): Promise<void> {
 
 /** Line deletion is an id-addressed topology operation. */
 async function deleteLine(): Promise<void> {
-  await api.transaction.apply({
-    lines: { delete: [lineId] },
+  await api.transaction.write.apply({
+    request: {
+      lines: { delete: [lineId] },
+    },
   });
 }
 
 /** Revisions can be read without handling page offsets. */
 async function readAllRevisions(): Promise<void> {
-  const result = await api.library.current.revisionsAll();
+  const document = await api.project.document("document-id");
+  const result = await document.revisionsAll();
   if (result.ok) {
     const revisions = result.value.revisions;
     const snapshotToken: string = result.value.snapshotToken;
@@ -188,15 +420,22 @@ async function readAllRevisions(): Promise<void> {
   }
 }
 
-/** A recipe plan is a detached summary that is committed once. */
-async function planRecipe(): Promise<void> {
-  const planned = await api.recipe.plan({ steps: [] });
-  if (planned.ok) {
-    void planned.value.planId;
-    void planned.value.counts.notes;
-    await api.recipe.apply(planned.value.planId ?? "");
+/** Project lists expose Documents while the live Document handle owns lifecycle writes. */
+async function readProjectDocuments(): Promise<void> {
+  const listed = await api.project.list({ limit: 1 });
+  if (listed.ok) {
+    const document = listed.value.documents[0];
+    if (document) {
+      void document.id;
+      void document.name;
+    }
   }
-  await api.recipe.cancel("plan");
+  const created = await api.document.create();
+  if (created.ok) {
+    const handle: DocumentHandle = created.value;
+    await handle.save();
+    await handle.close({ replace: "discard" });
+  }
 }
 
 /** Package media is declared in the manifest and resolved through the bridge. */
@@ -218,7 +457,7 @@ async function readAssets(): Promise<void> {
 }
 
 /** Surfaces accept arbitrary media, absolute buttons, and pointer placement. */
-declare const ui: ScriptUiContext;
+declare const ui: ExtensionUiContext;
 async function renderSurfaces(): Promise<void> {
   const placement: SandboxPlacement = {
     x: 0.5,
@@ -295,11 +534,12 @@ async function subscribePlayback(): Promise<void> {
 
 declare const surface: PublishedSurface | null;
 void surface;
-void readAllNotes;
-void readAllTiming;
+void readCommonCollections;
+void readNotes;
+void addBeats;
+void readTiming;
 void deleteLine;
 void readAllRevisions;
-void planRecipe;
 void subscribePlayback;
 void readAssets;
 void renderSurfaces;
@@ -316,3 +556,6 @@ void sidebar;
 void designCatalog;
 void designNode;
 void designPanel;
+void entityDeltaStats;
+void noteMove;
+void eventMove;

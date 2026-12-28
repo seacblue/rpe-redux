@@ -42,6 +42,8 @@ export function eventTrackSamplingStats(): {
 /** The only `TempoMap` surface the tracks need: beats (or beat tuples) to seconds. */
 export interface TempoSource {
   seconds(beat: number | readonly number[]): number;
+  /** Optional inverse mapping used by runtime-facing time readouts. */
+  beat?(seconds: number): number;
 }
 
 /** One event paired with its resolved start/end seconds. */

@@ -1,7 +1,7 @@
 /**
  * Capability-checked selection operations.
  *
- * The same view is used by `context.api.selection` and by script `editor`
+ * The same view is used by `redux.selection` and by script `editor`
  * access, so read and write methods cannot drift into a single all-or-nothing
  * handle. Every operation checks its own capability.
  */
@@ -29,10 +29,7 @@ function wrapMethod<T extends (...args: never[]) => unknown>(
  * Read methods require `selection.read`; every mutating method requires
  * `selection.write` independently.
  */
-export function gatedSelection(
-  selection: Omit<SelectionHandle, "availability">,
-  granted: Granted,
-): Omit<SelectionHandle, "availability"> {
+export function gatedSelection(selection: SelectionHandle, granted: Granted): SelectionHandle {
   const read = <T extends (...args: never[]) => unknown>(action: string, method: T): T =>
     wrapMethod(granted, "selection.read", action, method);
   const write = <T extends (...args: never[]) => unknown>(action: string, method: T): T =>

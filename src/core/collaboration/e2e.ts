@@ -6,6 +6,7 @@
  * client-side last-writer-wins ordering; the wire guard stays dependency-free so
  * both the browser client and the Node room server can share it.
  */
+import { base64UrlToBytes, bytesToBase64Url } from "../utils/base64.ts";
 
 const E2E_VERSION = 1;
 const E2E_ALGORITHM = "AES-GCM";
@@ -30,32 +31,11 @@ export interface EncryptedPayload {
   readonly data: string;
 }
 
-/** Encode bytes as unpadded base64url. */
-function base64UrlEncode(bytes: Uint8Array): string {
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  }
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-/** Decode unpadded base64url into bytes. */
-function base64UrlDecode(value: string): Uint8Array {
-  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
-  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index);
-  }
-  return bytes;
-}
-
 /** A fresh 256-bit room key suitable for the invite's separate key field. */
 export function createRoomKey(): string {
   const bytes = new Uint8Array(E2E_KEY_BYTES);
   globalThis.crypto.getRandomValues(bytes);
-  return base64UrlEncode(bytes);
+  return bytesToBase64Url(bytes);
 }
 
 /** Normalize and validate a key entered by a person. */
@@ -65,8 +45,8 @@ export function normalizeRoomKey(value: string): string | null {
     return null;
   }
   try {
-    const bytes = base64UrlDecode(trimmed);
-    return bytes.byteLength === E2E_KEY_BYTES ? base64UrlEncode(bytes) : null;
+    const bytes = base64UrlToBytes(trimmed);
+    return bytes.byteLength === E2E_KEY_BYTES ? bytesToBase64Url(bytes) : null;
   } catch {
     return null;
   }
@@ -74,7 +54,7 @@ export function normalizeRoomKey(value: string): string | null {
 
 /** Import a normalized room key for AES-GCM encryption and decryption. */
 export async function importRoomKey(encoded: string): Promise<CryptoKey> {
-  const bytes = base64UrlDecode(encoded);
+  const bytes = base64UrlToBytes(encoded);
   if (bytes.byteLength !== E2E_KEY_BYTES) {
     throw new Error("Room key must be 32 bytes");
   }
@@ -115,8 +95,8 @@ export async function encryptEnvelopeBytes(
   return {
     v: E2E_VERSION,
     alg: E2E_ALGORITHM,
-    iv: base64UrlEncode(iv),
-    data: base64UrlEncode(new Uint8Array(ciphertext)),
+    iv: bytesToBase64Url(iv),
+    data: bytesToBase64Url(new Uint8Array(ciphertext)),
   };
 }
 
@@ -128,8 +108,8 @@ export async function decryptEnvelopeBytes(
   if (!isEncryptedPayload(payload)) {
     throw new Error("Encrypted payload is malformed");
   }
-  const iv = base64UrlDecode(payload.iv);
-  const ciphertext = base64UrlDecode(payload.data);
+  const iv = base64UrlToBytes(payload.iv);
+  const ciphertext = base64UrlToBytes(payload.data);
   return new Uint8Array(
     await globalThis.crypto.subtle.decrypt(
       { name: "AES-GCM", iv: e2eBuffer(iv), additionalData: E2E_AAD },

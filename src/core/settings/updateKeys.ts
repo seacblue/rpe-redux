@@ -11,8 +11,8 @@ export const UPDATE_SETTING_KEYS = Object.freeze({
   skippedVersion: "update-skipped-version",
 } as const);
 
-/** The default automatic update-check preference. */
-export const DEFAULT_UPDATE_AUTO_CHECK = true;
+/** The default automatic package-download preference. */
+export const DEFAULT_UPDATE_AUTO_CHECK = false;
 
 /** The user-selectable policy for downloading a verified update package. */
 export type UpdateDownloadPolicy = "all" | "wifi" | "never";

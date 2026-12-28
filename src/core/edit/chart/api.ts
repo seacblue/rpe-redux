@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- paged chart read model and the unified inspect entry share one host contract. */
 /**
  * Owns the mounted editor's detached chart read model.
  *
@@ -15,11 +16,36 @@ import {
   type JudgeLineNote,
 } from "../../global/chart/chart.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
+import { beatValue } from "../../global/chart/timing/beat.ts";
+import { TempoMap } from "../../global/chart/timing/tempo.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
 import { chartFingerprint } from "../document/chartRevision.ts";
 import type { ChartContentRange } from "../../global/chart/chartRange.ts";
 import { chartRange } from "./chartRangeRead.ts";
 import { readLineGroups } from "./lineGroupsRead.ts";
+import {
+  decodeCursor,
+  drainChartPages,
+  encodeCursor,
+  matchesBeatWindow,
+  matchesLineFilter,
+  normalizeReadFilter,
+  pageOffset,
+  pageSize,
+  readLineSummaries,
+  sameReadFilter,
+  type ChartReadFilterOptions,
+  type ChartReadLineSummary,
+  type NormalizedChartReadFilter,
+} from "./readFilter.ts";
+import {
+  inspectChartSnapshot,
+  type ChartInspection,
+  type ChartInspectOptions,
+} from "../../api/chartInspect.ts";
+import type { TemporalAnalysisApiHost } from "../analysis/api.ts";
+
+export type { ChartReadFilterOptions, ChartReadLineSummary } from "./readFilter.ts";
 
 export type ReadonlyChart<T> = T extends (...args: never[]) => unknown
   ? T
@@ -63,9 +89,11 @@ export interface ChartReadState {
 
 export type ChartReadRange = ChartContentRange;
 
-export interface ChartReadPageOptions {
+export interface ChartReadPageOptions extends ChartReadFilterOptions {
   readonly chartFingerprint?: string | null;
   readonly cursor?: string | null;
+  /** Optional lightweight projection for judge-line reads. */
+  readonly projection?: "full" | "summary";
   /** Zero-based first item of the page. Ignored when `cursor` is supplied. */
   readonly offset?: number;
   /** Requested page size, clamped to the host maximum. Defaults to 50. */
@@ -74,7 +102,7 @@ export interface ChartReadPageOptions {
 
 /** Stable reasons a paged read rejected its request. */
 export type ChartReadPageIssue =
-  "invalid_cursor" | "invalid_limit" | "invalid_offset" | "conflicting_paging";
+  "invalid_cursor" | "invalid_limit" | "invalid_offset" | "invalid_filter" | "conflicting_paging";
 
 export type ChartReadPage<T> =
   | {
@@ -127,10 +155,11 @@ export interface ChartResourceReference {
 }
 
 /** Options for reading a whole collection in one call. */
-export interface ChartReadAllOptions {
+export interface ChartReadAllOptions extends ChartReadFilterOptions {
   readonly chartFingerprint?: string | null;
   /** Page size fetched internally; defaults to the host maximum. */
   readonly limit?: number;
+  readonly projection?: "full" | "summary";
 }
 
 /** The complete collection at one revision, or the reason it could not be read. */
@@ -155,27 +184,35 @@ export type ChartReadAllResult<T> =
 export interface ChartApiHost {
   chart(): Chart | null;
   revision?: () => Partial<ChartReadState>;
+  /** Revision-scoped worker reads used by the mounted editor. */
+  analysis?: () => Pick<TemporalAnalysisApiHost, "readPage"> | null;
+  /** Current document assets, used by the unified issue scan. */
+  assets?: () => ReadonlyMap<string, Uint8Array>;
+  /** Current document name, used to resolve relative resource paths. */
+  chartName?: () => string;
 }
 
 export interface ChartApi {
   readonly version: number;
-  state(): ChartReadState;
-  range(): ChartReadRange;
+  state(): Promise<ChartReadState>;
+  range(): Promise<ChartReadRange>;
   read<Collection extends ChartReadCollection>(
     collection: Collection,
     options?: ChartReadPageOptions,
-  ): ChartReadPage<ChartReadItem<Collection>>;
-  snapshot(): ChartReadSnapshot | null;
-  metadata(): ChartReadMeta | null;
-  resources(): readonly ChartResourceReference[];
-  lines(): readonly ChartReadLine[];
-  lineGroups(): readonly ChartReadLineGroup[];
-  line(id: ChartObjectId): ChartReadLine | null;
-  parentId(id: ChartObjectId): ChartObjectId | null;
-  notes(): readonly ChartNoteReadRef[];
-  note(id: ChartObjectId): ChartNoteReadRef | null;
-  events(): readonly ChartEventReadRef[];
-  event(id: ChartObjectId): ChartEventReadRef | null;
+  ): Promise<ChartReadPage<ChartReadItem<Collection>>>;
+  snapshot(): Promise<ChartReadSnapshot | null>;
+  metadata(): Promise<ChartReadMeta | null>;
+  resources(): Promise<readonly ChartResourceReference[]>;
+  lines(): Promise<readonly ChartReadLine[]>;
+  lineGroups(): Promise<readonly ChartReadLineGroup[]>;
+  lineSummaries(): Promise<readonly ChartReadLineSummary[]>;
+  line(id: ChartObjectId): Promise<ChartReadLine | null>;
+  parentId(id: ChartObjectId): Promise<ChartObjectId | null>;
+  notes(): Promise<readonly ChartNoteReadRef[]>;
+  note(id: ChartObjectId): Promise<ChartNoteReadRef | null>;
+  events(): Promise<readonly ChartEventReadRef[]>;
+  event(id: ChartObjectId): Promise<ChartEventReadRef | null>;
+  inspect(options?: ChartInspectOptions): Promise<ChartInspection | null>;
 }
 
 /** Recursively freezes an object graph, tolerating cycles. */
@@ -261,83 +298,35 @@ function detachedChart(chart: Chart | null, fingerprint: string | null): ChartRe
   return snapshot;
 }
 
-interface ChartReadCursor {
-  readonly collection: ChartReadCollection;
-  readonly chartFingerprint: string | null;
-  readonly generation: number;
-  readonly offset: number;
-  /** Page size captured when the cursor was issued, so continuation keeps it. */
-  readonly limit?: number;
-}
-
 interface ChartCapture {
   readonly source: Chart | null;
   readonly revision: ChartReadState;
 }
 
-const DEFAULT_PAGE_SIZE = 50;
-const MAX_PAGE_SIZE = 100;
-
-/** Encodes a read cursor as an opaque, URL-safe string. */
-function encodeCursor(cursor: ChartReadCursor): string {
-  return `chart-read-v1.${encodeURIComponent(JSON.stringify(cursor))}`;
-}
-
-/** Returns the requested page size, or null when it is not a positive integer. */
-function pageSize(value: number | undefined): number | null {
-  if (value === undefined) {
-    return DEFAULT_PAGE_SIZE;
-  }
-  return Number.isSafeInteger(value) && value > 0 ? Math.min(value, MAX_PAGE_SIZE) : null;
-}
-
-/** Returns the requested start offset, or null when it is not a non-negative integer. */
-function pageOffset(value: number | undefined): number | null {
-  if (value === undefined) {
-    return 0;
-  }
-  return Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
-/** Decodes a read cursor; null means malformed or unsupported input. */
-function decodeCursor(value: string): ChartReadCursor | null {
-  if (!value.startsWith("chart-read-v1.")) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(decodeURIComponent(value.slice("chart-read-v1.".length)));
-    if (!parsed || typeof parsed !== "object") {
-      return null;
-    }
-    const cursor = parsed as Partial<ChartReadCursor>;
-    if (
-      !["metadata", "timing", "lines", "notes", "events"].includes(cursor.collection ?? "") ||
-      (cursor.chartFingerprint !== null && typeof cursor.chartFingerprint !== "string") ||
-      !Number.isSafeInteger(cursor.generation) ||
-      !Number.isSafeInteger(cursor.offset) ||
-      (cursor.offset ?? -1) < 0 ||
-      (cursor.limit !== undefined &&
-        (!Number.isSafeInteger(cursor.limit) || cursor.limit < 1 || cursor.limit > MAX_PAGE_SIZE))
-    ) {
-      return null;
-    }
-    return cursor as ChartReadCursor;
-  } catch {
-    return null;
-  }
-}
-
 type SourceItem = ChartNoteReadRef | ChartEventReadRef;
 type SourceItemFactory = () => SourceItem;
+
+/** Beat used to order a filtered page; malformed times sort after valid ones. */
+function sourceItemStartBeat(item: SourceItem): number {
+  const payload = "note" in item ? item.note : item.event;
+  const startTime = (payload as { readonly startTime?: unknown }).startTime;
+  try {
+    const beat = Array.isArray(startTime) ? beatValue(startTime) : Number(startTime);
+    return Number.isFinite(beat) ? beat : Number.MAX_SAFE_INTEGER;
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
+}
 
 /** Visit source items lazily so skipped pages never clone their payloads. */
 function visitSourceItems(
   source: Chart | null,
   collection: "notes" | "events",
   visit: (id: ChartObjectId, create: SourceItemFactory) => boolean,
+  filter: NormalizedChartReadFilter | null = null,
 ): void {
   for (const [lineIndex, line] of (source?.judgeLineList ?? []).entries()) {
-    if (!line.id) {
+    if (!line.id || !matchesLineFilter(line, lineIndex, filter)) {
       continue;
     }
     const lineId = line.id;
@@ -345,6 +334,14 @@ function visitSourceItems(
       for (const [index, note] of (line.notes ?? []).entries()) {
         if (!note?.id) {
           continue;
+        }
+        if (filter) {
+          if (filter.noteType !== undefined && note.type !== filter.noteType) {
+            continue;
+          }
+          if (!matchesBeatWindow(note.startTime, note.endTime, filter)) {
+            continue;
+          }
         }
         const id = note.id;
         if (
@@ -373,12 +370,21 @@ function visitSourceItems(
       if (!layer) {
         continue;
       }
+      if (filter?.layer !== undefined && layerIndex !== filter.layer) {
+        continue;
+      }
       for (const [eventType, events] of Object.entries(layer)) {
         if (!eventType.endsWith("Events") || !Array.isArray(events)) {
           continue;
         }
+        if (filter?.eventType !== undefined && eventType !== filter.eventType) {
+          continue;
+        }
         for (const [index, event] of events.entries()) {
           if (!event || typeof event !== "object" || !event.id) {
+            continue;
+          }
+          if (filter && !matchesBeatWindow(event.startTime, event.endTime, filter)) {
             continue;
           }
           const id = event.id as ChartObjectId;
@@ -459,6 +465,7 @@ function readPageFromSource(
   collection: ChartReadCollection,
   offset: number,
   size: number,
+  filter: NormalizedChartReadFilter | null = null,
 ): readonly unknown[] {
   if (!source) {
     return Object.freeze([]);
@@ -467,28 +474,61 @@ function readPageFromSource(
     return offset === 0 ? Object.freeze([detachedMeta(source.META)]) : Object.freeze([]);
   }
   if (collection === "timing") {
-    const page = (source.BPMList ?? []).slice(offset, offset + size).map(detachedTiming);
+    const entries = filter
+      ? (source.BPMList ?? []).filter((entry) =>
+          matchesBeatWindow(entry.startTime, entry.startTime, filter),
+        )
+      : (source.BPMList ?? []);
+    const page = entries.slice(offset, offset + size).map(detachedTiming);
     return Object.freeze(page);
   }
   if (collection === "lines") {
-    const page = (source.judgeLineList ?? []).slice(offset, offset + size).map(detachedLine);
+    const lines = filter
+      ? (source.judgeLineList ?? []).filter((line, lineIndex) =>
+          matchesLineFilter(line, lineIndex, filter),
+        )
+      : (source.judgeLineList ?? []);
+    const page = lines.slice(offset, offset + size).map(detachedLine);
     return Object.freeze(page);
+  }
+
+  // A filtered page is ordered by authored beat, not by note/event storage
+  // order. Materialize only the matching refs so sort order stays stable
+  // across cursor pages.
+  if (filter) {
+    const matched: SourceItem[] = [];
+    visitSourceItems(
+      source,
+      collection,
+      (_id, create) => {
+        matched.push(create());
+        return false;
+      },
+      filter,
+    );
+    matched.sort((left, right) => sourceItemStartBeat(left) - sourceItemStartBeat(right));
+    return Object.freeze(matched.slice(offset, offset + size));
   }
 
   const items: SourceItem[] = [];
   let seen = 0;
-  visitSourceItems(source, collection, (_id, create) => {
-    if (seen < offset) {
+  visitSourceItems(
+    source,
+    collection,
+    (_id, create) => {
+      if (seen < offset) {
+        seen += 1;
+        return false;
+      }
+      if (items.length >= size) {
+        return true;
+      }
       seen += 1;
+      items.push(create());
       return false;
-    }
-    if (items.length >= size) {
-      return true;
-    }
-    seen += 1;
-    items.push(create());
-    return false;
-  });
+    },
+    filter,
+  );
   return Object.freeze(items);
 }
 
@@ -500,20 +540,30 @@ interface CollectionCount {
 const collectionCounts = new WeakMap<Chart, Partial<Record<"notes" | "events", CollectionCount>>>();
 
 /** Count one item collection without cloning or freezing its payloads. */
-function countSourceItems(source: Chart, collection: "notes" | "events"): number {
+function countSourceItems(
+  source: Chart,
+  collection: "notes" | "events",
+  filter: NormalizedChartReadFilter | null = null,
+): number {
   let total = 0;
-  visitSourceItems(source, collection, () => {
-    total += 1;
-    return false;
-  });
+  visitSourceItems(
+    source,
+    collection,
+    () => {
+      total += 1;
+      return false;
+    },
+    filter,
+  );
   return total;
 }
 
-/** Collection length for one revision, cached per chart identity and fingerprint. */
+/** Collection length for one revision, cached per chart identity and fingerprint when unfiltered. */
 function collectionTotal(
   source: Chart | null,
   collection: ChartReadCollection,
   fingerprint: string | null,
+  filter: NormalizedChartReadFilter | null = null,
 ): number {
   if (!source) {
     return 0;
@@ -522,10 +572,21 @@ function collectionTotal(
     return 1;
   }
   if (collection === "timing") {
-    return source.BPMList?.length ?? 0;
+    return filter
+      ? (source.BPMList ?? []).filter((entry) =>
+          matchesBeatWindow(entry.startTime, entry.startTime, filter),
+        ).length
+      : (source.BPMList?.length ?? 0);
   }
   if (collection === "lines") {
-    return source.judgeLineList?.length ?? 0;
+    return filter
+      ? (source.judgeLineList ?? []).filter((line, lineIndex) =>
+          matchesLineFilter(line, lineIndex, filter),
+        ).length
+      : (source.judgeLineList?.length ?? 0);
+  }
+  if (filter) {
+    return countSourceItems(source, collection, filter);
   }
   const cached = collectionCounts.get(source)?.[collection];
   if (cached && cached.fingerprint === fingerprint) {
@@ -552,43 +613,11 @@ export function readAllChartItems<Collection extends ChartReadCollection>(
   read: (
     collection: Collection,
     options?: ChartReadPageOptions,
-  ) => ChartReadPage<ChartReadItem<Collection>>,
+  ) => ChartReadPage<ChartReadItem<Collection>> | Promise<ChartReadPage<ChartReadItem<Collection>>>,
   collection: Collection,
   options: ChartReadAllOptions = {},
-): ChartReadAllResult<ChartReadItem<Collection>> {
-  const items: ChartReadItem<Collection>[] = [];
-  const limit = options.limit ?? MAX_PAGE_SIZE;
-  let cursor: string | null = null;
-  for (;;) {
-    const page = read(collection, {
-      ...(cursor ? { cursor } : { offset: 0 }),
-      limit,
-      ...(options.chartFingerprint === undefined
-        ? {}
-        : { chartFingerprint: options.chartFingerprint }),
-    });
-    if (page.status === "invalid_request") {
-      return page;
-    }
-    if (page.status === "stale_read") {
-      return {
-        status: "stale_read",
-        requestedFingerprint: page.requestedFingerprint,
-        currentFingerprint: page.currentFingerprint,
-      };
-    }
-    items.push(...page.items);
-    if (!page.nextCursor) {
-      return {
-        status: "ok",
-        chartFingerprint: page.chartFingerprint,
-        generation: page.generation,
-        items: Object.freeze(items),
-        total: page.total,
-      };
-    }
-    cursor = page.nextCursor;
-  }
+): Promise<ChartReadAllResult<ChartReadItem<Collection>>> {
+  return drainChartPages(read, collection, options);
 }
 
 /** Builds the detached chart read model over one host. */
@@ -615,14 +644,14 @@ export function createChartApi(host: ChartApiHost): ChartApi {
     };
   };
 
-  const current = (): ChartReadSnapshot | null => {
+  const current = async (): Promise<ChartReadSnapshot | null> => {
     const captured = capture();
     return detachedChart(captured.source, captured.revision.chartFingerprint);
   };
-  const read = <Collection extends ChartReadCollection>(
+  const read = async <Collection extends ChartReadCollection>(
     collection: Collection,
     options: ChartReadPageOptions = {},
-  ): ChartReadPage<ChartReadItem<Collection>> => {
+  ): Promise<ChartReadPage<ChartReadItem<Collection>>> => {
     const cursor = options.cursor ? decodeCursor(options.cursor) : null;
     if (options.cursor && !cursor) {
       return { status: "invalid_request", reason: "invalid_cursor" };
@@ -638,8 +667,47 @@ export function createChartApi(host: ChartApiHost): ChartApi {
     if (size === null) {
       return { status: "invalid_request", reason: "invalid_limit" };
     }
-
     const captureResult = capture();
+    let filterOptions = options;
+    if (options.fromSeconds !== undefined || options.toSeconds !== undefined) {
+      if (options.fromBeat !== undefined || options.toBeat !== undefined) {
+        return { status: "invalid_request", reason: "invalid_filter" };
+      }
+      const fromSeconds = options.fromSeconds;
+      const toSeconds = options.toSeconds;
+      if (
+        (fromSeconds !== undefined &&
+          (typeof fromSeconds !== "number" || !Number.isFinite(fromSeconds))) ||
+        (toSeconds !== undefined &&
+          (typeof toSeconds !== "number" || !Number.isFinite(toSeconds))) ||
+        (fromSeconds !== undefined && toSeconds !== undefined && fromSeconds > toSeconds)
+      ) {
+        return { status: "invalid_request", reason: "invalid_filter" };
+      }
+      try {
+        const tempo = new TempoMap(
+          captureResult.source?.BPMList?.length
+            ? captureResult.source.BPMList
+            : [{ bpm: 120, startTime: [0, 0, 1] }],
+        );
+        filterOptions = {
+          ...options,
+          ...(fromSeconds === undefined ? {} : { fromBeat: tempo.beat(fromSeconds) }),
+          ...(toSeconds === undefined ? {} : { toBeat: tempo.beat(toSeconds) }),
+        };
+      } catch {
+        return { status: "invalid_request", reason: "invalid_filter" };
+      }
+    }
+    const requestedFilter = normalizeReadFilter(filterOptions);
+    if (requestedFilter === "invalid") {
+      return { status: "invalid_request", reason: "invalid_filter" };
+    }
+    if (cursor && requestedFilter && !sameReadFilter(cursor.filter, requestedFilter)) {
+      return { status: "invalid_request", reason: "conflicting_paging" };
+    }
+    const filter = cursor ? (cursor.filter ?? null) : requestedFilter;
+
     const requestedFingerprint = cursor?.chartFingerprint ?? options.chartFingerprint ?? null;
     const requestedGeneration = cursor?.generation ?? null;
     if (
@@ -669,16 +737,93 @@ export function createChartApi(host: ChartApiHost): ChartApi {
       };
     }
 
-    const total = collectionTotal(
-      captureResult.source,
-      collection,
-      captureResult.revision.chartFingerprint,
-    );
-    const items = readPageFromSource(
-      captureResult.source,
-      collection,
-      offset,
-      size,
+    const analysis =
+      captureResult.source && captureResult.revision.chartFingerprint ? host.analysis?.() : null;
+    if (analysis) {
+      let page: Awaited<ReturnType<typeof analysis.readPage>>;
+      try {
+        page = await analysis.readPage(collection, {
+          ...filter,
+          offset,
+          limit: size,
+          projection: options.projection,
+          chartFingerprint: captureResult.revision.chartFingerprint,
+          generation: captureResult.revision.generation,
+        });
+      } catch (error) {
+        if ((error as { code?: unknown })?.code === "stale_read") {
+          const current = capture().revision;
+          return {
+            status: "stale_read",
+            requestedFingerprint: captureResult.revision.chartFingerprint,
+            currentFingerprint: current.chartFingerprint,
+            requestedGeneration: captureResult.revision.generation,
+            currentGeneration: current.generation,
+          };
+        }
+        throw error;
+      }
+      const current = capture().revision;
+      if (
+        current.chartFingerprint !== captureResult.revision.chartFingerprint ||
+        current.generation !== captureResult.revision.generation
+      ) {
+        return {
+          status: "stale_read",
+          requestedFingerprint: captureResult.revision.chartFingerprint,
+          currentFingerprint: current.chartFingerprint,
+          requestedGeneration: captureResult.revision.generation,
+          currentGeneration: current.generation,
+        };
+      }
+      const total = page.total;
+      const items = page.items as readonly ChartReadItem<Collection>[];
+      const nextOffset = offset + items.length;
+      const hasMore = nextOffset < total;
+      const nextCursor = hasMore
+        ? encodeCursor({
+            collection,
+            chartFingerprint: captureResult.revision.chartFingerprint,
+            generation: captureResult.revision.generation,
+            offset: nextOffset,
+            limit: size,
+            ...(filter ? { filter } : {}),
+          })
+        : null;
+      return {
+        status: "ok",
+        chartFingerprint: captureResult.revision.chartFingerprint,
+        generation: captureResult.revision.generation,
+        items: Object.freeze([...items]),
+        offset,
+        limit: size,
+        total,
+        hasMore,
+        nextCursor,
+      };
+    }
+
+    const summaryItems =
+      collection === "lines" && options.projection === "summary"
+        ? readLineSummaries(captureResult.source, captureResult.revision.chartFingerprint).filter(
+            (line) => {
+              const source = captureResult.source?.judgeLineList?.[line.index];
+              return source ? matchesLineFilter(source, line.index, filter) : false;
+            },
+          )
+        : null;
+    const total =
+      summaryItems?.length ??
+      collectionTotal(
+        captureResult.source,
+        collection,
+        captureResult.revision.chartFingerprint,
+        filter,
+      );
+    const items = (
+      summaryItems
+        ? summaryItems.slice(offset, offset + size)
+        : readPageFromSource(captureResult.source, collection, offset, size, filter)
     ) as readonly ChartReadItem<Collection>[];
     const nextOffset = offset + items.length;
     const hasMore = nextOffset < total;
@@ -689,6 +834,7 @@ export function createChartApi(host: ChartApiHost): ChartApi {
           generation: captureResult.revision.generation,
           offset: nextOffset,
           limit: size,
+          ...(filter ? { filter } : {}),
         })
       : null;
     return {
@@ -706,36 +852,40 @@ export function createChartApi(host: ChartApiHost): ChartApi {
 
   return {
     version: 1,
-    state(): ChartReadState {
+    async state(): Promise<ChartReadState> {
       return capture().revision;
     },
-    range(): ChartReadRange {
+    async range(): Promise<ChartReadRange> {
       return chartRange(capture().source);
     },
     read,
     snapshot: current,
-    metadata(): ChartReadMeta | null {
+    async metadata(): Promise<ChartReadMeta | null> {
       const source = capture().source;
       return source ? detachedMeta(source.META) : null;
     },
-    resources(): readonly ChartResourceReference[] {
+    async resources(): Promise<readonly ChartResourceReference[]> {
       const source = capture().source;
       return source ? resourceReferences(source) : Object.freeze([]);
     },
-    lines(): readonly ChartReadLine[] {
+    async lines(): Promise<readonly ChartReadLine[]> {
       return Object.freeze((capture().source?.judgeLineList ?? []).map(detachedLine));
     },
-    lineGroups(): readonly ChartReadLineGroup[] {
+    async lineGroups(): Promise<readonly ChartReadLineGroup[]> {
       return readLineGroups(capture().source);
     },
-    line(id: ChartObjectId): ChartReadLine | null {
+    async lineSummaries(): Promise<readonly ChartReadLineSummary[]> {
+      const captured = capture();
+      return readLineSummaries(captured.source, captured.revision.chartFingerprint);
+    },
+    async line(id: ChartObjectId): Promise<ChartReadLine | null> {
       const line = capture().source?.judgeLineList?.find((candidate) => candidate.id === id);
       return line ? detachedLine(line) : null;
     },
-    parentId(id: ChartObjectId): ChartObjectId | null {
+    async parentId(id: ChartObjectId): Promise<ChartObjectId | null> {
       return parentId(capture().source, id);
     },
-    notes(): readonly ChartNoteReadRef[] {
+    async notes(): Promise<readonly ChartNoteReadRef[]> {
       const source = capture().source;
       if (!source) {
         return Object.freeze([]);
@@ -747,7 +897,7 @@ export function createChartApi(host: ChartApiHost): ChartApi {
         Number.MAX_SAFE_INTEGER,
       ) as readonly ChartNoteReadRef[];
     },
-    note(id: ChartObjectId): ChartNoteReadRef | null {
+    async note(id: ChartObjectId): Promise<ChartNoteReadRef | null> {
       const source = capture().source;
       let result: ChartNoteReadRef | null = null;
       visitSourceItems(source, "notes", (noteId, create) => {
@@ -759,7 +909,7 @@ export function createChartApi(host: ChartApiHost): ChartApi {
       });
       return result;
     },
-    events(): readonly ChartEventReadRef[] {
+    async events(): Promise<readonly ChartEventReadRef[]> {
       const source = capture().source;
       if (!source) {
         return Object.freeze([]);
@@ -771,7 +921,7 @@ export function createChartApi(host: ChartApiHost): ChartApi {
         Number.MAX_SAFE_INTEGER,
       ) as readonly ChartEventReadRef[];
     },
-    event(id: ChartObjectId): ChartEventReadRef | null {
+    async event(id: ChartObjectId): Promise<ChartEventReadRef | null> {
       const source = capture().source;
       let result: ChartEventReadRef | null = null;
       visitSourceItems(source, "events", (eventId, create) => {
@@ -782,6 +932,22 @@ export function createChartApi(host: ChartApiHost): ChartApi {
         return true;
       });
       return result;
+    },
+    async inspect(options: ChartInspectOptions = {}): Promise<ChartInspection | null> {
+      const captured = capture();
+      const snapshot = detachedChart(captured.source, captured.revision.chartFingerprint);
+      if (!snapshot) {
+        return null;
+      }
+      const resourceContext = host.assets
+        ? { assets: host.assets(), chartName: host.chartName?.() ?? "" }
+        : undefined;
+      return inspectChartSnapshot(
+        snapshot,
+        captured.revision.chartFingerprint,
+        options,
+        resourceContext,
+      );
     },
   };
 }

@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The shell's single modal host.
  *
  * It renders the highest-priority queue entry and appends that entry's panel, so a

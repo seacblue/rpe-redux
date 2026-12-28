@@ -15,109 +15,30 @@ import {
 } from "../chart.ts";
 import type { BlockArea, BlockAreaInterval } from "./blockArea.ts";
 import { clearLineNoiseConflicts, lineNoiseConflicts } from "./lineNoiseConflicts.ts";
-import { beatCopy, beatValue, isBeat, type Beat } from "../timing/beat.ts";
+import { beatCopy, beatValue, type Beat } from "../timing/beat.ts";
 import { TempoMap } from "../timing/tempo.ts";
 import { offsetNoiseTrack, staticNoiseParent } from "./staticNoiseParent.ts";
 import { composeLinearNoiseTracks } from "./linearNoiseTracks.ts";
 import { bakeNoiseLine } from "./bakeNoiseLine.ts";
 import { noiseParentIndex } from "./noiseParent.ts";
+import {
+  NOISE_LINE_FIELD,
+  cloneNoiseInterval,
+  noiseLineBounds,
+  noiseLineSettings,
+  validNoiseLineSettings,
+  type NoiseLineSettings,
+} from "./noiseLineSettings.ts";
 
-/** Stored separately from PEZ chart data by the editor's library adapter. */
-export interface NoiseLineSettings {
-  readonly version: 2;
-  readonly invert: boolean;
-  readonly area: Pick<
-    BlockArea,
-    "bottomLeft" | "topRight" | "appearTime" | "disappearTime" | "activeIntervals"
-  >;
-}
-
-/** Editor-only field, removed by export projection. */
-export const NOISE_LINE_FIELD = "_reduxNoiseLine";
-
-/** Half extent of the editor's unit-square noise template. */
-const NOISE_LINE_HALF_EXTENT = 0.5;
-
-/** Editor noise lines always use this rectangle; size lives in the scale tracks. */
-function noiseLineBounds(): Pick<BlockArea, "bottomLeft" | "topRight"> {
-  return {
-    bottomLeft: { x: -NOISE_LINE_HALF_EXTENT, y: -NOISE_LINE_HALF_EXTENT },
-    topRight: { x: NOISE_LINE_HALF_EXTENT, y: NOISE_LINE_HALF_EXTENT },
-  };
-}
+export {
+  isNoiseLine,
+  NOISE_LINE_FIELD,
+  noiseLineSettings,
+  validNoiseLineSettings,
+  type NoiseLineSettings,
+} from "./noiseLineSettings.ts";
 
 type NoiseLine = JudgeLine & { _reduxNoiseLine?: NoiseLineSettings };
-
-const normalizedSettings = new WeakMap<object, NoiseLineSettings | null>();
-
-/** Copy an activation interval with its own beat tuples. */
-function cloneInterval(interval: BlockAreaInterval): BlockAreaInterval {
-  return {
-    ...interval,
-    startTime: [...interval.startTime],
-    endTime: [...interval.endTime],
-  };
-}
-
-/** A ready flash is an omitted default, a boolean, or a non-negative lead time. */
-function validReadyFlash(value: BlockAreaInterval["readyFlash"]): boolean {
-  return (
-    value === undefined ||
-    typeof value === "boolean" ||
-    (typeof value === "number" && Number.isFinite(value) && value >= 0)
-  );
-}
-
-/** True when an activation interval has valid ordered beats and a usable flash lead. */
-function validInterval(interval: BlockAreaInterval | undefined): interval is BlockAreaInterval {
-  return Boolean(
-    interval &&
-    isBeat(interval.startTime) &&
-    isBeat(interval.endTime) &&
-    beatValue(interval.endTime) >= beatValue(interval.startTime) &&
-    validReadyFlash(interval.readyFlash),
-  );
-}
-
-/** Validate version 2 settings, returning null for any other shape. */
-function normalizeNoiseLineSettings(raw: NoiseLineSettings | undefined): NoiseLineSettings | null {
-  if (
-    !raw ||
-    typeof raw !== "object" ||
-    raw.version !== 2 ||
-    typeof raw.invert !== "boolean" ||
-    !raw.area
-  ) {
-    return null;
-  }
-  const area = raw.area;
-  const bounds = noiseLineBounds();
-  if (
-    !area.bottomLeft ||
-    !area.topRight ||
-    area.bottomLeft.x !== bounds.bottomLeft.x ||
-    area.bottomLeft.y !== bounds.bottomLeft.y ||
-    area.topRight.x !== bounds.topRight.x ||
-    area.topRight.y !== bounds.topRight.y ||
-    !isBeat(area.appearTime) ||
-    !isBeat(area.disappearTime) ||
-    beatValue(area.disappearTime) < beatValue(area.appearTime) ||
-    !Array.isArray(area.activeIntervals) ||
-    area.activeIntervals.some((interval) => !validInterval(interval))
-  ) {
-    return null;
-  }
-  return {
-    version: 2,
-    invert: raw.invert,
-    area: {
-      ...bounds,
-      appearTime: [...area.appearTime],
-      disappearTime: [...area.disappearTime],
-      activeIntervals: area.activeIntervals.map(cloneInterval),
-    },
-  };
-}
 
 /** Keep exported activation canonical: drop empty intervals and merge overlaps. */
 function mergeActiveIntervals(intervals: readonly BlockAreaInterval[]): BlockAreaInterval[] {
@@ -200,32 +121,6 @@ function composeAlignedTracks(
   });
 }
 
-/** Read validated settings from a line, or null when the field is absent or invalid. */
-export function noiseLineSettings(line: JudgeLine | undefined): NoiseLineSettings | null {
-  const raw = (line as NoiseLine | undefined)?._reduxNoiseLine;
-  if (!raw || typeof raw !== "object") {
-    return null;
-  }
-  if (normalizedSettings.has(raw)) {
-    return normalizedSettings.get(raw) ?? null;
-  }
-  const settings = normalizeNoiseLineSettings(raw);
-  normalizedSettings.set(raw, settings);
-  return settings;
-}
-
-/** True for any stored version except invalid version 2 settings. */
-export function validNoiseLineSettings(line: JudgeLine): boolean {
-  const raw = (line as NoiseLine | undefined)?._reduxNoiseLine;
-  if (!raw || typeof raw !== "object") {
-    return false;
-  }
-  if ((raw as { version?: unknown }).version !== 2) {
-    return true;
-  }
-  return noiseLineSettings(line) !== null;
-}
-
 /** Drop scale tracks when the line changes purpose: their unit differs per mode. */
 function withoutScaleTracks(line: JudgeLine): JudgeLine {
   if (!line.extended || (!line.extended.scaleXEvents && !line.extended.scaleYEvents)) {
@@ -268,7 +163,7 @@ export function setNoiseLineMode(
   const clean = existing ? cleared : withoutScaleTracks(cleared);
   const appearTime = existing?.area.appearTime ?? [0, 0, 1];
   const disappearTime = existing?.area.disappearTime ?? [1000000, 0, 1];
-  const activeIntervals = existing ? existing.area.activeIntervals.map(cloneInterval) : [];
+  const activeIntervals = existing ? existing.area.activeIntervals.map(cloneNoiseInterval) : [];
   const settings: NoiseLineSettings = {
     version: 2,
     invert: mode === "inverted",

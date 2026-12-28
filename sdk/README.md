@@ -22,30 +22,47 @@ Map the SDK entry and import types by name:
 ```
 
 ```ts
-import type { TrustedExtensionContext, TrustedExtensionDefinition } from "@rpe-redux/extension-sdk";
+import type { TrustedExtensionApi, TrustedExtensionDefinition } from "@rpe-redux/extension-sdk";
 ```
 
-`sdk/examples/` contains a TypeScript package, a JSDoc JavaScript package, a data-only package, a code-cell example, and `composition.ts`, which type-checks provider/consumer, hook, and design-slot composition against the same public surface. A package registers as many scripts as it needs; data-only packages list them under `scripts` in the manifest.
+`sdk/examples/` contains a TypeScript package, a JSDoc JavaScript package, and `composition.ts`, which type-checks provider/consumer, hook, and design-slot composition against the same public surface. Extensions are independent code packages; standalone scripts use their own folders and shortcut commands and are not registered through Extension manifests.
+
+## First complete package
+
+For a package that adds a native extend field or runtime shader, start with the [getting started guide](../docs-sdk/en/getting-started.md) and then open the generated `extendFields` and `shader` API pages. The host-level reference in [`docs/extensions.md`](../docs/extensions.md#runtime-shaders-and-note-fields) covers registration, masks, runtime note fields, and lifecycle. The shorter notice-only path is still the right first package to build.
+
+The authoring path is intentionally linear:
+
+1. Put package identity and requested capabilities in `manifest.json`.
+2. Export one `activate(redux)` entry from `index.js`.
+3. Register each contribution directly on its handle, such as `redux.extendFields.register(definition)`.
+4. Edit the contributed field in the native inspector or batch editor, then verify the preview and export warning in the application.
+
+Do not invent an extra `api` or `field` wrapper around a definition. Transaction operations are grouped by chart object kind so one request stays atomic, and translation references are `{ key, params? }` so the host can localize them at render time. A field contribution remains a flat definition.
 
 ## Chart operations
 
-Chart writes are one atomic `context.api.transaction` request. Read with `context.api.chart` or `context.api.selection`, then call `transaction.preview` or `transaction.apply`. The current contract has no `chart.placeNote` and no direct mutation of chart snapshots. The task guide with a complete note-insert plugin, selected-note updates, events, and result handling is [`docs-sdk/en/place-note.md`](../docs-sdk/en/place-note.md) (Chinese: [`docs-sdk/zh/place-note.md`](../docs-sdk/zh/place-note.md)).
+Chart writes are one atomic `redux.transaction` request. Read with `redux.chart` or `redux.selection`, then call `transaction.write.preview` or `transaction.write.apply`. The current contract has no `chart.placeNote` and no direct mutation of chart snapshots. The task guide with a complete note-insert plugin, selected-note updates, events, and result handling is [`docs-sdk/en/place-note.md`](../docs-sdk/en/place-note.md) (Chinese: [`docs-sdk/zh/place-note.md`](../docs-sdk/zh/place-note.md)).
+
+`redux.beats` provides exact beat arithmetic for Extensions. Use `add` and `subtract` for two reduced triples, or `addFraction` for a numerator/denominator increment. The asynchronous methods return `ApiResult<Beat>` and require `chart.read`; they preserve exact triples instead of passing through floating-point `Number` values.
+
+Packages that need native chart-object properties may request `chart.extend-fields` and register a schema with `redux.extendFields.register`; set `objectKind` to `note`, `event`, or `judgeLine`. Note fields appear in the native inspector and batch editor today, while event and judge-line fields use the same registry contract for their future editor surfaces. Field values remain ordinary chart properties and are written through validated transactions.
 
 ## Themes and note skins
 
-Themes and note skins are data packages, not Extension code. Use the reference guides in [`src/assets/themes/README.md`](../src/assets/themes/README.md) and [`src/assets/skins/README.md`](../src/assets/skins/README.md) when packaging visual assets:
+An Extension with `ui.theme` can register and apply a complete theme contribution through `api.theme.register` / `api.theme.apply`; validation still uses the theme schema. Theme packages remain available for asset-only distribution. Use the reference guides in [`src/assets/themes/README.md`](../src/assets/themes/README.md) and [`src/assets/skins/README.md`](../src/assets/skins/README.md) when packaging visual assets:
 
-- A theme is one `package.json` with a palette, optional PNG glyph overrides, and bounded chrome/UI recipes. The shipped reference packages are `dark` and `light`; use `npm run icons:check` to validate every referenced 192×192 PNG.
+- A theme carries a palette, optional PNG glyph overrides, optional fonts, bounded chrome/UI recipes, and an optional inline layout preset. An Extension contribution uses the same fields under a local id and appears as `extension.<owner>.<id>`. The shipped packages are `dark` and `rpe-classic`; use `npm run icons:check` to validate every referenced 192×192 PNG.
 - A skin is one folder with `manifest.json` and required note textures. Keep audio and particle files package-relative, and validate PNG dimensions, alpha, and manifest paths before copying the package into `skins/`.
-- Both surfaces are data-only. They cannot load JavaScript, CSS, HTML, remote URLs, fonts, or arbitrary filesystem paths; the host owns rendering and applies the active theme tokens to every image mask.
+- Both surfaces are data-only. A theme may carry validated font sources and PNG artwork but cannot inject JavaScript, unscoped CSS, HTML, remote URLs, or arbitrary filesystem paths; the host owns rendering and applies the active theme tokens to every image mask.
 
 ## Types
 
 The surface is grouped by handle and contract:
 
-- `ReduxApi`, availability, error, and result types. `ReduxApi` is the asynchronous sandbox facade; the host-only `workspace` and `extensions` handles are intentionally absent from it. The capability-gated `help` handle can open the integrated guide and register step-based tutorials.
-- Every fallible runtime operation returns `ApiResult<T>`; chart and transaction domain status stays inside `value`. Subscriptions are the documented exception: every `subscribe` method returns a disposer directly, so the function can cross the sandbox bridge as a handle. A missing runtime yields a no-op disposer; call `availability()` when the caller needs the reason.
-- Request/result types for document, chart, selection, playback, hit test, library, toolbar, sidebar, context menu, shortcuts, settings, values, and transaction. Named chart reads (`ChartReadState`, `ChartReadCollection`, `ChartReadItem`), transaction outcomes (`TransactionConflict`, `TransactionPreviewStatus`), revision snapshots (`DocumentRevisions`), and Extension event payloads (`ExtensionEventPayloads`, `ExtensionHookPayloads`) are published alongside the signatures that mention them.
+- `ReduxApi`, error, and result types. `ReduxApi` is the asynchronous sandbox facade; the host-only `workspace` and `extensions` handles are intentionally absent from it. The capability-gated `help` handle can open the integrated guide and register step-based tutorials.
+- Every fallible runtime operation returns `ApiResult<T>`; chart and transaction domain status stays inside `value`. Subscriptions are the documented exception: every `subscribe` method returns a disposer directly, so the function can cross the sandbox bridge as a handle. A missing runtime yields an `ApiResult` with an `unavailable` error; inspect `error` and retry after the host lifecycle changes.
+- Request/result types for document, chart, selection, playback, hit test, project, toolbar, sidebar, context menu, shortcuts, settings, values, and transaction. Named chart reads (`ChartReadState`, `ChartReadCollection`, `ChartReadItem`), transaction outcomes (`TransactionConflict`, `TransactionPreviewStatus`), revision snapshots (`DocumentRevisions`), and Extension event payloads (`ExtensionEventPayloads`, `ExtensionHookPayloads`) are published alongside the signatures that mention them.
 - Extension manifest, capability, context, definition, trust, and provenance types.
 - Script, parameter, step, i18n, declarative surface (`SandboxPanelDefinition`, `SandboxOverlayDefinition`, `SandboxSidebarDefinition`), preview snapshot/frame, and layout anchor types.
 
@@ -53,15 +70,17 @@ Add a name in `src/core/api/sdk.ts` to publish it; the entry re-exports that one
 
 ## Runtime boundary
 
-An Extension runs in an opaque-origin iframe. Its `context.api` is an asynchronous, capability-gated view of the host handles; every call returns a promise and every result is plain cloned data. `context.api.values.define` and `getHandle` return bridged handles: `get`, `set`, `update`, `subscribe`, and `subscribeKey` cross the bridge, and `subscribe` resolves to a disposer. Each bridged request or result is capped at 32 levels, 500,000 nodes, and 16 MB; an over-limit call rejects with `code: "bridge.limit"`. `context.timers` is the only timer surface; global timer functions are blocked, and the host enforces 64 live handles with a 16 ms interval floor. The sandbox has no host DOM, Tauri IPC, network, worker, child-frame, or `window.redux` access, and the host-only `workspace`, `help`, and `extensions` handles are not part of `context.api`. `context.api` is the package contract; the full host facade used by the development server and automation is an internal implementation surface, not part of the Extension SDK.
+An Extension runs in an opaque-origin iframe. Its `redux` is an asynchronous, capability-gated view of the host handles; every call returns a promise and every result is plain cloned data. `redux.values.define` and `getHandle` return bridged handles: `get`, `set`, `update`, `subscribe`, and `subscribeKey` cross the bridge, and `subscribe` resolves to a disposer. Each bridged request or result is capped at 32 levels, 500,000 nodes, and 16 MB; an over-limit call rejects with `code: "bridge.limit"`. `redux.timers` is the only timer surface; global timer functions are blocked, and the host enforces 64 live handles with a 16 ms interval floor. The sandbox has no host DOM, Tauri IPC, network, worker, child-frame, or `window.redux` access, and Extension management, diagnostics internals, and development automation handles are not part of `redux`. `redux` is the package contract; the unrestricted host facade used by development and automation is an internal implementation surface, not part of the Extension SDK.
 
-Right-click menu rows use `context.api.contextMenu` and require the `ui.contextMenu` capability. The gated handle keeps ids under `extension.<owner>.`, returns only the package's own rows, and strips `shortcutId` so a package can display a key hint without claiming a host binding.
+Right-click menu rows use `redux.contextMenu` and require the `ui.contextMenu` capability. The gated handle keeps ids under `extension.<owner>.`, returns only the package's own rows, and strips `shortcutId` so a package can display a key hint without claiming a host binding.
 
-## Code cells
+## MCP
 
-`sdk/llm-guide.md` is the runtime guide served at `GET /api/cell/guide`. It describes the write-capable cell profile, chart shapes, beat triples, limits, the transaction grammar, asset handling, and frame rendering. The served copy omits passages that the user has disabled for AI in **Editor → Advanced editing**; the source file keeps the complete reference. `POST /api/cell/run` executes a cell, and `POST /api/cell/frame` renders one chart frame by time or beat. `sdk/examples/code-cell.ts` mirrors the cell shape and is type-checked with the SDK.
+`sdk/llm-guide.md` is the runtime guide served by the `redux_guide` MCP tool. It describes the four direct tools (`redux_guide`, `redux_read`, `redux_edit`, `redux_script`), plus task playbooks (find a window, design a performance, change speed safely, verify, permissions/recovery), chart shapes, beat triples, limits, and the transaction grammar. The default Settings prompt directs an AI to read the playbook index before editing; playbooks teach read-side scripting/PTC aggregation and one-shot apply without adding scenario tools. The served copy omits passages that the user has disabled for AI in **Editor → Advanced editing**; the source file keeps the complete reference. `redux_read` covers context (status/document/editor/review), summary/page/inspect/frame data, while `redux_edit` applies (auto-validating, with read-only fallback to a proposal), undoes, and accepts or rejects pending proposals. `redux_script` lists, previews, and registers standalone scripts for reuse or explicit script requests without accepting authored AST programs or `run` callbacks. One-off actions should use the host UI/CDP path or `redux_edit`. Chart-content deletion follows the `Allow AI to delete chart content` setting; Settings, shortcuts, saved scripts, extensions/plugins, and chart files remain outside the MCP editing surface. Full chart, transaction, and declarative script schemas are served on demand from `redux://schema/chart`, `redux://schema/transaction`, and `redux://schema/script` instead of being embedded in the tool list.
 
-A cell receives `redux`, `input`, and `console`, and returns one JSON value. It can read the open document, apply chart transactions, and add or remove project assets. It cannot save, open, close, create, or delete a document, delete a project, or access the network or host DOM.
+`tools/list` exposes four direct tools: `redux_guide`, `redux_read`, `redux_edit`, and `redux_script`. Image rendering, media jobs, and Extension package/script editing stay in the editor UI rather than the MCP tool list; `redux_script` lists, previews, and registers declarative temporary scripts under the MCP access policy, but an AI should run one only after an explicit human instruction.
+
+Collaboration rooms are human-only: while a room is open, standalone script previews and offscreen frame capture are refused with `disabled`. MCP edits run directly in the mounted editor under the active access mode; they cannot create, open, save, close, or delete a document or project, cannot mutate Settings, shortcuts, saved scripts, extensions/plugins, or chart files, and they cannot access the network or host DOM.
 
 ## Check
 

@@ -1,5 +1,5 @@
 /**
- * Persists a stable chart/resource snapshot into the SQLite library, then
+ * Persists a stable chart/resource snapshot into the SQLite documentStore, then
  * reconciles the result with the live session.
  *
  * A path argument is an explicit export, not the normal save. The browser/desktop
@@ -19,21 +19,21 @@ import {
   assetPath,
   snapshotAssets,
 } from "../../../../../../core/global/document/resources.ts";
-import { localService } from "../../../../../../core/global/library/service.ts";
-import { materializeAssets } from "../../../../../../core/global/library/document.ts";
-import { LocalLibraryError } from "../../../../../../core/global/library/client.ts";
+import { localService } from "../../../../../../core/global/documentStore/service.ts";
+import { materializeAssets } from "../../../../../../core/global/documentStore/document.ts";
+import { LocalDocumentError } from "../../../../../../core/global/documentStore/client.ts";
 import {
   catalogIdFor,
   rememberCatalogPath,
-} from "../../../../../../core/global/library/libraryCatalog.ts";
-import { saveLibraryDocument } from "../../../../../../core/global/library/save.ts";
+} from "../../../../../../core/global/documentStore/documentCatalog.ts";
+import { saveDocumentRecord } from "../../../../../../core/global/documentStore/save.ts";
 import type { AssetMap } from "../../../../../../core/global/document/types.ts";
 import { collaborationRoomDocument } from "../../../../../../core/collaboration/ui.ts";
 import { markFailurePresented } from "../../../../../../core/contracts/failure.ts";
 import type { TauriDocumentStore } from "../../../../../../core/platform/desktop/documentStore.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
-import type { LibraryProjectRef } from "../../../../../../core/global/library/types.ts";
-import type { LocalLibrary } from "../../../../../../core/global/library/client.ts";
+import type { DocumentRef } from "../../../../../../core/global/documentStore/types.ts";
+import type { ProjectDocumentStore } from "../../../../../../core/global/documentStore/client.ts";
 import type { SaveResult } from "../../../../../../core/global/document/desktopTypes.ts";
 import { createSaveFlight } from "./saveFlight.ts";
 
@@ -44,17 +44,17 @@ export interface DocumentSaverDependencies {
   currentGeneration?: () => number;
   currentAssets: () => AssetMap;
   currentChartName: () => string;
-  currentLibraryProject?: () => LibraryProjectRef | null;
+  currentDocumentRecord?: () => DocumentRef | null;
   currentSourcePath?: () => string | null;
   currentAssetFolders?: () => string[];
   /** Current inherited-plus-foreground edit total written into chartTime. */
   currentEditSeconds?: () => number;
-  /** New foreground seconds to add to the library project total on success. */
+  /** New foreground seconds to add to the documentStore project total on success. */
   editSecondsDelta?: () => number;
   /** Test seam; production resolves the shared sidecar connection. */
-  openLibrary?: () => Promise<LocalLibrary | null>;
+  openDocumentStore?: () => Promise<ProjectDocumentStore | null>;
   setAssetDirty: (dirty: boolean) => void;
-  setLibraryProject: (project: LibraryProjectRef) => void;
+  setDocumentRecord: (project: DocumentRef) => void;
   setChartName?: (name: string) => void;
   renderSession: () => void;
   onSaved?: (
@@ -82,11 +82,12 @@ const backgroundProgressOwner: ToastHandle = {
   dismiss() {},
 };
 
-/** Save a stable snapshot into the library, or export it when a path is given. */
+/** Save a stable snapshot into the documentStore, or export it when a path is given. */
 export function createDocumentSaver(deps: DocumentSaverDependencies) {
   const saveFlight = createSaveFlight<SaveResult | null>();
-  /** Resolves the shared library connection. */
-  const library = deps.openLibrary ?? (async () => (await localService())?.library ?? null);
+  /** Resolves the shared documentStore connection. */
+  const documentStore =
+    deps.openDocumentStore ?? (async () => (await localService())?.project ?? null);
 
   /** Saves one snapshot after the caller has joined the save flight. */
   const performSave = async (
@@ -103,7 +104,7 @@ export function createDocumentSaver(deps: DocumentSaverDependencies) {
     }
     const snapshot = current.chart;
     const captured = snapshotAssets(deps.currentAssets());
-    const project = deps.currentLibraryProject?.() ?? null;
+    const project = deps.currentDocumentRecord?.() ?? null;
     const metaName = typeof snapshot.META?.name === "string" ? snapshot.META.name.trim() : "";
     const backgroundPath = assetPath(captured, snapshot.META?.background, deps.currentChartName());
     const background = backgroundPath ? captured.uri?.(backgroundPath) : undefined;
@@ -125,7 +126,7 @@ export function createDocumentSaver(deps: DocumentSaverDependencies) {
       const chartDocument = registeredChartDocument(snapshot as object);
       chartDocument?.updateHeaderFromChart?.(snapshot);
       // A file export projects and serializes the complete chart. A paged
-      // document must materialize its placeholders first; library saves keep
+      // document must materialize its placeholders first; documentStore saves keep
       // the streamed path below.
       const exportSource = path && chartDocument ? await chartDocument.materializeAll() : snapshot;
       const chartJson =
@@ -143,17 +144,17 @@ export function createDocumentSaver(deps: DocumentSaverDependencies) {
           throw new Error(t("editor.app.notice.desktopOnlySaveFile"));
         }
         // A native document can read unchanged resources from its own store.
-        // A library document has no native store, so materialize its lazy map.
+        // A documentStore document has no native store, so materialize its lazy map.
         const exported = deps.documents.current ? captured : await materializeAssets(captured);
         return deps.documents.export(chartJson, exported, { path });
       }
 
-      const client = await library();
+      const client = await documentStore();
       if (!client) {
-        throw new Error(t("editor.app.error.libraryServiceDown"));
+        throw new Error(t("editor.app.error.documentStoreDown"));
       }
       // A native document has no project ref, but its file may already have been
-      // imported; reuse that project and avoid a second library copy.
+      // imported; reuse that project and avoid a second documentStore copy.
       let target = project;
       const sourcePath = deps.currentSourcePath?.() ?? null;
       if (!target?.id && sourcePath) {
@@ -162,26 +163,28 @@ export function createDocumentSaver(deps: DocumentSaverDependencies) {
           try {
             const loaded = await client.get(mappedId, { timeoutMs: 30_000 });
             target = {
-              id: loaded.project.id,
-              revision: loaded.project.revision,
-              name: loaded.project.name,
-              ...(loaded.project.group ? { group: loaded.project.group } : {}),
-              ...(loaded.project.background ? { background: loaded.project.background } : {}),
-              ...(loaded.project.assetFolders ? { assetFolders: loaded.project.assetFolders } : {}),
-              ...(loaded.project.viewState ? { viewState: loaded.project.viewState } : {}),
+              id: loaded.document.id,
+              revision: loaded.document.revision,
+              name: loaded.document.name,
+              ...(loaded.document.group ? { group: loaded.document.group } : {}),
+              ...(loaded.document.background ? { background: loaded.document.background } : {}),
+              ...(loaded.document.assetFolders
+                ? { assetFolders: loaded.document.assetFolders }
+                : {}),
+              ...(loaded.document.viewState ? { viewState: loaded.document.viewState } : {}),
             };
           } catch (error) {
             // A stale mapping may create a new project; a service failure must
             // still fail the save so no silent duplicate appears.
-            if (!(error instanceof LocalLibraryError && error.status === 404)) {
+            if (!(error instanceof LocalDocumentError && error.status === 404)) {
               throw error;
             }
           }
         }
       }
       const projectName = target?.name || metaName || deps.currentChartName();
-      const saved = await saveLibraryDocument({
-        library: client,
+      const saved = await saveDocumentRecord({
+        documentStore: client,
         ...(target?.id ? { projectId: target.id } : {}),
         ...(target && Number.isFinite(target.revision) ? { baseRevision: target.revision } : {}),
         chart: snapshot,
@@ -232,7 +235,7 @@ export function createDocumentSaver(deps: DocumentSaverDependencies) {
       if (sourcePath && (!target?.id || saveAs)) {
         rememberCatalogPath(sourcePath, saved.projectId);
       }
-      deps.setLibraryProject({
+      deps.setDocumentRecord({
         ...(target ?? {}),
         id: saved.projectId,
         revision: saved.revision,
@@ -244,7 +247,7 @@ export function createDocumentSaver(deps: DocumentSaverDependencies) {
       });
       return {
         status: "saved" as const,
-        storage: "library" as const,
+        storage: "project" as const,
         path: "",
         packed: false,
         chart_name: saved.name,
@@ -276,7 +279,7 @@ export function createDocumentSaver(deps: DocumentSaverDependencies) {
           progressToast.dismiss();
           return result;
         }
-        // A background backup commits a room-safe library revision without
+        // A background backup commits a room-safe documentStore revision without
         // clearing the editor's unsaved baseline. The user still decides when
         // to mark the document saved.
         if (options.quiet) {
@@ -297,11 +300,11 @@ export function createDocumentSaver(deps: DocumentSaverDependencies) {
             [...captured].some(([name, bytes]) => Boolean(bytes) && assets.get(name) !== bytes);
           deps.setAssetDirty(assetDirty);
           deps.renderSession();
-          if (result.storage === "library") {
+          if (result.storage === "project") {
             progressToast.finish(
               current.history.dirty || assetDirty
                 ? t("editor.app.status.savedWithPendingChanges")
-                : t("editor.app.status.savedToLibrary", { name: result.chart_name }),
+                : t("editor.app.status.savedToProject", { name: result.chart_name }),
               "success",
             );
           } else {
@@ -320,14 +323,14 @@ export function createDocumentSaver(deps: DocumentSaverDependencies) {
       })
       .catch((error: unknown) => {
         const baseMessage =
-          error instanceof LocalLibraryError && error.code === "revision_conflict"
-            ? t("workspace.document.error.libraryRevisionConflict")
+          error instanceof LocalDocumentError && error.code === "revision_conflict"
+            ? t("workspace.document.error.documentRevisionConflict")
             : error instanceof Error && error.message
               ? error.message
               : t("workspace.document.error.saveFailed");
         const solution =
-          error instanceof LocalLibraryError && error.code === "revision_conflict"
-            ? t("workspace.document.solution.libraryRevisionConflict")
+          error instanceof LocalDocumentError && error.code === "revision_conflict"
+            ? t("workspace.document.solution.documentRevisionConflict")
             : error &&
                 typeof error === "object" &&
                 "solution" in error &&
@@ -350,7 +353,7 @@ export function createDocumentSaver(deps: DocumentSaverDependencies) {
     options: SaveOptions = {},
   ): Promise<SaveResult | null> => {
     // A room chart is a temporary working copy. Only an explicit export path
-    // may write it; the normal save path must never create a library entry.
+    // may write it; the normal save path must never create a documentStore entry.
     if (!path && collaborationRoomDocument.get()) {
       return Promise.resolve(null);
     }

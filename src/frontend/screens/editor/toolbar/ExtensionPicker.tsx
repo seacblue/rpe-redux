@@ -1,25 +1,26 @@
 /**
  * The toolbar's Extension picker.
  *
- * It remembers the chosen script and its parameter values, runs the script through
- * the Extension runtime, and shows its state in the button.
+ * It remembers the chosen script and its parameter values, runs the script
+ * through the Extension runtime, and shows its state in the button. The split
+ * trigger and its popup list are design primitives; this surface only owns the
+ * script actions, persistence, and parameter handoff.
  */
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
-import { SplitAction } from "../../../../design/components/splitAction/SplitAction.tsx";
-import { ListRow } from "../../../../design/components/list/ListRow.tsx";
-import { useListbox } from "../../../../design/patterns/list/useListbox.ts";
-import { useAnchoredPopover } from "../../../../design/patterns/useAnchoredPopover.ts";
-import { useTranslation } from "../../../../i18n/react.ts";
+import { Icon } from "../../../../design/components/icon/Icon.tsx";
 import {
-  scriptRegistry,
-  type ExtensionScriptSnapshot,
-} from "../../../../core/extensions/scripts.ts";
+  SplitSelect,
+  type SplitSelectOption,
+} from "../../../../design/components/select/SplitSelect.tsx";
+import { useTranslation } from "../../../../i18n/react.ts";
+import { scriptRegistry, type ScriptSnapshot } from "../../../../core/scripts/scriptRegistry.ts";
 import { PREFERENCE_SECTIONS, preferences } from "../../../../core/state/preferences.ts";
 import {
   rememberedOrDefaultParameterValues,
   requestParameterValues,
 } from "../inspector/scripts/ParameterForm.tsx";
+import { useToolbarSurfaceContext } from "../../../chrome/toolbar/ToolbarSurfaceContext.ts";
+import { toolbarItemCells } from "../../../platform/themeSurfaces.ts";
 
 const TOOLBAR_EXTENSION_KEY = "toolbar.extension";
 
@@ -40,12 +41,6 @@ function rememberExtension(id: string): void {
     ...(values && typeof values === "object" ? values : {}),
     [TOOLBAR_EXTENSION_KEY]: id,
   });
-}
-
-/** Strip the owner prefix so a script id matches the parameter form's ids. */
-function definitionId(script: ExtensionScriptSnapshot): string {
-  const prefix = `${script.owner}:`;
-  return script.id.startsWith(prefix) ? script.id.slice(prefix.length) : script.id;
 }
 
 /** Scroll a script name only when it overflows its toolbar slot. */
@@ -89,22 +84,17 @@ function MarqueeName({ text }: { text: string }) {
 }
 
 /** Run a script directly, or after its parameter form resolves values. */
-function execute(
-  script: ExtensionScriptSnapshot,
-  label: string,
-  t: ReturnType<typeof useTranslation>["t"],
-) {
+function execute(script: ScriptSnapshot, label: string, t: ReturnType<typeof useTranslation>["t"]) {
   if (!script.parameters) {
     void scriptRegistry.run(script.id);
     return;
   }
-  const scriptId = definitionId(script);
+  const scriptId = script.id;
   void requestParameterValues({
-    owner: script.owner,
+    owner: "scripts",
     scriptId,
     schema: script.parameters,
-    translations: script.manifest.translations,
-    initialValues: rememberedOrDefaultParameterValues(script.owner, scriptId, script.parameters),
+    initialValues: rememberedOrDefaultParameterValues("scripts", scriptId, script.parameters),
     title: t("workspace.scripts.parameters.title", { script: label }),
   }).then((values) => {
     if (values) {
@@ -113,62 +103,51 @@ function execute(
   });
 }
 
-/** Toolbar entry for enabled Extensions whose scripts edit the current selection. */
+/** Toolbar entry for enabled Extension scripts. */
 export function ExtensionPicker() {
   const { t, tRaw } = useTranslation();
+  const surface = useToolbarSurfaceContext();
+  const railCells =
+    surface.variant === "left-rail" ? toolbarItemCells(surface, "toolbar.extensions") : undefined;
+  const compact = railCells === 1;
   const scripts = useSyncExternalStore(
     scriptRegistry.subscribe,
     scriptRegistry.list,
     scriptRegistry.list,
   );
-  const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(rememberedExtension);
-  const anchor = useRef<HTMLDivElement>(null);
-  const toggle = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const popover = useAnchoredPopover({
-    open,
-    anchor,
-    panel,
-    onClose: () => setOpen(false),
-    gap: 4,
-    matchAnchorWidth: true,
-    focusTarget: toggle,
-    closeOnScroll: true,
-  });
-  const actions = scripts
-    .filter((script) => script.manifest.capabilities?.includes("chart.write") === true)
-    .map((script) => ({ script, label: tRaw(script.label) }));
+  const actions = scripts.map((script) => ({ script, label: tRaw(script.label) }));
   const selected = actions.find((action) => action.script.id === selectedId) ?? actions[0] ?? null;
-  const listbox = useListbox({
-    count: actions.length,
-    selected: selected ? actions.indexOf(selected) : -1,
-    onSelect: (index) => {
-      const action = actions[index];
-      if (!action) {
-        return;
-      }
-      setSelectedId(action.script.id);
-      rememberExtension(action.script.id);
-      setOpen(false);
-      execute(action.script, action.label, t);
+  const options: readonly SplitSelectOption[] = actions.map(({ script, label }) => ({
+    id: script.id,
+    label: (
+      <>
+        {script.parameters && (
+          <span className="redux-extension-picker-required" aria-hidden="true">
+            *
+          </span>
+        )}
+        <MarqueeName text={label} />
+      </>
+    ),
+    data: {
+      "data-script": script.id,
+      ...(script.parameters ? { "data-requires-parameters": "true" } : {}),
     },
-    idPrefix: "extension-picker-option",
-  });
-
-  useLayoutEffect(() => {
-    if (!open) {
-      return;
-    }
-    panel.current?.focus();
-  }, [open]);
+  }));
 
   return (
-    <>
-      <SplitAction
-        ref={anchor}
-        className="redux-extension-picker"
-        label={
+    <SplitSelect
+      className={`redux-extension-picker${compact ? " is-compact" : ""}`}
+      style={
+        railCells === undefined
+          ? undefined
+          : ({ "--surface-rail-cells": railCells } as CSSProperties)
+      }
+      label={
+        compact ? (
+          <Icon name="extension" size={16} />
+        ) : (
           <>
             {selected?.script.parameters && (
               <span className="redux-extension-picker-required" aria-hidden="true">
@@ -181,62 +160,39 @@ export function ExtensionPicker() {
               <span className="redux-extension-picker-name">{t("chrome.toolbar.extensions")}</span>
             )}
           </>
+        )
+      }
+      ariaLabel={t("chrome.toolbar.extensions")}
+      actionId="extension-picker-run"
+      toggleId="extension-picker-toggle"
+      popupId="extension-picker-list"
+      actionData={{ "data-script": selected?.script.id }}
+      options={options}
+      selectedId={selected?.script.id ?? null}
+      actionDisabled={compact ? actions.length === 0 : !selected}
+      matchAnchorWidth={!compact}
+      closeOnScroll
+      emptyLabel={t("chrome.toolbar.extensionsEmpty")}
+      onAction={(controls) => {
+        if (compact) {
+          controls.toggle();
+          return;
         }
-        ariaLabel={t("chrome.toolbar.extensions")}
-        actionId="extension-picker-run"
-        toggleId="extension-picker-toggle"
-        popupId="extension-picker-list"
-        actionData={{ "data-script": selected?.script.id }}
-        toggleRef={toggle}
-        actionDisabled={!selected}
-        open={open}
-        onAction={() => {
-          if (!selected) {
-            return;
-          }
-          setOpen(false);
-          execute(selected.script, selected.label, t);
-        }}
-        onToggle={() => setOpen((current) => !current)}
-      />
-      {open &&
-        createPortal(
-          <div
-            ref={panel}
-            id="extension-picker-list"
-            className="redux-extension-picker-popup"
-            role="listbox"
-            aria-label={t("chrome.toolbar.extensions")}
-            data-placement={popover.side}
-            style={popover.style}
-            {...listbox.listProps}
-          >
-            {actions.length === 0 ? (
-              <p className="redux-extension-picker-empty">{t("chrome.toolbar.extensionsEmpty")}</p>
-            ) : (
-              actions.map(({ script, label }, index) => (
-                <ListRow
-                  as="button"
-                  type="button"
-                  key={script.id}
-                  selected={script.id === selected?.script.id}
-                  className="redux-extension-picker-option"
-                  data-script={script.id}
-                  data-requires-parameters={script.parameters ? "true" : undefined}
-                  {...listbox.optionProps(index)}
-                >
-                  {script.parameters && (
-                    <span className="redux-extension-picker-required" aria-hidden="true">
-                      *
-                    </span>
-                  )}
-                  <MarqueeName text={label} />
-                </ListRow>
-              ))
-            )}
-          </div>,
-          document.body,
-        )}
-    </>
+        if (!selected) {
+          return;
+        }
+        controls.close();
+        execute(selected.script, selected.label, t);
+      }}
+      onSelect={(id) => {
+        const action = actions.find((candidate) => candidate.script.id === id);
+        if (!action) {
+          return;
+        }
+        setSelectedId(id);
+        rememberExtension(id);
+        execute(action.script, action.label, t);
+      }}
+    />
   );
 }

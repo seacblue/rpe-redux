@@ -7,10 +7,10 @@
  */
 import { toolbar } from "../../../../core/shell/registries/toolbar.ts";
 import {
-  EXPORT_DOCUMENT_EVENT,
   IMPORT_AND_OPEN_CHART_EVENT,
   IMPORT_CHART_EVENT,
 } from "../../../../core/shell/shellEventNames.ts";
+import { openPane } from "../../../screens/editor/inspector/controller.ts";
 import { getEditorVisibility } from "../../../../core/edit/state/visibility.ts";
 import { editorChromeCommands } from "../../../contracts/editorCommands.ts";
 import { SHORTCUT_CATEGORIES } from "../../../../core/shortcuts/categories.ts";
@@ -34,6 +34,7 @@ export function registerFileActions() {
       tooltip: "chrome.menu.file.new",
       shortcuts: [{ key: "N", modifiers: ["CTRL"] }],
       shortcutCategory: SHORTCUT_CATEGORIES.file,
+      shortcutKeywords: "shortcuts.keywords.newChart",
       shortcutScope: "app",
       run: () => editorChromeCommands()?.documents.newDocument(),
     }),
@@ -48,6 +49,7 @@ export function registerFileActions() {
       tooltip: "chrome.menu.file.open",
       shortcuts: [{ key: "O", modifiers: ["CTRL"] }],
       shortcutCategory: SHORTCUT_CATEGORIES.file,
+      shortcutKeywords: "shortcuts.keywords.openChart",
       shortcutScope: "app",
       run: () =>
         window.dispatchEvent(
@@ -97,7 +99,7 @@ export function registerFileActions() {
       label: "editor.dialogs.exportDialog.title",
       tooltip: "editor.dialogs.exportDialog.title",
       enabled: () => !getEditorVisibility().atHome,
-      run: () => window.dispatchEvent(new Event(EXPORT_DOCUMENT_EVENT)),
+      run: () => openPane("export"),
     }),
     toolbar.register({
       kind: "divider",
@@ -115,7 +117,7 @@ export function registerFileActions() {
       label: "chrome.menu.file.closeDocument",
       tooltip: "chrome.menu.file.closeDocumentHint",
       enabled: () => !getEditorVisibility().atHome,
-      run: () => editorChromeCommands()?.navigation.closeLibrary(),
+      run: () => editorChromeCommands()?.navigation.closeProjectList(),
     }),
   ];
 }

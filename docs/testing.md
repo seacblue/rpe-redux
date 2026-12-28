@@ -22,7 +22,7 @@ For everyday behavior checks, use the browser loop (`npm run dev`) and let hot r
 
 | Suite | Command | Covers | Needs |
 | --- | --- | --- | --- |
-| Source gate | `npm run check` | Types, lint, style rules, Less compile, docs links, icons, SDK, unit suite, Go tests | `npm ci` |
+| Source gate | `npm run check` | Types, lint, style rules, generated font ranges/budgets, Less compile, docs links, icons, SDK, unit suite, Go tests | `npm ci` |
 | Formatting gate | `npm run verify` | `check` plus Prettier over source and docs | `npm ci` |
 | Unit suite | `npm run test:unit` | `src/test/**/*.test.mjs` | Node.js 22.18+ |
 | Smoke suite | `npm run smoke` | Contract journeys and experience journeys against the packaged window | `npm run build -- --debug`; Windows |
@@ -31,7 +31,7 @@ For everyday behavior checks, use the browser loop (`npm run dev`) and let hot r
 | Docs site | `npm run build:docs` | Extension SDK site into `docs-site-dist/` | `npm ci` |
 | Extension methods | `npm run check:extensions` | Method registry vs capability gate (part of `check`) | `npm ci` |
 
-CI runs `npm run verify` on Windows and `npm run check` on Linux (`.github/workflows/check.yml`). When a change touches `src-tauri/**`, the same workflow also runs a conditional Linux Rust job with `cargo fmt --check` and `cargo check`. The desktop smoke suite stays local because it needs a built desktop executable. There is no tracked Git hook; run the gates yourself before reporting.
+CI runs `npm run verify` on Windows and `npm run check` on Linux (`.github/workflows/check.yml`). When a change touches `src-tauri/**`, the same workflow also runs conditional Linux and Windows Rust jobs with `cargo fmt --check`, `cargo check`, and `cargo test`. The desktop smoke suite stays local because it needs a built desktop executable. There is no tracked Git hook; run the gates yourself before reporting.
 
 Three workflows cover the repository contracts around that gate: **Pull request title** runs `scripts/checkPullRequestTitle.mjs` because a squash merge turns the title into the commit subject on `main`; **Release preparation** runs `scripts/prepareRelease.mjs` from the Actions tab; and **Dependency audit** scans the shipped npm dependencies weekly, with the Go scan advisory because govulncheck resolves the standard library through its own toolchain. See [Development](development.md) for the release path.
 
@@ -52,6 +52,8 @@ npm run test:server
 ```
 
 `npm run verify` adds `prettier --check` over source, scripts, and all maintained Markdown, TypeScript, JavaScript, JSON, and HTML files. `npm run fix` applies ESLint and Prettier fixes to source, scripts, and maintained Markdown, TypeScript, JavaScript, JSON, and HTML files.
+
+`npm run check:font` validates the generated Source Han Sans UI face and lazy slices. It rejects missing or orphaned WOFF2 files, overlapping or uncoalesced `unicode-range` declarations, UI/lazy range overlap, and slices over 200 KiB.
 
 The style gate rejects raw colours, fonts, radii, and `!important`; take values from the design tokens. The docs gate rejects Han characters in English documents under `docs/` (only `*-zh.md` may contain Chinese), a missing local link target, and resurrecting `docs/agents/`. It scans `docs/` only: relative links in the root `README`, `AGENTS.md`, and `CONTRIBUTING` are not gated, and Prettier in `npm run verify` covers `docs/**/*.md`, not the root Markdown files.
 
@@ -76,7 +78,7 @@ Each file owns one contract and starts with a header comment naming it. Tests ar
 | `makeFixtures.mjs` | Regenerates and verifies the shared binary fixtures (see [Fixtures](#fixtures)). |
 | `e2eJourneySmoke.mjs` | The smoke command-line entry point; `scripts/smoke.mjs` drives it. |
 
-Two suites need the packaged Go sidecar: `collaborationDesktop.test.mjs` and `codeCellTransport.test.mjs`. They skip when `src-tauri/resources/redux-service` is absent; build it with `npm run build:server` to include them. Both start the sidecar on ephemeral ports (`--port 0 --collab-port 0 --ai-port 0`), so they do not collide with a running desktop build. The rest of the unit suite does not touch the window or native APIs; the suites that start a room server use loopback sockets.
+The `collaborationDesktop.test.mjs` suite needs the packaged Go sidecar. It skips when `src-tauri/resources/redux-service` is absent; build it with `npm run build:server` to include it. It starts the sidecar on ephemeral ports (`--port 0 --collab-port 0 --ai-port 0`), so it does not collide with a running desktop build. The rest of the unit suite does not touch the window or native APIs; the suites that start a room server use loopback sockets.
 
 ### Streaming chart pipeline
 
@@ -88,12 +90,12 @@ Two suites need the packaged Go sidecar: `collaborationDesktop.test.mjs` and `co
 | `chartStreaming.test.mjs` | Scanner ranges, line summaries, paged loading, frame parsing, fingerprint equality, and serialization round trips. |
 | `chartStreamingRenderEquivalence.test.mjs` | A paged scene matches the full scene for line state and visible notes, including static lines, judge-line events, and zero/low/negative note speeds. |
 | `chartFiles.test.mjs` | A single JSON file reaches the document loader with a streaming document. |
-| `chartLibraryStreaming.test.mjs` | Library summary + asset manifest + header/index frames become a paged document; line batches are fetched on demand. |
+| `chartDocumentStreaming.test.mjs` | Project summary + asset manifest + header/index frames become a paged document; line batches are fetched on demand. |
 | `chartPagedSession.test.mjs` | Paged edits, line insertion/removal, undo/redo, and save stream round trips. |
 
 The render-equivalence suite is the correctness gate for paging: it compares `SceneRuntime` sampling and `visibleNotes` against the full chart for deterministic tricky and randomized corpora. Do not replace it with a pixel snapshot; the scene data is the renderer's shared input.
 
-`chartPagedSession.test.mjs` covers paged edits, line insertion/removal, undo/redo, and save-stream round trips. The editor enables the paged session above 10,000 lines, or for a chart whose indexed notes and events exceed 100,000 objects, only when no Extension, Code Cell, or collaboration session needs the synchronous full chart; those features keep the eager path. A dense chart skips the initial time-window preload, so startup materializes only the selected line and its ancestors.
+`chartPagedSession.test.mjs` covers paged edits, line insertion/removal, undo/redo, and save-stream round trips. The editor enables the paged session above 10,000 lines, or for a chart whose indexed notes and events exceed 100,000 objects, only when no Extension, MCP, or collaboration session needs the synchronous full chart; those features keep the eager path. A dense chart skips the initial time-window preload, so startup materializes only the selected line and its ancestors.
 
 Use the benchmark for scale comparisons, not as a unit test:
 
@@ -110,6 +112,8 @@ It reports whole-chart parse, scan/index, eager materialization, paged time-wind
 
 `npm run benchmark:render` isolates the render seams with a mock WebGL surface: shader source/overlay uploads, shared note-input submission, GPU-side overlay composition, timeline batch begin/finish and command submission, and cross-canvas capture. The `withSharedInput` case is the target architecture: note geometry is submitted into the shader source target without a note Canvas upload. It is a CPU/API submission benchmark, not a GPU time measurement. Use the browser loop for a real profile: set `window.__reduxRenderProfile = true` in the devtools console, record a Performance trace while playing or dragging the timeline, then inspect User Timing marks beginning with `redux.preview.shader` and `redux.timeline.line`.
 
+`npm run benchmark:inspector` measures what one selection publication costs the Inspector: selection routing, the notes pane's property rows, the events pane's entries, and the batch-edit plan of the whole selection. Every step is measured at several selection sizes because the cost is per selected object; the batch plan is the only step whose cost grows past the frame budget, which is why the batch pane previews a large selection more slowly than it selects one. It reports median, p95, and max against a 4 ms per-publication ceiling (a 60 Hz frame is 16.7 ms, and the publication shares it with the canvas draw and the React commit) and never exits non-zero because a machine is slow. Pass `--sizes 1,500,5000` to pick the selection sizes, `--notes`/`--lines` to size the synthetic chart, `--chart-file path/to/chart.json` to measure a real chart, and `--json` for machine-readable output. React views are stubbed, so the reported numbers are the model and planning cost the editor pays before React runs; DOM and commit cost need the browser loop.
+
 ## Desktop smoke suite
 
 `npm run smoke` launches the debug executable and runs the journeys from `src/test/e2e/journeyGroups.mjs`:
@@ -119,7 +123,7 @@ It reports whole-chart parse, scan/index, eager materialization, paged time-wind
 | `api-contract` | `window.redux` API and Extension contract |
 | `documents` | cold open, PEZ open with resources, PE package conversion, create, save round trip, replace policy |
 | `settings` | settings pages and persistence |
-| `startup-home` | a clean exit and a crash both relaunch to the empty library |
+| `startup-home` | a clean exit and a crash both relaunch to the empty Project list |
 | `experience-create` | home → Ctrl+N → pointer placement, selection, nudge, undo/redo, delete, hold placement, region toggle, playback |
 | `experience-events` | event-field placement through the keyboard path and undo |
 | `experience-settings` | settings window from the home button, rail navigation, a real toggle, and its persistence across close/reopen |
@@ -158,6 +162,7 @@ Enable pitch preservation and replay the section at 0.75×, 0.5×, and 0.25×. L
 - `npm run test:server` runs the Go service tests in `src/backend/`. The collaboration room tests bind ephemeral ports and clean up their data directory.
 - `npm run check:native` checks Rust formatting and compilation. It does not run Rust unit tests; use `cargo test --manifest-path src-tauri/Cargo.toml` when a change adds one.
 - `node scripts/checkExtensionMethods.mjs` (also `npm run check:extensions`) is the static gate for the Extension method registry; it runs in `npm run check`.
+- `npm run check:project-schema` verifies that the Go embed copy matches the canonical Project schema owned by `src/core/global/documentStore/`; run `npm run project-schema:generate` after changing that schema.
 - `npm run build:docs` builds the Extension documentation site; its renderer, links, navigation, and generated API pages are exercised by `src/test/docs/site/docsSite.test.mjs` as part of `npm run test:unit`.
 
 ## Fixtures

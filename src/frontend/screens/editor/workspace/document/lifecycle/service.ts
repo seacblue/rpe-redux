@@ -19,12 +19,16 @@ import { type AssetMap } from "../../../../../../core/global/document/types.ts";
 import { type LoadTask } from "../../../../../../core/global/document/loading.ts";
 import type { TauriDocumentStore } from "../../../../../../core/platform/desktop/documentStore.ts";
 import type { EditorCandidate } from "../../../../../../core/global/document/types.ts";
-import type { LibraryProjectRef } from "../../../../../../core/global/library/types.ts";
+import type { DocumentRef } from "../../../../../../core/global/documentStore/types.ts";
 import { openPane } from "../../../inspector/controller.ts";
 import { showNoBackups, openRestorePrompt } from "../restore/restorePrompt.ts";
 import { appendSnapshot } from "../save/snapshots.ts";
 import { OPEN_METADATA_EVENT } from "../../../../../../core/shell/shellEventNames.ts";
-import { CHART_FILE_ACCEPT, openChartFiles } from "../open/chartFiles.ts";
+import {
+  CHART_BROWSER_FILE_ACCEPT,
+  CHART_FILE_ACCEPT,
+  openChartFiles,
+} from "../open/chartFiles.ts";
 import { requestChoice, requestConfirm } from "../../../../../overlays/modals/prompts.ts";
 import type { MediaKind } from "../../../chartMetadata/MediaFields.tsx";
 import { pickFiles } from "../../../../../platform/filePicker.ts";
@@ -61,9 +65,9 @@ export interface DocumentServiceBindings {
   saveAs(): unknown;
   pickMedia(kind: MediaKind): Promise<void>;
   /**
-   * Reload a library project after its stored chart was replaced.
+   * Reload a Project document after its stored chart was replaced.
    *
-   * A restore writes the project's chart in the library, so the editor has to
+   * A restore writes the project's chart in the Project document store, so the editor has to
    * read it back the same way an open does. The caller has already decided what
    * happens to unsaved work, so this never asks again.
    */
@@ -72,9 +76,9 @@ export interface DocumentServiceBindings {
   getAssets(): AssetMap;
   getSession(): EditorSession;
   getChartName(): string;
-  /** The open library project, or null for a native file. */
-  libraryProjectId(): string | null;
-  setLibraryProject(project: LibraryProjectRef | null): void;
+  /** The open Project document, or null for a native file. */
+  projectDocumentId(): string | null;
+  setDocumentRecord(project: DocumentRef | null): void;
   renderSession(): void;
   notify(message: string, level: string): void;
   reportError(error: unknown): void;
@@ -110,7 +114,7 @@ export async function resolveNewChartDetectionAfterAudio(session: EditorSession)
   }
 }
 
-/** Create a blank library document and send the user to the metadata editor. */
+/** Create a blank Project document and send the user to the metadata editor. */
 export function newDocument(): void {
   const bound = service.value();
   if (!bound) {
@@ -189,12 +193,16 @@ export function openDocument(): void {
     bound.guardReplace(() => bound.openNativeDocument());
     return;
   }
-  void pickFiles({ accept: CHART_FILE_ACCEPT, multiple: true })
+  void pickFiles({
+    accept: CHART_FILE_ACCEPT,
+    browserAccept: CHART_BROWSER_FILE_ACCEPT,
+    multiple: true,
+  })
     .then((files) => (files ? loadPickedCharts(bound, files) : undefined))
     .catch(bound.reportError);
 }
 
-/** Saves the open document into the library. */
+/** Saves the open document into the Project document store. */
 export function saveDocument(): void {
   service.value()?.save();
 }
@@ -205,7 +213,7 @@ export function hasUnsavedChanges(): boolean {
 }
 
 /**
- * Append the open chart to its library project's backup tree.
+ * Append the open chart to its Project document's backup tree.
  *
  * A restore answers "save" by preserving the work this way: the node keeps the
  * chart on screen without committing over the stored chart, so the backup being
@@ -216,18 +224,18 @@ export async function backupOpenDocument(): Promise<void> {
   if (!bound) {
     return;
   }
-  const projectId = bound.libraryProjectId();
+  const projectId = bound.projectDocumentId();
   if (!projectId) {
-    throw new Error(t("editor.app.error.libraryServiceDown"));
+    throw new Error(t("editor.app.error.documentStoreDown"));
   }
   await appendSnapshot(projectId, bound.getSession().chart, "manual");
 }
 
 /**
- * Reload a library project after its stored chart was replaced.
+ * Reload a Project document after its stored chart was replaced.
  *
  * Only an open editor can reload; while the shell sits at the start page the
- * next open reads the restored chart from the library itself.
+ * next open reads the restored chart from the document store.
  */
 export async function reloadProject(projectId: string): Promise<void> {
   await service.value()?.reloadProject(projectId);
@@ -293,10 +301,10 @@ export async function openAssets(): Promise<void> {
 }
 
 /**
- * Opens the backup list for a library project.
+ * Opens the backup list for a Project document.
  *
- * The File menu passes the project it is showing; the home library passes the
- * card's project. A document with no library project has no snapshot tree, so it
+ * The File menu passes the project it is showing; the home Project list passes the
+ * card's project. A document with no Project document has no snapshot tree, so it
  * reports that instead of opening an empty dialog.
  */
 export function restoreBackup(projectId?: string): void {
@@ -304,7 +312,7 @@ export function restoreBackup(projectId?: string): void {
   if (!bound) {
     return;
   }
-  const target = projectId ?? bound.libraryProjectId() ?? "";
+  const target = projectId ?? bound.projectDocumentId() ?? "";
   if (!target) {
     showNoBackups();
     return;

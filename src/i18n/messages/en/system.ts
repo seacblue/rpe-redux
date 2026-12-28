@@ -1,5 +1,5 @@
 /**
- * Platform, document, library, settings and asset failures and file kinds.
+ * Platform, document, project, settings and asset failures and file kinds.
  *
  * These strings surface in dialogs and toasts rather than in a form, so they read
  * as sentences: what failed, and what the user can do about it. Names that belong
@@ -22,7 +22,7 @@ export default {
   // Image asset loading.
   "system.image.missing":
     "Missing asset: {name}. If the chart points outside its folder, external files are not loaded by default.",
-  "system.image.missingAction": "Open asset library",
+  "system.image.missingAction": "Open asset project",
   "system.image.decodeFailed":
     "Cannot decode the image: {name}; check the file or use PNG/JPEG/WebP",
 
@@ -57,17 +57,17 @@ export default {
     "Choose where to export the chart assets (existing files are kept)",
 
   // Local service integration.
-  "system.library.unreachable": "Cannot reach the local service: {message}",
-  "system.library.nonJsonResponse":
+  "system.project.unreachable": "Cannot reach the local service: {message}",
+  "system.project.nonJsonResponse":
     "The local service answered with something other than JSON (HTTP {status})",
-  "system.library.requestFailed": "The request failed (HTTP {status})",
-  "system.library.requestFailedGeneric": "The local library could not complete the request.",
-  "system.library.notFound": "The requested local library item was not found.",
-  "system.library.invalidRequest": "The local library rejected the request.",
-  "system.library.unavailable": "The local library is currently unavailable.",
-  "system.library.storageError":
+  "system.project.requestFailed": "The request failed (HTTP {status})",
+  "system.project.requestFailedGeneric": "The local project could not complete the request.",
+  "system.project.notFound": "The requested local project item was not found.",
+  "system.project.invalidRequest": "The local project rejected the request.",
+  "system.project.unavailable": "The local project is currently unavailable.",
+  "system.project.storageError":
     "Local data storage failed, possibly because the disk is full or the database is not writable. Export a backup and check the disk and permissions.",
-  "system.library.notRunning": "The local service is not running",
+  "system.project.notRunning": "The local service is not running",
 
   // Application-data backup.
   "system.backup.title": "Protect your local data",

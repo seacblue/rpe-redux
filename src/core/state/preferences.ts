@@ -13,6 +13,7 @@ import {
   type PreferenceMirror,
 } from "../platform/browser/preferenceMirror.ts";
 import { isRecord } from "../utils/guards.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** Known top-level keys of the preference document. */
 export const PREFERENCE_SECTIONS = Object.freeze({
@@ -20,8 +21,6 @@ export const PREFERENCE_SECTIONS = Object.freeze({
   shortcuts: "shortcuts",
   /** Active note texture pack id; image bytes remain on disk. */
   noteSkin: "noteSkin",
-  /** The app-private clipboard history and current clipboard snapshot. */
-  clipboard: "clipboard",
   /** Active interface skin id. */
   appearance: "appearance",
   /** Icon package override merged over the active theme's glyphs. */
@@ -40,7 +39,7 @@ export const PREFERENCE_SECTIONS = Object.freeze({
   /** Panel sizes and visibility, so the workspace reopens the way it was left. */
   layout: "layout",
   /** Document path -> SQLite project id; a re-save updates the existing project. */
-  library: "library",
+  project: "project",
   /** User-defined curve trajectory presets. */
   trajectory: "trajectory",
   /** Multi-edit parameter drafts and history. */
@@ -55,7 +54,7 @@ export const PREFERENCE_SECTIONS = Object.freeze({
   lineSelection: "lineSelection",
   /** Workspace sampler grid, angle step, and XY binding. */
   sampler: "sampler",
-  /** Home-screen presentation choices, such as the chart library view. */
+  /** Home-screen presentation choices, such as the chart documentStore view. */
   welcome: "welcome",
   /** First-run walkthrough answer and completion state. */
   onboarding: "onboarding",
@@ -373,7 +372,7 @@ export class PreferenceStore {
       }
     } catch (error) {
       this.durable = false;
-      this.error = error instanceof Error ? error.message : String(error);
+      this.error = errorMessage(error);
       this.publishStatus();
     }
   }
@@ -485,7 +484,7 @@ export class PreferenceStore {
       return { adopted, uploaded: missing.length };
     } catch (error) {
       this.durable = false;
-      this.error = error instanceof Error ? error.message : String(error);
+      this.error = errorMessage(error);
       this.publishStatus();
       return { adopted: 0, uploaded: 0 };
     }

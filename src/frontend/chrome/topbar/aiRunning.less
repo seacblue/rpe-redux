@@ -1,0 +1,121 @@
+// Title-bar AI session badge and live emergency-stop control.
+//
+// Active runs stand out in the title bar so the user can abort an unwanted
+// script from any workspace view; idle enabled sessions stay compact beside
+// the background-task control.
+
+.redux-ai-running {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 260px;
+}
+
+.redux-ai-running.is-running {
+  padding: 2px var(--space-1) 2px var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--danger) 48%, var(--edge-emphasis));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface-raised));
+  color: var(--foreground);
+}
+
+.redux-ai-running-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.redux-ai-running-dot {
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 999px;
+  background: var(--danger);
+  animation: redux-ai-running-pulse 1.2s ease-in-out infinite;
+}
+
+.redux-ai-running-text {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redux-app-root .redux-ai-stop-button {
+  flex: none;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  font-size: var(--type-caption);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.redux-ai-running.is-idle {
+  gap: 2px;
+}
+
+.redux-app-root .redux-ai-mode-badge {
+  flex: none;
+  max-width: 160px;
+  height: 30px;
+  color: var(--foreground-muted);
+  font-size: var(--type-label);
+  line-height: 1;
+  white-space: nowrap;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .redux-icon {
+    --icon-color: var(--accent);
+    flex: none;
+  }
+}
+
+.redux-ai-running.is-idle[data-mode="write"] .redux-ai-mode-badge {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--edge-control));
+  color: var(--foreground);
+}
+
+.redux-app-root .redux-ai-disable-button {
+  flex: none;
+  color: var(--foreground-muted);
+}
+
+.redux-app-root .redux-ai-disable-button:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+@keyframes redux-ai-running-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .redux-ai-running-dot {
+    animation: none;
+  }
+}
+
+@media (max-width: 840px) {
+  .redux-ai-running.is-idle .redux-ai-mode-badge .redux-button-label {
+    display: none;
+  }
+}

@@ -1,6 +1,6 @@
 /** Shared tutorial registration for the anchored tutorial host and Extensions API. */
 import type { MessageParams } from "../../i18n/index.ts";
-import { extensionTextKey, type ExtensionText } from "../extensions/i18n.ts";
+import { extensionTextKey, type ExtensionText } from "../scripts/i18n.ts";
 import { assertSafeIdentifier } from "../utils/safeIdentifier.ts";
 
 /** Text accepted by built-in and Extension-authored help entries. */

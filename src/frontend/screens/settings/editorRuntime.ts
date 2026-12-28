@@ -17,10 +17,25 @@ import {
   editorGridCount,
   editorScale,
   editorSnapX,
+  editorSnapY,
   editorRealtimePreviewEnabled,
 } from "../../../core/edit/state/publishedValues.ts";
 import "../../../core/settings/features/index.ts";
 import { previewAspectRatio } from "../editor/workspace/preview/scene/viewport.ts";
+import {
+  getEditorRegionSnapshot,
+  previewVisibleForRegions,
+} from "../editor/workspace/runtime/commands/viewControls.ts";
+import { curvePreviewMode } from "../editor/curveEvents/mode.ts";
+import { syncTimelineGridColorPresetOverrides } from "./timelineGridColorPreset.ts";
+
+/**
+ * The configured cut multiplier the runtime last applied.
+ *
+ * The event tool prompt stores its own multiplier on the session, so applying
+ * the settings again for an unrelated change must not overwrite that value.
+ */
+let appliedCutDensity: number | null = null;
 
 /** Host services and callbacks the editor bindings apply settings to. */
 export interface EditorSettingsBindings {
@@ -82,6 +97,7 @@ export function applyEditorSettings({
   setPitchStrategy,
   invalidate,
 }: EditorDisplaySettingsDependencies): void {
+  syncTimelineGridColorPresetOverrides();
   const config = readEditorDisplaySettings();
   audio.setVolume(config.volume);
   for (const [kind, value] of Object.entries(config.sounds) as [HitSoundKind, number][]) {
@@ -89,6 +105,7 @@ export function applyEditorSettings({
   }
   Object.assign(audioAnalysis, config.analysis);
   const {
+    visible: previewVisible,
     defaultLineColor,
     defaultParticleColor,
     selectedLineColor,
@@ -96,6 +113,10 @@ export function applyEditorSettings({
     ...previewSettings
   } = config.preview;
   Object.assign(realtimePreview, previewSettings);
+  // Keep the preview visible as the workspace fallback when both authoring
+  // regions are hidden, even while its own switch is turned off.
+  realtimePreview.visible =
+    previewVisible || previewVisibleForRegions(getEditorRegionSnapshot()) || curvePreviewMode.get();
   realtimePreview.aspectRatio = previewAspectRatio(config.view.ratio);
   // Preview.draw caches an identical frame request for performance. Settings
   // such as line numbers and opacity change the frame without changing that
@@ -114,11 +135,17 @@ export function applyEditorSettings({
   timeline.viewport.apply(config.timeline);
   timeline.appearance.apply(config.timeline);
   session.history.limit = config.historyLimit;
-  session.cutDensity = config.cutDensity;
+  // The cut prompt writes a session multiplier for the rest of the run, so the
+  // configured value only lands when the setting itself changes.
+  if (config.cutDensity !== appliedCutDensity) {
+    appliedCutDensity = config.cutDensity;
+    session.cutDensity = config.cutDensity;
+  }
   editorDivision.set(String(timeline.viewport.division));
   editorGridCount.set(String(timeline.viewport.gridCount));
   editorScale.set(String(timeline.viewport.scale));
   editorSnapX.set(timeline.viewport.snapX);
+  editorSnapY.set(timeline.viewport.snapY);
   editorPreviewRatio.set(config.view.ratio);
   setPitchStrategy(config.pitchStrategy);
   invalidate();

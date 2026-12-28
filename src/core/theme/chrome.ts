@@ -7,6 +7,7 @@
  * closed preset or a bounded integer; a package never supplies style text,
  * markup, or executable values.
  */
+import { record } from "../utils/guards.ts";
 
 /** Corner scale. */
 export const THEME_SHAPES = ["square", "soft", "round"] as const;
@@ -133,13 +134,6 @@ const CHROME_SURFACE_KEYS: ReadonlySet<string> = new Set([
 const CHROME_MOTION_KEYS: ReadonlySet<string> = new Set(["level", "speed", "hover", "entrance"]);
 /** `density` is a retired title-bar height control and is accepted but ignored. */
 const CHROME_TITLEBAR_KEYS: ReadonlySet<string> = new Set(["windowControls", "menu", "density"]);
-
-/** Read an unknown value as a plain object, or null for arrays and primitives. */
-function record(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 /** Read one member of a closed enum, applying the default when absent. */
 function chromeEnum<T extends string>(

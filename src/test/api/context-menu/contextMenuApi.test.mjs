@@ -16,7 +16,7 @@ function fakeApi() {
     transaction: {},
     selection: {},
     document: {},
-    library: {},
+    project: {},
     playback: {},
     settings: {},
     toolbar: toolbarApi,
@@ -200,44 +200,9 @@ test("unregister removes one row and notifies subscribers once", () => {
   }
 });
 
-test("registerAll removes the whole batch with one disposer", () => {
-  const dispose = contextMenu.registerAll([
-    {
-      id: "test.context.batch-a",
-      order: 1,
-      contexts: ["notes"],
-      label: "A",
-      run() {},
-    },
-    {
-      id: "test.context.batch-b",
-      order: 2,
-      contexts: ["events"],
-      label: "B",
-      run() {},
-    },
-  ]);
-  try {
-    assert.equal(contextMenu.entry("test.context.batch-a") !== undefined, true);
-    assert.equal(contextMenu.entry("test.context.batch-b") !== undefined, true);
-  } finally {
-    dispose();
-  }
-  assert.equal(contextMenu.entry("test.context.batch-a"), undefined);
-  assert.equal(contextMenu.entry("test.context.batch-b"), undefined);
-});
-
 test("the facade is frozen and exposes the CRUD surface", () => {
   assert.equal(Object.isFrozen(contextMenu), true);
-  for (const name of [
-    "register",
-    "registerAll",
-    "update",
-    "unregister",
-    "get",
-    "entry",
-    "subscribe",
-  ]) {
+  for (const name of ["register", "update", "unregister", "get", "entry", "subscribe"]) {
     assert.equal(typeof contextMenu[name], "function", name);
   }
 });
@@ -295,39 +260,6 @@ test("the gated handle namespaces ids, strips shortcutId, and updates owned rows
     dispose();
   }
   assert.equal(contextMenu.entry("extension.test-owner.trim"), undefined);
-});
-
-test("the gated registerAll keeps every row owner-scoped", () => {
-  const gated = gateExtensionApi(fakeApi(), new Set(["ui.contextMenu"]), "batch-owner");
-  const dispose = gated.contextMenu.registerAll([
-    {
-      id: "one",
-      order: 1,
-      contexts: ["notes"],
-      label: "One",
-      shortcutId: "edit.copy",
-      run() {},
-    },
-    {
-      id: "two",
-      order: 2,
-      contexts: ["events"],
-      label: "Two",
-      run() {},
-    },
-  ]);
-  try {
-    assert.deepEqual(
-      gated.contextMenu.get().map((entry) => entry.id),
-      ["extension.batch-owner.one", "extension.batch-owner.two"],
-    );
-    assert.equal(gated.contextMenu.entry("one")?.shortcutId, undefined);
-    assert.equal(gated.contextMenu.entry("two")?.label, "Two");
-  } finally {
-    dispose();
-  }
-  assert.equal(contextMenu.entry("extension.batch-owner.one"), undefined);
-  assert.equal(contextMenu.entry("extension.batch-owner.two"), undefined);
 });
 
 test("one owner cannot read, update, or remove another owner's row", () => {

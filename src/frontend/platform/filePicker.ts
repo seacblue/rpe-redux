@@ -20,6 +20,8 @@ import { t } from "../../i18n/index.ts";
 /** Accept filter and multi-select flag for one picker call. */
 interface PickFilesOptions {
   accept?: string;
+  /** Browser-only override; native dialogs continue using `accept`. */
+  browserAccept?: string;
   multiple?: boolean;
 }
 
@@ -113,8 +115,9 @@ function pickWithInput(options: PickFilesOptions): Promise<File[] | null> {
     const input = document.createElement("input");
     input.type = "file";
     input.hidden = true;
-    if (options.accept) {
-      input.accept = options.accept;
+    const accept = options.browserAccept ?? options.accept;
+    if (accept) {
+      input.accept = accept;
     }
     input.multiple = Boolean(options.multiple);
 

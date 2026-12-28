@@ -9,17 +9,13 @@ import {
   chartHeaderFromScan,
 } from "../../../../../../core/global/chart/streaming/chartLineSummary.ts";
 import { scanChartJson } from "../../../../../../core/global/chart/streaming/chartJsonScanner.ts";
-import type {
-  ChartWorkerRequest,
-  ChartWorkerResponse,
-} from "../../../../../../core/global/chart/streaming/chartStreamWorkerProtocol.ts";
+import type { ChartWorkerResponse } from "../../../../../../core/global/chart/streaming/chartStreamWorkerProtocol.ts";
 import {
   PAGED_DOCUMENT_MAX_BYTES,
   PAGED_DOCUMENT_MAX_LINES,
   type ChartHeader,
   type ChartIndex,
   type ChartLineProvider,
-  type ChartLineRead,
 } from "../../../../../../core/global/chart/streaming/chartStreamTypes.ts";
 import { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
 import { lineRevisionSeedFromJson } from "../../../../../../core/global/chart/chartContentHash.ts";
@@ -29,6 +25,7 @@ import type {
   ChartFingerprintWorkerRequest,
   ChartFingerprintWorkerResponse,
 } from "../../../../../../core/global/chart/streaming/chartFingerprintWorkerProtocol.ts";
+import { ChartLineWorkerProvider } from "./chartLineWorkerProvider.ts";
 
 /** One idle-or-busy fingerprint worker and the line it is hashing. */
 interface FingerprintPoolJob {
@@ -141,7 +138,10 @@ class ChartFingerprintPool {
         return;
       }
       this.active.set(worker, job);
-      const request: ChartFingerprintWorkerRequest = { index: job.index, raw: job.raw };
+      const request: ChartFingerprintWorkerRequest = {
+        index: job.index,
+        raw: job.raw,
+      };
       worker.postMessage(request);
     }
   }
@@ -167,82 +167,6 @@ export async function openChartDocumentFromBytes(
     options.transferBytes === true,
   );
   return { chartDocument: opened.document, dispose: opened.dispose };
-}
-
-/** A provider that asks the worker for one raw line at a time. */
-class WorkerChartLineProvider implements ChartLineProvider {
-  readonly lineCount: number;
-  private readonly worker: Worker;
-  private readonly sessionId: number;
-  private readonly pending = new Map<
-    number,
-    {
-      promise: Promise<string | ChartLineRead | undefined>;
-      resolve(read: string | ChartLineRead | undefined): void;
-      reject(error: unknown): void;
-    }
-  >();
-  private closed = false;
-
-  /** Bind the provider to one worker session. */
-  constructor(worker: Worker, sessionId: number, lineCount: number) {
-    this.worker = worker;
-    this.sessionId = sessionId;
-    this.lineCount = lineCount;
-  }
-
-  /** Read one raw line through the worker. */
-  readLine(index: number, signal?: AbortSignal): Promise<string | ChartLineRead | undefined> {
-    if (this.closed) {
-      return Promise.reject(new Error("Chart stream is closed"));
-    }
-    const existing = this.pending.get(index);
-    if (existing) {
-      return existing.promise;
-    }
-    let resolveLine!: (read: string | ChartLineRead | undefined) => void;
-    let rejectLine!: (error: unknown) => void;
-    const promise = new Promise<string | ChartLineRead | undefined>((resolve, reject) => {
-      resolveLine = resolve;
-      rejectLine = reject;
-    });
-    this.pending.set(index, { promise, resolve: resolveLine, reject: rejectLine });
-    if (signal?.aborted) {
-      const pending = this.pending.get(index);
-      this.pending.delete(index);
-      pending?.reject(new DOMException("Chart stream aborted", "AbortError"));
-      return promise;
-    }
-    const request: ChartWorkerRequest = { id: this.sessionId, kind: "line", index };
-    this.worker.postMessage(request);
-    return promise;
-  }
-
-  /** Resolve one worker line response. */
-  accept(message: Extract<ChartWorkerResponse, { kind: "line" }>): void {
-    const pending = this.pending.get(message.index);
-    if (!pending) {
-      return;
-    }
-    this.pending.delete(message.index);
-    pending.resolve(
-      message.raw === null ? undefined : { raw: message.raw, valueDigests: message.valueDigests },
-    );
-  }
-
-  /** Reject every in-flight read and stop accepting new ones. */
-  fail(error: unknown): void {
-    this.closed = true;
-    for (const pending of this.pending.values()) {
-      pending.reject(error);
-    }
-    this.pending.clear();
-  }
-
-  /** Mark the provider closed without rejecting already-resolved reads. */
-  close(): void {
-    this.fail(new Error("Chart stream is closed"));
-  }
 }
 
 /** Scan a source in the current thread when a worker cannot be created. */
@@ -350,14 +274,17 @@ export async function openChartStreamFromChunks(
   const sessionId = 0;
   let header: ChartHeader | null = null;
   let index: ChartIndex | null = null;
-  let provider: WorkerChartLineProvider | null = null;
+  let provider: ChartLineWorkerProvider | null = null;
   let chartDocument: ChartDocument | null = null;
   let fingerprintsDone = false;
   let pendingFingerprintJobs = 0;
   let fingerprintBatchOpen = false;
   const fingerprintWorkers = fingerprintWorkerCount();
   const maxPendingFingerprintJobs = Math.max(4, fingerprintWorkers * 2);
-  const pendingFingerprintSeeds: Array<{ index: number; seed: ChartLineRevisionSeed }> = [];
+  const pendingFingerprintSeeds: Array<{
+    index: number;
+    seed: ChartLineRevisionSeed;
+  }> = [];
   const fingerprintPool = new ChartFingerprintPool(fingerprintWorkers);
   /** Apply one semantic seed now, or buffer it until the document exists. */
   const applySeed = (index: number, seed: ChartLineRevisionSeed): void => {
@@ -416,7 +343,10 @@ export async function openChartStreamFromChunks(
     if (message.kind === "header") {
       header = message.header;
       if (header && index) {
-        provider = new WorkerChartLineProvider(worker, sessionId, index.lines.length);
+        provider = new ChartLineWorkerProvider(worker, sessionId, index.lines.length, {
+          closedMessage: "Chart stream is closed",
+          abortedMessage: "Chart stream aborted",
+        });
         settleOpen?.resolve();
         settleOpen = null;
       }
@@ -425,7 +355,10 @@ export async function openChartStreamFromChunks(
     if (message.kind === "index") {
       index = message.index;
       if (header && index) {
-        provider = new WorkerChartLineProvider(worker, sessionId, index.lines.length);
+        provider = new ChartLineWorkerProvider(worker, sessionId, index.lines.length, {
+          closedMessage: "Chart stream is closed",
+          abortedMessage: "Chart stream aborted",
+        });
         settleOpen?.resolve();
         settleOpen = null;
       }

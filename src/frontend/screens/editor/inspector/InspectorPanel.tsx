@@ -24,7 +24,15 @@
  * play an exit first. Only the collapse control morphs, because it keeps the
  * same page and only changes its size.
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+} from "react";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { mergeRefs } from "../../../platform/mergeRefs.ts";
 import { onboardingAnchorRef } from "../../../onboarding/anchors.ts";
@@ -39,6 +47,7 @@ import {
   closeInspector,
   inspectorPanels,
   openInspector,
+  type InspectorPanelDefinition,
 } from "./controller.ts";
 import {
   CLOSE_INSPECTOR_EVENT,
@@ -62,6 +71,7 @@ import {
   focusDrawerPaneTrigger,
   getDrawerPanes,
   getDrawerState,
+  openDrawerPane,
   useDrawerPaneHeld,
   useDrawerPanes,
   useDrawerState,
@@ -77,10 +87,12 @@ import {
 } from "../workspace/container/workspaceModeActions.ts";
 import {
   closeWorkspaceMode,
+  requestWorkspaceModeLeave,
   useActiveWorkspaceMode,
   useWorkspaceModeState,
 } from "../workspace/container/workspaceModes.ts";
 import { guideSectionForContext } from "../../../overlays/help/onboardingGuideContent.ts";
+import { MacroRecordingOverlay } from "../../global/sections/macroRecorder/MacroRecordingOverlay.tsx";
 import { registerEscapeHandler } from "../../../platform/shortcuts/escapeHandlers.ts";
 import {
   openOnboardingGuide,
@@ -106,6 +118,65 @@ type InspectorModePhase = "compact" | "opening" | "expanded" | "closing";
 
 /** The two paths the split faces travel along between the compact and task layouts. */
 type InspectorGeometry = "blend" | "joined";
+
+const visitedInspectorPanes = new WeakMap<object, Set<string>>();
+
+function visitedPaneIds(runtime: object): Set<string> {
+  let visited = visitedInspectorPanes.get(runtime);
+  if (!visited) {
+    visited = new Set();
+    visitedInspectorPanes.set(runtime, visited);
+  }
+  return visited;
+}
+
+/** Keeps hidden panes mounted after first use without rendering them on unrelated updates. */
+const InspectorPaneSlot = memo(
+  function InspectorPaneSlot({
+    id,
+    Panel,
+    layout,
+    locked,
+    hidden,
+    mounted,
+  }: {
+    id: string;
+    Panel: ComponentType;
+    layout: InspectorPanelDefinition["layout"];
+    locked: boolean;
+    hidden: boolean;
+    mounted: boolean;
+  }) {
+    return (
+      <div
+        ref={onboardingAnchorRef(`inspector-panel-${id}`)}
+        data-panel={id}
+        className="inspector-pane"
+        data-readonly={locked ? "true" : undefined}
+        inert={locked || undefined}
+        aria-disabled={locked || undefined}
+        hidden={hidden}
+      >
+        {mounted &&
+          (layout === "split" || layout === "custom" ? (
+            <Panel />
+          ) : (
+            <InspectorPage>
+              <Panel />
+            </InspectorPage>
+          ))}
+      </div>
+    );
+  },
+  (previous, next) =>
+    previous.hidden &&
+    next.hidden &&
+    previous.id === next.id &&
+    previous.Panel === next.Panel &&
+    previous.layout === next.layout &&
+    previous.locked === next.locked &&
+    previous.mounted === next.mounted,
+);
 
 /**
  * Reads one phase progress number off the frame.
@@ -176,16 +247,25 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
     getEditorVisibility,
   );
   const emptySlot = themeUi.slots["inspector.empty"];
+  const headerTemplate = themeUi.components.inspectorHeader;
   const readOnly = visibility.readOnly;
   const availableItems = navigation.entries.filter(
     (entry): entry is SidebarNavigationItem => entry.kind === "item",
   );
   const activeDefinition = panels.find(({ id }) => id === activePane);
   const activeWorkspaceMode = useActiveWorkspaceMode();
+  const surfaceDefinition =
+    activeDefinition ??
+    (activeWorkspaceMode
+      ? panels.find(({ workspaceMode }) => workspaceMode === activeWorkspaceMode.id)
+      : undefined);
+  const canToggleExpansion = surfaceDefinition?.manualExpansion !== false;
   const modeState = useWorkspaceModeState();
   const [modePhase, setModePhase] = useState<InspectorModePhase>(
     activeWorkspaceMode ? "expanded" : "compact",
   );
+  const modePhaseRef = useRef<InspectorModePhase>(modePhase);
+  const previousActiveModeRef = useRef(activeWorkspaceMode);
   // Set when a motion starts from a midpoint: the interrupted run continues
   // with the reverse timings instead of waiting for a delay that belongs to a
   // fresh run.
@@ -293,6 +373,28 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
       return;
     }
     const nextMode = workspaceModeForPane(activePane);
+    const targetPane = activePane;
+    const leaveForRoute = () => {
+      if (nextMode) {
+        if (modePhaseRef.current === "opening" || modePhaseRef.current === "expanded") {
+          switchWorkspaceMode(nextMode, modeState.returnPane);
+        }
+        if (runtime && runtime.ui.activeInspector.get() !== targetPane) {
+          openInspector(targetPane, runtime.ui.activeInspector);
+        }
+        return;
+      }
+      landCompact();
+      if (runtime && runtime.ui.activeInspector.get() !== targetPane) {
+        openInspector(targetPane, runtime.ui.activeInspector);
+      }
+    };
+    if (!requestWorkspaceModeLeave(modeState.id, leaveForRoute)) {
+      if (runtime && runtime.ui.activeInspector.get() !== owner) {
+        openInspector(owner, runtime.ui.activeInspector);
+      }
+      return;
+    }
     if (nextMode) {
       // Another page can only take the task over once the surface is open; a
       // route taken mid-exit stays on the exit it is already playing.
@@ -304,15 +406,34 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
     // The route is an external change and the frame owns the phase that goes
     // with it, so the compact landing is committed with the pane the user
     // already pressed instead of after another paint.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     landCompact();
-  }, [activePane, activeWorkspaceMode, landCompact, modePhase, modeState.id, modeState.returnPane]);
+  }, [
+    activePane,
+    activeWorkspaceMode,
+    landCompact,
+    modePhase,
+    modeState.id,
+    modeState.returnPane,
+    runtime,
+  ]);
+
+  useEffect(() => {
+    modePhaseRef.current = modePhase;
+  }, [modePhase]);
 
   // A newly opened mode starts the geometry transition. A mode cleared from
   // outside this frame (document replacement, a direct registry write) still
-  // plays the same exit; the timeout keeps that write out of the render pass.
+  // plays the same exit; re-opening from null while closing reverses in place
+  // instead of letting the finishing exit clock discard the new mode.
   useEffect(() => {
+    const reopenedFromNull = previousActiveModeRef.current === null && activeWorkspaceMode !== null;
+    previousActiveModeRef.current = activeWorkspaceMode;
     const timer = window.setTimeout(() => {
+      if (reopenedFromNull && modePhaseRef.current === "closing") {
+        setModeReverse(true);
+        setModePhase("opening");
+        return;
+      }
       setModePhase((phase) => {
         if (activeWorkspaceMode) {
           return phase === "closing" || phase === "expanded" ? phase : "opening";
@@ -427,13 +548,34 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
   useEffect(() => {
     const drawerOpened = activeDrawerPane !== null && !drawerWasOpen.current;
     drawerWasOpen.current = activeDrawerPane !== null;
-    if (drawerOpened && runtime && activePane !== "") {
+    if (!drawerOpened) {
+      return;
+    }
+    if (activeWorkspaceMode && activeDrawerPane) {
+      const requestedPane = activeDrawerPane.id;
+      const proceedToDrawer = () => {
+        landCompact();
+        if (runtime && runtime.ui.activeInspector.get() !== "") {
+          closeInspector(runtime.ui.activeInspector);
+        }
+        openDrawerPane(requestedPane);
+      };
+      if (!requestWorkspaceModeLeave(activeWorkspaceMode.id, proceedToDrawer)) {
+        closeDrawer();
+        return;
+      }
+    }
+    if (runtime && activePane !== "") {
       closeInspector(runtime.ui.activeInspector);
     }
-  }, [activeDrawerPane, activePane, runtime]);
+  }, [activeDrawerPane, activePane, activeWorkspaceMode, landCompact, runtime]);
   // The mode keeps its page visible even if another pane becomes active behind
   // the expanded surface; that page is the one the mode record names.
   const shownPane = modeSurface && modeDefinition ? modeDefinition.id : activePane;
+  const visitedPanes = runtime ? visitedPaneIds(runtime) : null;
+  if (visitedPanes && activeDrawerPane === null && shownPane !== "") {
+    visitedPanes.add(shownPane);
+  }
   const navigationEntry = availableItems.find((item) => item.panelId === activePane);
   const modeLabel = modeSurface ? modeDefinition?.label : undefined;
   const modeIcon = modeSurface ? modeDefinition?.icon : undefined;
@@ -476,10 +618,16 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
     if (activeWorkspaceMode || modePhase !== "compact") {
       // The close control and Escape name their destination: the page and the
       // expanded surface leave in the same frame, with no exit between them.
-      landCompact();
-      if (runtime && runtime.ui.activeInspector.get() !== "") {
-        closeInspector(runtime.ui.activeInspector);
+      const finishClose = () => {
+        landCompact();
+        if (runtime && runtime.ui.activeInspector.get() !== "") {
+          closeInspector(runtime.ui.activeInspector);
+        }
+      };
+      if (activeWorkspaceMode && !requestWorkspaceModeLeave(activeWorkspaceMode.id, finishClose)) {
+        return true;
       }
+      finishClose();
       return true;
     }
     if (runtime && activePane !== "") {
@@ -529,8 +677,23 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
     >
       {showHeader && (
         <div className="inspector-status">
-          <Icon className="inspector-status-icon" name={headerIcon} size={16} />
-          <span className="inspector-status-name">{tRaw(headerLabel)}</span>
+          {headerTemplate ? (
+            <div className="theme-inspector-heading">
+              <ThemeUiNodeView
+                tree={headerTemplate}
+                bindings={{
+                  label: tRaw(headerLabel),
+                  icon: headerIcon,
+                  expanded: modeSurface,
+                }}
+              />
+            </div>
+          ) : (
+            <>
+              <Icon className="inspector-status-icon" name={headerIcon} size={16} />
+              <span className="inspector-status-name">{tRaw(headerLabel)}</span>
+            </>
+          )}
           <IconButton
             className="inspector-status-help"
             icon="help"
@@ -544,7 +707,7 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
             }
           />
           <div className="inspector-status-actions">
-            {(modeSurface || expandMode) && (
+            {(modeSurface || expandMode) && canToggleExpansion && (
               <IconButton
                 className={`inspector-status-expand${modeSurface ? " is-expanded" : ""}`}
                 icon={modeSurface ? "inspectorCollapse" : "inspectorExpand"}
@@ -560,6 +723,12 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
                     return;
                   }
                   if (modeSurface) {
+                    if (
+                      activeWorkspaceMode &&
+                      !requestWorkspaceModeLeave(activeWorkspaceMode.id, startCollapse)
+                    ) {
+                      return;
+                    }
                     startCollapse();
                     return;
                   }
@@ -605,31 +774,24 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
           panels.map(({ id, component: Panel, editsChart, layout }) => {
             const locked = readOnly && editsChart === true;
             const isActivePanel = shownPane === id;
+            const mounted = isActivePanel || Boolean(visitedPanes?.has(id));
             return (
-              <div
+              <InspectorPaneSlot
                 key={id}
-                ref={onboardingAnchorRef(`inspector-panel-${id}`)}
-                data-panel={id}
-                className="inspector-pane"
-                data-readonly={locked ? "true" : undefined}
-                inert={locked || undefined}
-                aria-disabled={locked || undefined}
+                id={id}
+                Panel={Panel}
+                layout={layout}
+                locked={locked}
                 hidden={activeDrawerPane !== null || !isActivePanel}
-              >
-                {layout === "split" ? (
-                  <Panel />
-                ) : (
-                  <InspectorPage>
-                    <Panel />
-                  </InspectorPage>
-                )}
-              </div>
+                mounted={mounted}
+              />
             );
           })}
         {!modeSurface && activeDrawerPane && (
           <DrawerPaneView key={activeDrawerPane.id} pane={activeDrawerPane} />
         )}
       </div>
+      <MacroRecordingOverlay />
     </aside>
   );
 }

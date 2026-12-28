@@ -78,7 +78,7 @@ export function NotesPanel() {
       }}
     >
       {noteProperties ? (
-        <NotePropertiesView key={noteProperties.revision} {...noteProperties} />
+        <NotePropertiesView key={noteProperties.formKey} {...noteProperties} />
       ) : (
         <InspectorEmpty>{t("editorPanels.inspector.emptyHint")}</InspectorEmpty>
       )}

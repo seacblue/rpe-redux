@@ -1,4 +1,4 @@
-// SQLite persistence for the chart library: the v1 schema, projects, and
+// SQLite persistence for the chart project: the v1 schema, projects, and
 // immutable revisions, including the row mapping and transaction helpers.
 
 package store
@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -28,11 +29,11 @@ import (
 // ErrNotFound is returned when a requested row does not exist.
 var ErrNotFound = errors.New("not found")
 
-// ErrLibraryNotRecognized reports a SQLite file owned by another application.
-var ErrLibraryNotRecognized = errors.New("library database is not recognized")
+// ErrProjectDatabaseNotRecognized reports a SQLite file owned by another application.
+var ErrProjectDatabaseNotRecognized = errors.New("project database is not recognized")
 
-// ErrLibrarySchemaTooNew reports a library written by a newer application.
-var ErrLibrarySchemaTooNew = errors.New("library schema is newer than this application")
+// ErrProjectSchemaTooNew reports a project written by a newer application.
+var ErrProjectSchemaTooNew = errors.New("project schema is newer than this application")
 
 // RevisionConflictError reports an optimistic-concurrency miss. The caller can
 // retry against CurrentRevision after deciding how to merge the local chart.
@@ -45,19 +46,53 @@ func (e *RevisionConflictError) Error() string {
 	return fmt.Sprintf("chart revision changed (%d)", e.CurrentRevision)
 }
 
-// applicationID marks a SQLite file as an RPE Redux library. It is stored in
+// applicationID marks a SQLite file as an RPE Redux project. It is stored in
 // the database header so an import can reject an unrelated SQLite file before
 // reading any table.
 const applicationID = 1380992338
 
-// schemaVersion is the library layout this build creates and expects. Older
-// databases are migrated additively; derived counts may be backfilled.
-const schemaVersion = 7
+// schemaVersion is the UTC date (YYYYMMDD) on which the project layout last
+// changed. This build creates and expects that layout. Older databases are
+// migrated additively; derived counts may be backfilled.
+const schemaVersion = 20261217
+
+// legacySchemaVersion is the last release that stored a plain increment in
+// PRAGMA user_version instead of a date. It remains accepted so existing
+// libraries can migrate in place.
+const legacySchemaVersion = 9
+
+// firstDateSchemaVersion separates unknown increment values from date stamps.
+const firstDateSchemaVersion = 20260101
+
+// schemaVersionLabel formats a schema marker for diagnostics and backup names.
+func schemaVersionLabel(version int) string {
+	if version >= firstDateSchemaVersion && version <= 29991231 {
+		return fmt.Sprintf("%04d-%02d-%02d", version/10000, (version/100)%100, version%100)
+	}
+	return fmt.Sprintf("v%d", version)
+}
+
+// schemaVersionTooNew reports whether a project was written by a newer build,
+// including unrecognized increment values between the legacy and dated series.
+func schemaVersionTooNew(version int) bool {
+	if version <= legacySchemaVersion {
+		return false
+	}
+	if version < firstDateSchemaVersion {
+		return true
+	}
+	return version > schemaVersion
+}
+
+// projectSchema is shared with the browser project worker at build time.
+//
+//go:embed projectSchema.sql
+var projectSchema string
 
 // timeLayout is the canonical timestamp format (RFC3339, UTC).
 const timeLayout = time.RFC3339
 
-// Project is a stored chart-library entry without its chart payload.
+// Project is a stored chart-project entry without its chart payload.
 //
 // Revision increments only when the chart, its asset manifest, or the stored
 // workspace state changes. Metadata-only edits leave it alone so a save can use
@@ -66,12 +101,11 @@ type Project struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Group    string `json:"group"`
-	Archived bool   `json:"archived"`
 	Charter  string `json:"charter"`
 	Composer string `json:"composer"`
 	Level    string `json:"level"`
 
-	// Background and Song are asset names resolved at write time so a library
+	// Background and Song are asset names resolved at write time so a project
 	// listing can draw the cover and preview the music without loading the chart
 	// payload.
 	Background   string          `json:"background"`
@@ -209,7 +243,7 @@ func (s *Store) notifyPreferenceHook() {
 	}
 }
 
-// initSchema creates the current library schema when it is absent and applies
+// initSchema creates the current project schema when it is absent and applies
 // the additive columns this build expects. It refuses a foreign database or a
 // schema written by a newer build instead of modifying it.
 func (s *Store) initSchema(ctx context.Context) error {
@@ -220,160 +254,63 @@ func (s *Store) initSchema(ctx context.Context) error {
 	if err := s.backupBeforeMigration(ctx, version); err != nil {
 		return err
 	}
-	const schema = `
-CREATE TABLE IF NOT EXISTS projects (
-    id            TEXT PRIMARY KEY,
-    name          TEXT NOT NULL,
-    grp           TEXT NOT NULL DEFAULT 'Default',
-    archived      INTEGER NOT NULL DEFAULT 0,
-    charter       TEXT NOT NULL DEFAULT '',
-    composer      TEXT NOT NULL DEFAULT '',
-    level         TEXT NOT NULL DEFAULT '',
-    note_count    INTEGER NOT NULL DEFAULT 0,
-    event_count   INTEGER NOT NULL DEFAULT 0,
-    edit_seconds  INTEGER NOT NULL DEFAULT 0,
-    chart         TEXT NOT NULL DEFAULT '{}',
-    chart_index   TEXT NOT NULL DEFAULT '',
-    size          INTEGER NOT NULL DEFAULT 0,
-    revision      INTEGER NOT NULL DEFAULT 1,
-    chart_hash    TEXT NOT NULL DEFAULT '',
-    view_state    TEXT NOT NULL DEFAULT '{}',
-    asset_folders TEXT NOT NULL DEFAULT '[]',
-    background    TEXT NOT NULL DEFAULT '',
-    thumbnail     TEXT NOT NULL DEFAULT '',
-    song          TEXT NOT NULL DEFAULT '',
-    created_at    TEXT NOT NULL,
-    updated_at    TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_projects_updated_at ON projects(updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_projects_archived   ON projects(archived);
-
-CREATE TABLE IF NOT EXISTS revisions (
-    id         TEXT PRIMARY KEY,
-    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    label      TEXT NOT NULL DEFAULT '',
-    chart      TEXT NOT NULL DEFAULT '{}',
-    chart_index TEXT NOT NULL DEFAULT '',
-    size       INTEGER NOT NULL DEFAULT 0,
-    chart_hash TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_revisions_project ON revisions(project_id, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS chart_snapshots (
-    id         TEXT PRIMARY KEY,
-    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    parent_id  TEXT REFERENCES chart_snapshots(id) ON DELETE SET NULL,
-    reason     TEXT NOT NULL DEFAULT 'auto',
-    label      TEXT NOT NULL DEFAULT '',
-    chart      TEXT NOT NULL DEFAULT '{}',
-    size       INTEGER NOT NULL DEFAULT 0,
-    chart_hash TEXT NOT NULL DEFAULT '',
-    note_count INTEGER NOT NULL DEFAULT 0,
-    event_count INTEGER NOT NULL DEFAULT 0,
-    edit_seconds INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_chart_snapshots_project
-    ON chart_snapshots(project_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_chart_snapshots_parent
-    ON chart_snapshots(parent_id);
-
-CREATE TABLE IF NOT EXISTS chart_snapshot_heads (
-    project_id  TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
-    snapshot_id TEXT REFERENCES chart_snapshots(id) ON DELETE SET NULL,
-    updated_at  TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS chart_snapshot_assets (
-    snapshot_id TEXT NOT NULL REFERENCES chart_snapshots(id) ON DELETE CASCADE,
-    name        TEXT NOT NULL,
-    hash        TEXT NOT NULL REFERENCES assets(hash),
-    PRIMARY KEY(snapshot_id, name)
-);
-CREATE INDEX IF NOT EXISTS idx_chart_snapshot_assets_hash
-    ON chart_snapshot_assets(hash);
-
-CREATE TABLE IF NOT EXISTS preferences (
-    id         INTEGER PRIMARY KEY CHECK (id = 1),
-    data       TEXT NOT NULL DEFAULT '{}',
-    updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS library_meta (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS assets (
-    hash       TEXT PRIMARY KEY,
-    size       INTEGER NOT NULL,
-    bytes      BLOB NOT NULL,
-    created_at TEXT NOT NULL,
-    staged_at  TEXT NOT NULL DEFAULT '',
-    staged_by  TEXT NOT NULL DEFAULT ''
-);
-
-CREATE TABLE IF NOT EXISTS project_assets (
-    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    name       TEXT NOT NULL,
-    hash       TEXT NOT NULL REFERENCES assets(hash),
-    updated_at TEXT NOT NULL,
-    PRIMARY KEY(project_id, name)
-);
-CREATE INDEX IF NOT EXISTS idx_project_assets_hash ON project_assets(hash);
-
-CREATE TABLE IF NOT EXISTS revision_assets (
-    revision_id TEXT NOT NULL REFERENCES revisions(id) ON DELETE CASCADE,
-    name        TEXT NOT NULL,
-    hash        TEXT NOT NULL REFERENCES assets(hash),
-    PRIMARY KEY(revision_id, name)
-);
-CREATE INDEX IF NOT EXISTS idx_revision_assets_hash ON revision_assets(hash);`
-	if _, err := s.db.ExecContext(ctx, schema); err != nil {
-		return fmt.Errorf("create v%d schema: %w", schemaVersion, err)
+	schema := projectSchema
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin %s schema migration: %w", schemaVersionLabel(schemaVersion), err)
 	}
-	if err := s.ensureAssetStagingColumn(ctx); err != nil {
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, schema); err != nil {
+		return fmt.Errorf("create %s schema: %w", schemaVersionLabel(schemaVersion), err)
+	}
+	if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS workbench_scripts`); err != nil {
+		return fmt.Errorf("drop retired workbench scripts table: %w", err)
+	}
+	if err := s.ensureAssetStagingColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureChartIndexColumns(ctx); err != nil {
+	if err := s.ensureChartIndexColumns(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureEventCountColumn(ctx); err != nil {
+	if err := s.ensureEventCountColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureEditSecondsColumn(ctx); err != nil {
+	if err := s.ensureEditSecondsColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureProjectThumbnailColumn(ctx); err != nil {
+	if err := s.ensureProjectThumbnailColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureRevisionChartHashColumn(ctx); err != nil {
+	if err := s.ensureRevisionChartHashColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureSnapshotEditSecondsColumn(ctx); err != nil {
+	if err := s.ensureSnapshotEditSecondsColumn(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureLibraryMeta(ctx); err != nil {
+	if err := s.ensureProjectMeta(ctx, tx); err != nil {
 		return err
 	}
-	if err := s.ensureDefaultProjectGroup(ctx); err != nil {
+	if err := s.ensureDefaultProjectGroup(ctx, tx); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		fmt.Sprintf("PRAGMA application_id = %d", applicationID)); err != nil {
-		return fmt.Errorf("set library application id: %w", err)
+		return fmt.Errorf("set project application id: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
+	if _, err := tx.ExecContext(ctx,
 		fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
-		return fmt.Errorf("set library schema version: %w", err)
+		return fmt.Errorf("set project schema version: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit %s schema migration: %w", schemaVersionLabel(schemaVersion), err)
 	}
 	return nil
 }
 
 // ensureDefaultProjectGroup migrates legacy empty groups to the canonical Default group.
-func (s *Store) ensureDefaultProjectGroup(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx,
+func (s *Store) ensureDefaultProjectGroup(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx,
 		`UPDATE projects SET grp = ? WHERE trim(grp) = ''`, defaultProjectGroup); err != nil {
 		return fmt.Errorf("normalize project groups: %w", err)
 	}
@@ -386,23 +323,23 @@ func (s *Store) ensureDefaultProjectGroup(ctx context.Context) error {
 func (s *Store) checkSchemaCompatibility(ctx context.Context) (int, error) {
 	var application, version int
 	if err := s.db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&application); err != nil {
-		return 0, fmt.Errorf("read library application id: %w", err)
+		return 0, fmt.Errorf("read project application id: %w", err)
 	}
 	if application != 0 && application != applicationID {
 		return 0, fmt.Errorf("%w: application id %d, want %d",
-			ErrLibraryNotRecognized, application, applicationID)
+			ErrProjectDatabaseNotRecognized, application, applicationID)
 	}
 	if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return 0, fmt.Errorf("read library schema version: %w", err)
+		return 0, fmt.Errorf("read project schema version: %w", err)
 	}
-	if version > schemaVersion {
-		return 0, fmt.Errorf("%w: schema version %d, supported %d",
-			ErrLibrarySchemaTooNew, version, schemaVersion)
+	if schemaVersionTooNew(version) {
+		return 0, fmt.Errorf("%w: schema version %s, supported %s",
+			ErrProjectSchemaTooNew, schemaVersionLabel(version), schemaVersionLabel(schemaVersion))
 	}
 	return version, nil
 }
 
-// backupBeforeMigration writes a standalone copy of a pre-v2 library before
+// backupBeforeMigration writes a standalone copy of a pre-v2 project before
 // any additive migration runs. A fresh database has no projects table and
 // needs no copy. The copy lives beside the live files, not in the backup
 // history store, because the history store may not be initialized yet.
@@ -424,7 +361,7 @@ func (s *Store) backupBeforeMigration(ctx context.Context, version int) error {
 		return fmt.Errorf("create pre-migration backup directory: %w", err)
 	}
 	target := filepath.Join(directory,
-		fmt.Sprintf("pre-migration-v%d-%d.sqlite", version, time.Now().UnixNano()))
+		fmt.Sprintf("pre-migration-%s-%d.sqlite", schemaVersionLabel(version), time.Now().UnixNano()))
 	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?1", target); err != nil {
 		return fmt.Errorf("write pre-migration backup: %w", err)
 	}
@@ -444,7 +381,7 @@ func prunePreMigrationBackups(directory string, keep int) {
 			continue
 		}
 		name := entry.Name()
-		if strings.HasPrefix(name, "pre-migration-v") && strings.HasSuffix(name, ".sqlite") {
+		if strings.HasPrefix(name, "pre-migration-") && strings.HasSuffix(name, ".sqlite") {
 			names = append(names, name)
 		}
 	}
@@ -461,20 +398,20 @@ func prunePreMigrationBackups(directory string, keep int) {
 // first GC pass gives them the same grace period as a fresh stage; referenced
 // blobs need no lease and stay protected by their mappings. Updating only
 // orphans also avoids rewriting every large BLOB during the upgrade.
-func (s *Store) ensureAssetStagingColumn(ctx context.Context) error {
-	addedStagingAt, err := s.ensureAssetColumn(ctx, "staged_at",
+func (s *Store) ensureAssetStagingColumn(ctx context.Context, tx *sql.Tx) error {
+	addedStagingAt, err := s.ensureAssetColumn(ctx, tx, "staged_at",
 		`ALTER TABLE assets ADD COLUMN staged_at TEXT NOT NULL DEFAULT ''`)
 	if err != nil {
 		return err
 	}
-	if _, err := s.ensureAssetColumn(ctx, "staged_by",
+	if _, err := s.ensureAssetColumn(ctx, tx, "staged_by",
 		`ALTER TABLE assets ADD COLUMN staged_by TEXT NOT NULL DEFAULT ''`); err != nil {
 		return err
 	}
 	if !addedStagingAt {
 		return nil
 	}
-	if _, err := s.db.ExecContext(ctx, `
+	if _, err := tx.ExecContext(ctx, `
         UPDATE assets SET staged_at = created_at
         WHERE staged_at = ''
           AND hash NOT IN (SELECT hash FROM project_assets)
@@ -486,38 +423,38 @@ func (s *Store) ensureAssetStagingColumn(ctx context.Context) error {
 
 // ensureAssetColumn reports whether it added a missing column. A concurrent
 // upgrade that wins the ALTER is treated as success once the column is visible.
-func (s *Store) ensureAssetColumn(ctx context.Context, name, ddl string) (bool, error) {
-	return s.ensureTableColumn(ctx, "assets", name, ddl)
+func (s *Store) ensureAssetColumn(ctx context.Context, tx *sql.Tx, name, ddl string) (bool, error) {
+	return s.ensureTableColumn(ctx, tx, "assets", name, ddl)
 }
 
 // ensureRevisionChartHashColumn adds the content hash used by incremental
 // snapshots. Existing rows stay empty and are backfilled lazily.
-func (s *Store) ensureRevisionChartHashColumn(ctx context.Context) error {
-	_, err := s.ensureTableColumn(ctx, "revisions", "chart_hash",
+func (s *Store) ensureRevisionChartHashColumn(ctx context.Context, tx *sql.Tx) error {
+	_, err := s.ensureTableColumn(ctx, tx, "revisions", "chart_hash",
 		`ALTER TABLE revisions ADD COLUMN chart_hash TEXT NOT NULL DEFAULT ''`)
 	return err
 }
 
-// ensureLibraryMeta records stable library identity and the origin of the
+// ensureProjectMeta records stable project identity and the origin of the
 // schema. The values are advisory for snapshots and imports; the live database
 // remains the source of truth.
-func (s *Store) ensureLibraryMeta(ctx context.Context) error {
+func (s *Store) ensureProjectMeta(ctx context.Context, tx *sql.Tx) error {
 	databaseID, err := newID()
 	if err != nil {
 		return fmt.Errorf("generate database id: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO library_meta (key, value) VALUES ('database_id', ?)`,
+	if _, err := tx.ExecContext(ctx,
+		`INSERT OR IGNORE INTO project_meta (key, value) VALUES ('database_id', ?)`,
 		databaseID); err != nil {
 		return fmt.Errorf("record database id: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO library_meta (key, value) VALUES ('created_at', ?)`,
+	if _, err := tx.ExecContext(ctx,
+		`INSERT OR IGNORE INTO project_meta (key, value) VALUES ('created_at', ?)`,
 		nowString()); err != nil {
 		return fmt.Errorf("record database creation time: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT OR IGNORE INTO library_meta (key, value) VALUES ('schema_origin', 'go')`); err != nil {
+	if _, err := tx.ExecContext(ctx,
+		`INSERT OR IGNORE INTO project_meta (key, value) VALUES ('schema_origin', 'go')`); err != nil {
 		return fmt.Errorf("record schema origin: %w", err)
 	}
 	return nil
@@ -527,27 +464,27 @@ func (s *Store) ensureLibraryMeta(ctx context.Context) error {
 // libraries created before they existed. The columns hold a cache only; an
 // empty or stale value is rebuilt on demand, and existing chart payloads are
 // never rewritten.
-func (s *Store) ensureChartIndexColumns(ctx context.Context) error {
-	if _, err := s.ensureTableColumn(ctx, "projects", "chart_index",
+func (s *Store) ensureChartIndexColumns(ctx context.Context, tx *sql.Tx) error {
+	if _, err := s.ensureTableColumn(ctx, tx, "projects", "chart_index",
 		`ALTER TABLE projects ADD COLUMN chart_index TEXT NOT NULL DEFAULT ''`); err != nil {
 		return fmt.Errorf("add projects.chart_index: %w", err)
 	}
-	if _, err := s.ensureTableColumn(ctx, "revisions", "chart_index",
+	if _, err := s.ensureTableColumn(ctx, tx, "revisions", "chart_index",
 		`ALTER TABLE revisions ADD COLUMN chart_index TEXT NOT NULL DEFAULT ''`); err != nil {
 		return fmt.Errorf("add revisions.chart_index: %w", err)
 	}
 	return nil
 }
 
-// ensureEventCountColumn adds the derived event total used by the home library
+// ensureEventCountColumn adds the derived event total used by the home project
 // summary. Existing rows are backfilled once so old charts get the same stat.
-func (s *Store) ensureEventCountColumn(ctx context.Context) error {
-	added, err := s.ensureTableColumn(ctx, "projects", "event_count",
+func (s *Store) ensureEventCountColumn(ctx context.Context, tx *sql.Tx) error {
+	added, err := s.ensureTableColumn(ctx, tx, "projects", "event_count",
 		`ALTER TABLE projects ADD COLUMN event_count INTEGER NOT NULL DEFAULT 0`)
 	if err != nil || !added {
 		return err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, chart FROM projects`)
+	rows, err := tx.QueryContext(ctx, `SELECT id, chart FROM projects`)
 	if err != nil {
 		return fmt.Errorf("list projects for event backfill: %w", err)
 	}
@@ -573,7 +510,7 @@ func (s *Store) ensureEventCountColumn(ctx context.Context) error {
 		return fmt.Errorf("close event backfill rows: %w", err)
 	}
 	for _, update := range updates {
-		if _, err := s.db.ExecContext(ctx,
+		if _, err := tx.ExecContext(ctx,
 			`UPDATE projects SET event_count = ? WHERE id = ?`, update.count, update.id); err != nil {
 			return fmt.Errorf("backfill event count for %s: %w", update.id, err)
 		}
@@ -582,9 +519,9 @@ func (s *Store) ensureEventCountColumn(ctx context.Context) error {
 }
 
 // ensureEditSecondsColumn adds the accumulated charting time used by the home
-// library summary. Existing projects start at zero.
-func (s *Store) ensureEditSecondsColumn(ctx context.Context) error {
-	_, err := s.ensureTableColumn(ctx, "projects", "edit_seconds",
+// project summary. Existing projects start at zero.
+func (s *Store) ensureEditSecondsColumn(ctx context.Context, tx *sql.Tx) error {
+	_, err := s.ensureTableColumn(ctx, tx, "projects", "edit_seconds",
 		`ALTER TABLE projects ADD COLUMN edit_seconds INTEGER NOT NULL DEFAULT 0`)
 	return err
 }
@@ -594,22 +531,22 @@ func (s *Store) ensureEditSecondsColumn(ctx context.Context) error {
 // A backup records the project's edit time at that moment so the list can show
 // how long the chart had been worked on; rows written before this column existed
 // stay at zero rather than guessing a value.
-func (s *Store) ensureSnapshotEditSecondsColumn(ctx context.Context) error {
-	_, err := s.ensureTableColumn(ctx, "chart_snapshots", "edit_seconds",
+func (s *Store) ensureSnapshotEditSecondsColumn(ctx context.Context, tx *sql.Tx) error {
+	_, err := s.ensureTableColumn(ctx, tx, "chart_snapshots", "edit_seconds",
 		`ALTER TABLE chart_snapshots ADD COLUMN edit_seconds INTEGER NOT NULL DEFAULT 0`)
 	return err
 }
 
 // ensureProjectThumbnailColumn adds the generated welcome-page preview field.
-func (s *Store) ensureProjectThumbnailColumn(ctx context.Context) error {
-	_, err := s.ensureTableColumn(ctx, "projects", "thumbnail",
+func (s *Store) ensureProjectThumbnailColumn(ctx context.Context, tx *sql.Tx) error {
+	_, err := s.ensureTableColumn(ctx, tx, "projects", "thumbnail",
 		`ALTER TABLE projects ADD COLUMN thumbnail TEXT NOT NULL DEFAULT ''`)
 	return err
 }
 
 // ensureTableColumn reports whether it added a missing column. A concurrent
 // upgrade that wins the ALTER is treated as success once the column is visible.
-func (s *Store) ensureTableColumn(ctx context.Context, table, name, ddl string) (bool, error) {
+func (s *Store) ensureTableColumn(ctx context.Context, tx *sql.Tx, table, name, ddl string) (bool, error) {
 	// Table names are internal constants; rejecting anything else keeps the
 	// interpolated pragma argument from becoming a query injection point.
 	switch table {
@@ -620,17 +557,17 @@ func (s *Store) ensureTableColumn(ctx context.Context, table, name, ddl string) 
 	columnQuery := fmt.Sprintf(
 		`SELECT COUNT(*) FROM pragma_table_info('%s') WHERE name = ?`, table)
 	var count int
-	if err := s.db.QueryRowContext(ctx, columnQuery, name).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, columnQuery, name).Scan(&count); err != nil {
 		return false, fmt.Errorf("inspect %s schema: %w", table, err)
 	}
 	if count > 0 {
 		return false, nil
 	}
-	if _, err := s.db.ExecContext(ctx, ddl); err != nil {
+	if _, err := tx.ExecContext(ctx, ddl); err != nil {
 		// Another process may have added the column between the check and the
 		// ALTER; only report the failure when the column is still absent.
 		var exists int
-		if probeErr := s.db.QueryRowContext(ctx, columnQuery, name).Scan(&exists); probeErr != nil {
+		if probeErr := tx.QueryRowContext(ctx, columnQuery, name).Scan(&exists); probeErr != nil {
 			return false, fmt.Errorf("inspect %s schema: %w", table, probeErr)
 		}
 		if exists == 0 {
@@ -796,7 +733,7 @@ func metaInt(v any) int {
 	return 0
 }
 
-// readChartMeta scans one chart source into the library's stored fields.
+// readChartMeta scans one chart source into the project's stored fields.
 //
 // The note total prefers the sum of every line's `notes` array and falls back to
 // `META.numOfNotes` when no line carried one, matching what the editor writes.
@@ -827,7 +764,7 @@ func readChartMeta(chart json.RawMessage) (chartMeta, bool) {
 
 // extractMeta reads searchable fields and totals from a chart object.
 //
-// It scans the source once instead of decoding the chart: the library stores
+// It scans the source once instead of decoding the chart: the project stores
 // five strings and two counts, and a whole-document decode into `map[string]any`
 // costs seconds and hundreds of megabytes on a large chart. A chart that cannot
 // be scanned keeps whatever was already stored, so a damaged document never
@@ -851,24 +788,24 @@ func CountChartEvents(chart json.RawMessage) int {
 	return counts.events
 }
 
-// imageAssetPattern matches the formats the library can draw as a cover.
+// imageAssetPattern matches the formats the project can draw as a cover.
 var imageAssetPattern = regexp.MustCompile(`(?i)\.(png|jpe?g|webp|gif|bmp|avif)$`)
 
-// libraryThumbnailAsset is generated by the renderer and never comes from a chart.
-const libraryThumbnailAsset = "__redux/thumbnail.png"
+// documentThumbnailAsset is generated by the renderer and never comes from a chart.
+const documentThumbnailAsset = "__redux/thumbnail.png"
 
 // audioAssetPattern matches the formats the welcome page can preview.
 var audioAssetPattern = regexp.MustCompile(`(?i)\.(mp3|ogg|wav|m4a|flac|aac|opus|weba|webm)$`)
 
 // chartBackground returns the cover reference for a chart. A chart without an
-// explicit META.background falls back to its first image asset so the library
+// explicit META.background falls back to its first image asset so the project
 // grid still has a cover.
 func chartBackground(meta chartMeta, assets []AssetMapping) string {
 	if meta.Background != "" {
 		return meta.Background
 	}
 	for _, asset := range assets {
-		if asset.Name != libraryThumbnailAsset && imageAssetPattern.MatchString(asset.Name) {
+		if asset.Name != documentThumbnailAsset && imageAssetPattern.MatchString(asset.Name) {
 			return asset.Name
 		}
 	}
@@ -878,8 +815,8 @@ func chartBackground(meta chartMeta, assets []AssetMapping) string {
 // chartThumbnail returns the generated preview asset name from a complete manifest.
 func chartThumbnail(assets []AssetMapping) string {
 	for _, asset := range assets {
-		if asset.Name == libraryThumbnailAsset {
-			return libraryThumbnailAsset
+		if asset.Name == documentThumbnailAsset {
+			return documentThumbnailAsset
 		}
 	}
 	return ""
@@ -944,10 +881,10 @@ func (s *Store) CreateProject(ctx context.Context, in CreateProjectInput) (*Proj
 
 	if _, err := tx.ExecContext(ctx, `
         INSERT INTO projects
-            (id, name, grp, archived, charter, composer, level, background, thumbnail, song, note_count,
+            (id, name, grp, charter, composer, level, background, thumbnail, song, note_count,
              event_count, chart, size, revision, chart_hash, view_state, asset_folders,
              created_at, updated_at)
-        VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
 		id, strings.TrimSpace(in.Name), group, meta.Charter, meta.Composer,
 		meta.Level, background, thumbnail, song, meta.NoteCount, meta.EventCount, string(chart), len(chart), hash,
 		string(viewState), string(assetFolders), now, now); err != nil {
@@ -971,7 +908,7 @@ func nonNilStrings(values []string) []string {
 }
 
 // projectColumns is the metadata column list shared by every project query.
-const projectColumns = `id, name, grp, archived, charter, composer, level, background, thumbnail, song,
+const projectColumns = `id, name, grp, charter, composer, level, background, thumbnail, song,
     note_count, event_count, edit_seconds, revision, size, view_state, asset_folders,
     created_at, updated_at`
 
@@ -980,12 +917,11 @@ const projectColumns = `id, name, grp, archived, charter, composer, level, backg
 func scanProject(sc interface{ Scan(...any) error }, withChart bool) (*Project, []byte, error) {
 	var (
 		p            Project
-		archived     int
 		viewState    string
 		assetFolders string
 		chart        []byte
 	)
-	dest := []any{&p.ID, &p.Name, &p.Group, &archived, &p.Charter, &p.Composer,
+	dest := []any{&p.ID, &p.Name, &p.Group, &p.Charter, &p.Composer,
 		&p.Level, &p.Background, &p.Thumbnail, &p.Song, &p.NoteCount, &p.EventCount, &p.EditSeconds,
 		&p.Revision, &p.Size, &viewState, &assetFolders, &p.CreatedAt, &p.UpdatedAt}
 	if withChart {
@@ -995,7 +931,6 @@ func scanProject(sc interface{ Scan(...any) error }, withChart bool) (*Project, 
 		return nil, nil, err
 	}
 	p.Group = normalizeProjectGroup(p.Group)
-	p.Archived = archived != 0
 	p.ViewState = json.RawMessage(compactOr(viewState, "{}"))
 	if err := json.Unmarshal([]byte(assetFolders), &p.AssetFolders); err != nil {
 		p.AssetFolders = []string{}
@@ -1161,7 +1096,6 @@ func (s *Store) GetProject(ctx context.Context, id string) (*ProjectFull, error)
 type ListProjectsInput struct {
 	Search    string
 	Group     string
-	Archived  string // "all" | "true" | "false"
 	Sort      string // "created" | "updated" | "name" | "composer" | "charter"
 	Direction string // "asc" | "desc"
 	Limit     int
@@ -1181,16 +1115,6 @@ func (s *Store) ListProjects(ctx context.Context, in ListProjectsInput) ([]Proje
 	if g := strings.TrimSpace(in.Group); g != "" {
 		where = append(where, "grp = ?")
 		args = append(args, g)
-	}
-	switch strings.ToLower(strings.TrimSpace(in.Archived)) {
-	case "", "all":
-		// no filter
-	case "true":
-		where = append(where, "archived = 1")
-	case "false":
-		where = append(where, "archived = 0")
-	default:
-		return nil, 0, errors.New("archived must be one of all|true|false")
 	}
 
 	clause := strings.Join(where, " AND ")
@@ -1266,10 +1190,9 @@ func (s *Store) ListProjects(ctx context.Context, in ListProjectsInput) ([]Proje
 
 // UpdateProjectInput carries optional field updates; nil means "unchanged".
 type UpdateProjectInput struct {
-	Name     *string
-	Group    *string
-	Archived *bool
-	Chart    *json.RawMessage
+	Name  *string
+	Group *string
+	Chart *json.RawMessage
 }
 
 // UpdateProject applies partial updates and returns the new full project.
@@ -1284,14 +1207,6 @@ func (s *Store) UpdateProject(ctx context.Context, id string, in UpdateProjectIn
 	if in.Group != nil {
 		sets = append(sets, "grp = ?")
 		args = append(args, normalizeProjectGroup(*in.Group))
-	}
-	if in.Archived != nil {
-		v := 0
-		if *in.Archived {
-			v = 1
-		}
-		sets = append(sets, "archived = ?")
-		args = append(args, v)
 	}
 	if in.Chart != nil {
 		chart, err := normalizeChart(*in.Chart)
@@ -1436,7 +1351,7 @@ func (s *Store) OpenProjectAsset(ctx context.Context, projectID, name string) (*
 
 // OpenAssetByHash returns a range-capable reader for any locally stored blob
 // whose content hash matches. Collaboration uses it to reuse an asset already
-// present in the library before downloading it from a room.
+// present in the project before downloading it from a room.
 func (s *Store) OpenAssetByHash(ctx context.Context, hash string) (*AssetReader, int64, error) {
 	var size int64
 	err := s.db.QueryRowContext(ctx, `SELECT size FROM assets WHERE hash = ?`, hash).Scan(&size)
@@ -1517,7 +1432,7 @@ func (r *AssetReader) Seek(offset int64, whence int) (int64, error) {
 	return next, nil
 }
 
-// CommitProjectInput is the atomic save boundary for a library document.
+// CommitProjectInput is the atomic save boundary for a project document.
 //
 // Chart text arrives already serialized by the renderer so the service does not
 // need to marshal the object again. Assets is the complete manifest; blobs are
@@ -1852,10 +1767,10 @@ func (s *Store) DuplicateProject(ctx context.Context, id, name string) (*Project
 
 	res, err := tx.ExecContext(ctx, `
         INSERT INTO projects
-            (id, name, grp, archived, charter, composer, level, background, thumbnail, song, note_count,
+            (id, name, grp, charter, composer, level, background, thumbnail, song, note_count,
              event_count, chart, size, revision, chart_hash, view_state, asset_folders,
              created_at, updated_at)
-        SELECT ?, ?, grp, archived, charter, composer, level, background, thumbnail, song, note_count,
+        SELECT ?, ?, grp, charter, composer, level, background, thumbnail, song, note_count,
                event_count, chart, size, 1, chart_hash, view_state, asset_folders, ?, ?
         FROM projects WHERE id = ?`, newProjectID, name, now, now, id)
 	if err != nil {

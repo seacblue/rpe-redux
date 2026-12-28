@@ -1,10 +1,10 @@
-/* eslint-disable max-lines -- manifest validation, persistence, and data-only definitions share one support module. */
+/* eslint-disable max-lines -- manifest validation and persistence share one support module. */
 /**
  * Persistence and manifest helpers behind the extension runtime.
  *
  * Provides scoped disposers, the stored extension order and state, the one-shot
  * safe-mode request, startup diagnostics, manifest materialisation and
- * validation, and data-only definitions.
+ * validation.
  */
 import {
   PREFERENCE_SECTIONS,
@@ -20,17 +20,16 @@ import type {
   ExtensionOperationResult,
   ExtensionStatusSnapshot,
   TrustedExtensionManifest,
-  TrustedExtensionDefinition,
 } from "./extensionRuntime.ts";
 import type { ExtensionDisposer } from "./registry.ts";
-import type { ExtensionTranslations } from "./i18n.ts";
-import type { Shortcut } from "../shortcuts/types.ts";
+import type { ExtensionTranslations } from "../scripts/i18n.ts";
 import {
   EXTENSION_CAPABILITIES,
   isExtensionCapability,
   type ExtensionCapability,
 } from "./capabilities.ts";
 import { isSafeAssetPath, MAX_ASSETS } from "./assets.ts";
+import { utf8ByteLength } from "../utils/text.ts";
 
 /** One package lifetime: its abort signal and reverse-ordered cleanups. */
 export class ExtensionScope {
@@ -513,14 +512,7 @@ function warnManifestIssue(
   });
 }
 
-/**
- * Make the implicit `scripts` grant of a data-only package explicit.
- *
- * Older data-only manifests could omit `scripts`; the runtime still required it
- * at activation, so such a package validated and then failed. The host now adds
- * the grant and records a deprecation warning instead of rejecting the package.
- * Declaring `scripts` remains the documented form.
- */
+/** Normalize deprecated capability declarations before manifest validation. */
 function withImplicitCapabilities(manifest: TrustedExtensionManifest): TrustedExtensionManifest {
   const declared = Array.isArray(manifest.capabilities) ? manifest.capabilities : null;
   if (declared === null && manifest.capabilities !== undefined) {
@@ -529,20 +521,6 @@ function withImplicitCapabilities(manifest: TrustedExtensionManifest): TrustedEx
   }
   let capabilities: readonly ExtensionCapability[] = declared ?? [];
   let next = manifest;
-  if (
-    manifest.entry === undefined &&
-    hasDeclarativeScripts(manifest) &&
-    !capabilities.includes("scripts")
-  ) {
-    warnManifestIssue(
-      manifest,
-      "data-only-scripts",
-      "data-only package omits the implicit scripts capability; add it to capabilities",
-      { capability: "scripts" },
-    );
-    capabilities = Object.freeze([...capabilities, "scripts"]);
-    next = { ...next, capabilities };
-  }
   if (capabilities.includes("host.patch")) {
     warnManifestIssue(manifest, "host.patch", "host.patch is deprecated and grants no handle", {
       capability: "host.patch",
@@ -582,19 +560,12 @@ export function registrationName(
   return translations === undefined ? (manifest.name ?? { key: "name" }) : { key: "name" };
 }
 
-/** Readable text from any thrown value. */
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
+export { errorMessage } from "../utils/errors.ts";
 
 const DEFAULT_I18N_FILE = "i18n.json";
 
-function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
-}
-
 /** Accept a relative `.json` path with no empty, `.` or `..` segments. */
-function isSafePackageFilePath(value: string): boolean {
+export function isSafePackageFilePath(value: string): boolean {
   if (
     !value ||
     utf8ByteLength(value) > 256 ||
@@ -617,7 +588,9 @@ function invalidTranslations(value: unknown): {
 } {
   const displayValue = typeof value === "string" ? value : String(value);
   return {
-    reason: t("settings.extensions.error.invalidTranslations", { value: displayValue }),
+    reason: t("settings.extensions.error.invalidTranslations", {
+      value: displayValue,
+    }),
     code: "invalidTranslations",
     value: displayValue,
   };
@@ -732,9 +705,11 @@ function invalidProvenance(value: string): {
 }
 
 /** Provenance is shape-checked only; it never contributes to trust. */
-function validateProvenance(
-  manifest: TrustedExtensionManifest,
-): { reason: string; code: ExtensionOperationErrorCode; value?: string } | null {
+function validateProvenance(manifest: TrustedExtensionManifest): {
+  reason: string;
+  code: ExtensionOperationErrorCode;
+  value?: string;
+} | null {
   for (const field of PROVENANCE_URL_FIELDS) {
     const value = manifest[field];
     if (value === undefined) {
@@ -810,7 +785,9 @@ function invalidCollaboration(value: unknown): {
 } {
   const displayValue = String(value);
   return {
-    reason: t("settings.extensions.error.invalidCollaboration", { value: displayValue }),
+    reason: t("settings.extensions.error.invalidCollaboration", {
+      value: displayValue,
+    }),
     code: "invalidCollaboration",
     value: displayValue,
   };
@@ -854,9 +831,16 @@ function validateCapabilities(manifest: TrustedExtensionManifest): {
 export function validateManifest(
   manifest: TrustedExtensionManifest,
   hostVersion: string | number,
-): { reason: string; code: ExtensionOperationErrorCode; value?: string } | null {
+): {
+  reason: string;
+  code: ExtensionOperationErrorCode;
+  value?: string;
+} | null {
   if (!manifest || typeof manifest !== "object") {
-    return { reason: "Extension manifest is required", code: "manifestRequired" };
+    return {
+      reason: "Extension manifest is required",
+      code: "manifestRequired",
+    };
   }
   if (typeof manifest.id !== "string" || !/^[a-z][a-z0-9._-]{1,63}$/.test(manifest.id)) {
     return {
@@ -871,25 +855,18 @@ export function validateManifest(
     !manifest.name.trim() ||
     !manifest.version.trim()
   ) {
-    return { reason: "Extension name and version are required", code: "nameVersionRequired" };
+    return {
+      reason: "Extension name and version are required",
+      code: "nameVersionRequired",
+    };
   }
   const kind = (manifest as unknown as { kind?: unknown }).kind;
   if (kind !== undefined) {
-    if (kind !== "extension" && kind !== "mod" && kind !== "data-only" && kind !== "script") {
+    if (kind !== "extension" && kind !== "mod" && kind !== "script") {
       return {
         reason: `Extension kind is invalid: ${String(kind)}`,
         code: "invalidKind",
         value: String(kind),
-      };
-    }
-    if (
-      kind === "data-only" &&
-      (manifest.entry !== undefined || !hasDeclarativeScripts(manifest))
-    ) {
-      return {
-        reason: 'Extension kind "data-only" requires declarative scripts and no entry',
-        code: "kindMismatch",
-        value: kind,
       };
     }
     if (kind === "script" && manifest.entry === undefined) {
@@ -1040,127 +1017,19 @@ export function validateManifest(
   }
   for (const dependency of manifest.dependencies ?? []) {
     if (dependency === manifest.id) {
-      return { reason: "Extension cannot depend on itself", code: "selfDependency" };
+      return {
+        reason: "Extension cannot depend on itself",
+        code: "selfDependency",
+      };
     }
   }
   for (const conflict of manifest.conflicts ?? []) {
     if (conflict === manifest.id) {
-      return { reason: "Extension cannot conflict with itself", code: "selfConflict" };
-    }
-  }
-  return null;
-}
-
-/** Capability prefixes a data-only package may not declare. */
-const DATA_ONLY_FORBIDDEN_CAPABILITIES = ["ui", "panel", "sidebar", "shortcuts"];
-
-/**
- * Keep a script's default shortcuts only when the package declared `shortcuts`.
- *
- * Scripts historically registered their seed bindings without that grant; the
- * missing declaration is now ignored with a warning instead of silently
- * registering a global shortcut.
- */
-export function grantScriptDefaultShortcuts(
-  owner: string,
-  scriptId: string,
-  defaultShortcuts: readonly Shortcut[] | undefined,
-  granted: ReadonlySet<ExtensionCapability>,
-): readonly Shortcut[] | undefined {
-  if (!defaultShortcuts?.length) {
-    return undefined;
-  }
-  if (!granted.has("shortcuts")) {
-    console.warn(
-      "[redux.extensions] script defaultShortcuts ignored: shortcuts capability is not declared",
-      { extension: owner, script: scriptId, capability: "shortcuts" },
-    );
-    return undefined;
-  }
-  return defaultShortcuts;
-}
-
-/** Whether the manifest declares at least one data-only recipe. */
-export function hasDeclarativeScripts(manifest: TrustedExtensionManifest | undefined): boolean {
-  return Array.isArray(manifest?.scripts) && manifest.scripts.length > 0;
-}
-
-/** Whether the package ships recipes without an entry module. */
-export function isDataOnlyManifest(manifest: TrustedExtensionManifest): boolean {
-  return manifest.entry === undefined && hasDeclarativeScripts(manifest);
-}
-
-/**
- * Validate a data-only package.
- *
- * Recipes need unique local ids and at least one step, and the package may not
- * declare UI, panel, sidebar, or shortcut capabilities.
- */
-export function validateDataOnlyManifest(
-  manifest: TrustedExtensionManifest,
-): { reason: string; code: ExtensionOperationErrorCode; value?: string } | null {
-  if (!hasDeclarativeScripts(manifest)) {
-    return {
-      reason: "Extension entry must provide an activate function or declarative scripts",
-      code: "entryActivateRequired",
-    };
-  }
-  const seen = new Set<string>();
-  for (const script of manifest.scripts ?? []) {
-    if (
-      !script ||
-      typeof script !== "object" ||
-      typeof script.id !== "string" ||
-      !/^[a-z][a-z0-9._-]{0,63}$/.test(script.id) ||
-      seen.has(script.id) ||
-      !Array.isArray(script.steps) ||
-      script.steps.length === 0
-    ) {
       return {
-        reason: "Declarative scripts need a unique local id and at least one step",
-        code: "entryActivateRequired",
+        reason: "Extension cannot conflict with itself",
+        code: "selfConflict",
       };
     }
-    seen.add(script.id);
-  }
-  const capabilities = Array.isArray(manifest.capabilities) ? manifest.capabilities : [];
-  const forbidden = capabilities.filter(
-    (capability): capability is string =>
-      typeof capability === "string" &&
-      DATA_ONLY_FORBIDDEN_CAPABILITIES.some(
-        (prefix) => capability === prefix || capability.startsWith(`${prefix}.`),
-      ),
-  );
-  if (forbidden.length > 0) {
-    return {
-      reason: `Data-only Extension capabilities are not allowed: ${forbidden.join(", ")}`,
-      code: "dataOnlyCapabilities",
-      value: forbidden.join(", "),
-    };
   }
   return null;
-}
-
-/** Build the synthetic definition that registers every declarative recipe. */
-export function dataOnlyDefinition(manifest: TrustedExtensionManifest): TrustedExtensionDefinition {
-  if (!hasDeclarativeScripts(manifest)) {
-    throw new Error("Data-only Extension must provide declarative scripts");
-  }
-  return {
-    manifest,
-    activate(context) {
-      for (const script of manifest.scripts ?? []) {
-        const dispose = context.scripts.register({
-          id: script.id,
-          label: context.i18n.text(script.label ?? { key: `script.${script.id}.label` }),
-          description: context.i18n.text(
-            script.description ?? { key: `script.${script.id}.description` },
-          ),
-          parameters: script.parameters,
-          steps: script.steps,
-        });
-        context.addCleanup(dispose);
-      }
-    },
-  };
 }

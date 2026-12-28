@@ -13,6 +13,10 @@ import {
   prepareCanvas,
   sizeCanvasBackingStore,
 } from "../../../frontend/screens/editor/canvas/canvas2d.ts";
+import {
+  Canvas2DRenderBackend,
+  WebGlRenderBackend,
+} from "../../../frontend/screens/editor/canvas/renderBackend.ts";
 
 /** Runs one test with a fixed device pixel ratio and always restores it. */
 function withPixelRatio(ratio, run) {
@@ -107,4 +111,96 @@ test("prepareCanvas caps the ratio and floors a zero-sized backing store", () =>
     assert.equal(canvas.height, 1);
     assert.equal(canvasPixelRatio(), 2);
   });
+});
+
+test("Canvas2D and WebGL backends share the capped backing-store sizing", () => {
+  const transforms = [];
+  const viewports = [];
+  const context2d = {
+    setTransform(...args) {
+      transforms.push(args);
+    },
+    clearRect() {},
+  };
+  const gl = {
+    isContextLost: () => false,
+    viewport(...args) {
+      viewports.push(args);
+    },
+  };
+  const canvas2d = {
+    width: 0,
+    height: 0,
+    getContext: (type) => (type === "2d" ? context2d : null),
+  };
+  const canvasGl = {
+    width: 0,
+    height: 0,
+    getContext: (type) => (type === "webgl2" || type === "webgl" ? gl : null),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const backend2d = new Canvas2DRenderBackend(canvas2d);
+  const backendGl = new WebGlRenderBackend(canvasGl);
+
+  withPixelRatio(3, () => {
+    const softwareFrame = backend2d.resize({ width: 101, height: 51 });
+    const gpuFrame = backendGl.resize({ width: 101, height: 51 });
+
+    assert.deepEqual(softwareFrame, {
+      width: 202,
+      height: 102,
+      ratio: 2,
+      logicalWidth: 101,
+      logicalHeight: 51,
+    });
+    assert.deepEqual(gpuFrame, softwareFrame);
+    assert.equal(canvas2d.width, 202);
+    assert.equal(canvasGl.width, 202);
+    assert.deepEqual(transforms, [[2, 0, 0, 2, 0, 0]]);
+    assert.deepEqual(viewports, [[0, 0, 202, 102]]);
+  });
+});
+
+test("both backends honor an explicit adaptive ratio while keeping their own resize state", () => {
+  const transforms = [];
+  const viewports = [];
+  const context2d = {
+    setTransform(...args) {
+      transforms.push(args);
+    },
+    clearRect() {},
+  };
+  const gl = {
+    isContextLost: () => false,
+    viewport(...args) {
+      viewports.push(args);
+    },
+  };
+  const canvas2d = {
+    width: 0,
+    height: 0,
+    getContext: () => context2d,
+  };
+  const canvasGl = {
+    width: 0,
+    height: 0,
+    getContext: () => gl,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const backend2d = new Canvas2DRenderBackend(canvas2d);
+  const backendGl = new WebGlRenderBackend(canvasGl);
+
+  withPixelRatio(3, () => {
+    backend2d.resize({ width: 81, height: 31 }, 1.25);
+    backendGl.resize({ width: 81, height: 31 }, 4);
+  });
+
+  assert.deepEqual(canvas2d.width, 101);
+  assert.equal(canvas2d.height, 39);
+  assert.deepEqual(transforms, [[1.25, 0, 0, 1.25, 0, 0]]);
+  assert.equal(canvasGl.width, 162);
+  assert.equal(canvasGl.height, 62);
+  assert.deepEqual(viewports, [[0, 0, 162, 62]]);
 });

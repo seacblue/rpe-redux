@@ -7,30 +7,32 @@
 // empty space. The mixin is called on the region itself because a custom property
 // resolves where it is declared.
 //
-// The published factor already includes the display density, the host factor,
-// the continuous window factor, and the viewport ceiling. The
-// `scale × display-scale` fallback covers the first frame before the React
-// binding publishes the clamped factor; leaving density out would leave that
-// share as empty track on a denser display.
-.region-content-scale(@scale, @content-scale) {
-  --ui-scale: var(@content-scale, calc(var(@scale, 1) * var(--layout-display-scale, 1)));
+// The factor is the stored scale, shown as a percentage in settings and reduced
+// only when a width panel meets its viewport ceiling. The token fallback covers
+// the first frame before the React binding republishes the clamped factor.
+.region-content-scale(@content-scale) {
+  --ui-scale: var(@content-scale, 1);
   .content-scale();
 }
 
 .shell-body > .redux-toolbar {
-  .region-content-scale(--layout-toolbar-scale, --layout-toolbar-content-scale);
+  .region-content-scale(--layout-toolbar-content-scale);
 }
 
 .shell-body > footer {
-  .region-content-scale(--layout-statusbar-scale, --layout-statusbar-content-scale);
+  .region-content-scale(--layout-statusbar-content-scale);
+}
+
+.shell-body > .redux-transport-dock {
+  .region-content-scale(--layout-toolbar-content-scale);
 }
 
 .workbench-inspector > .inspector {
-  .region-content-scale(--layout-inspector-scale, --layout-inspector-content-scale);
+  .region-content-scale(--layout-inspector-content-scale);
 }
 
 .workbench-body > .sidebar {
-  .region-content-scale(--layout-sidebar-scale, --layout-sidebar-content-scale);
+  .region-content-scale(--layout-sidebar-content-scale);
 }
 
 .redux-app-root .workbench {
@@ -53,8 +55,8 @@
   color: var(--foreground);
 }
 
-// The inspector is resizable down to 260px (see `Workbench.tsx` Splitter), which
-// leaves ~190px for a panel's content. Two fixed `1fr` columns then give each
+// The inspector is resizable down to 160px (see `Workbench.tsx` Splitter), which
+// leaves ~120px for a panel's content. Two fixed `1fr` columns then give each
 // icon+label button less width than its nowrap label needs, so the row is a
 // track-fitting grid instead: still two up at the default 340px rail, one up
 // when the rail is dragged narrow.
@@ -129,6 +131,12 @@
   background: var(--surface);
 }
 
+// The hidden rail gives back its whole track, including the seam offsets the
+// toolbar splitter reads from the same token.
+.redux-app-root .shell-body:has(.workbench[data-sidebar-hidden="true"]) {
+  --chrome-sidebar-track: 0px;
+}
+
 .workbench-body {
   position: relative;
   flex: 1;
@@ -182,14 +190,15 @@
 .workbench-inspector > .inspector {
   flex: 1;
   width: 100%;
-  min-width: calc(260px * var(--layout-inspector-content-scale, 1));
+  min-width: calc(160px * var(--layout-inspector-content-scale, 1));
   min-height: 0;
 }
 
 // The compact inspector is a bounded side surface. Keep its frame visible
 // even when a chrome material removes the generic panel border.
 .redux-app-root .workbench-inspector > .inspector:not([data-mode-surface="true"]) {
-  border: 1px solid var(--edge-divider);
+  border: 0;
+  border-left: 1px solid var(--edge-divider);
 }
 
 // A document task expands the inspector itself. The wrapper stays in its grid
@@ -219,13 +228,17 @@
   );
   min-width: 0;
   max-width: none;
-  overflow: hidden;
+  /* Expanded inspector content owns its own scroll regions. Keep the frame
+   * itself open so the status bar, card shadow, and rounded corners are not
+   * cut at the compact panel box while the surface morphs. */
+  overflow: visible;
   isolation: isolate;
   background: var(--surface);
   // The frame border keeps its compact width while the panel grows; the radius
   // and the page columns finish exactly on the compact rectangle when the
   // collapse lands, so no edge jumps on the last frame.
-  border: 1px solid var(--edge-divider);
+  border: 0;
+  border-left: 1px solid var(--edge-divider);
   border-radius: calc(var(--radius-panel) * (1 - var(--inspector-morph-shift)));
 }
 
@@ -235,17 +248,13 @@
 .workbench-inspector > .inspector[data-mode-surface="true"]::before {
   content: "";
   position: absolute;
-  top: calc(-1 * var(--cover-backdrop-workbench-top, 0px) - 10vh);
-  left: -10vw;
-  width: 120vw;
-  height: 120vh;
+  inset: 0;
   z-index: -1;
   background-image: var(--cover-backdrop-image, none);
   background-position: center;
   background-size: cover;
   filter: blur(var(--cover-backdrop-blur, 24px)) brightness(var(--cover-backdrop-brightness, 0.55));
-  transform: scale(1.03);
-  transform-origin: center;
+  clip-path: inset(0);
   pointer-events: none;
 }
 
@@ -264,7 +273,8 @@
 // width so the body box matches the compact panel at both ends of the morph.
 .redux-app-root .workbench-inspector > .inspector[data-mode-surface="true"] {
   background: var(--surface);
-  border: 1px solid var(--edge-divider);
+  border: 0;
+  border-left: 1px solid var(--edge-divider);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -280,6 +290,7 @@
 
 .workbench-inspector {
   grid-area: inspector;
+  position: relative;
 }
 
 .workbench-workspace > .workspace {

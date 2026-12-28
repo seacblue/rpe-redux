@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { toolbar } from "../../../../core/shell/registries/toolbar.ts";
 import { isDesktop } from "../../../../core/platform/environment.ts";
 import { t } from "../../../../i18n/index.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 /** Register the Files-page actions; returns the toolbar disposers. */
 export function registerFileSettingsActions() {
@@ -29,7 +30,7 @@ export function registerFileSettingsActions() {
           const { showToast } = await import("../../../../design/patterns/ToastHost.tsx");
           showToast({
             message: t("settings.action.openDataFolderFailed", {
-              message: reason instanceof Error ? reason.message : String(reason),
+              message: errorMessage(reason),
             }),
             level: "error",
             source: t("settings.field.open-data-folder.label"),

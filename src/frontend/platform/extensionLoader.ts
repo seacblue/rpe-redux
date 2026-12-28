@@ -1,6 +1,6 @@
 /* eslint-disable max-lines -- discovery, package parsing, and live refresh share one host loader. */
 /**
- * Loads Extension modules from the desktop host.
+ * Loads Extension modules from the active host.
  *
  * Packaged roots and external directories arrive as source text and are handed
  * to the iframe sandbox; this loader never imports package code into the host.
@@ -31,14 +31,15 @@ import {
   clearExtensionBootMarker,
   consumeExtensionSafeModeRequest,
   EMPTY_EXTENSION_STARTUP_DIAGNOSTICS,
-  hasDisabledExtensionVersion,
-  hasPersistedExtensionState,
+  isSafePackageFilePath,
   readExtensionBootMarker,
   summarizeExtensionStartup,
   writeExtensionBootMarker,
   type ExtensionStartupFailure,
 } from "../../core/extensions/extensionRuntimeSupport.ts";
 import { preferences } from "../../core/state/preferences.ts";
+import { errorMessage } from "../../core/utils/errors.ts";
+import { utf8ByteLength } from "../../core/utils/text.ts";
 import {
   DEFAULT_ENABLED_BUILTIN_IDS,
   assetDigest,
@@ -55,6 +56,7 @@ import {
 } from "./extensionReview.ts";
 import {
   setExtensionStartupState,
+  subscribeExtensionStartupState,
   type ExtensionSafeModeReason,
   type ExtensionStartupState,
 } from "../../core/extensions/extensionStartupState.ts";
@@ -63,10 +65,14 @@ import {
   ExtensionContentIndex,
   clearExtensionRemoved,
   clearStaleExtensionRemoved,
+  createRefreshQueue,
   isExtensionRemoved,
   markExtensionRemoved,
   packageContentIdentity,
+  planPortablePackageRead,
+  resolvePortablePackageAfterTrust,
 } from "./extensionReconciliation.ts";
+import { listWebExtensionPackages, type StoredWebExtensionFile } from "./webExtensionStore.ts";
 
 /** A package discovered in one of the desktop host's Extension roots. */
 interface PackagedExtension {
@@ -131,6 +137,8 @@ export function getExtensionStartupState(): ExtensionStartupState {
   return startupState;
 }
 
+export { subscribeExtensionStartupState };
+
 /** Keep the lightweight failure-screen mirror on the same evidence. */
 function updateStartupState(next: ExtensionStartupState): void {
   startupState = next;
@@ -158,7 +166,12 @@ function caughtStartupFailure(
   version: string | undefined,
   message: string,
 ): ExtensionStartupFailure {
-  return Object.freeze({ id, name: name ?? id, version: version ?? "", message });
+  return Object.freeze({
+    id,
+    name: name ?? id,
+    version: version ?? "",
+    message,
+  });
 }
 
 /** Rebuild the startup evidence from the collected results and runtime snapshots. */
@@ -192,27 +205,6 @@ function resetStartupDiagnostics(): void {
       activations: EMPTY_EXTENSION_STARTUP_DIAGNOSTICS.activations,
     }),
   );
-}
-
-/** Byte length of a string in UTF-8. */
-function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
-}
-
-/** Whether a manifest-declared file is a bounded relative JSON path. */
-function isSafePackageFilePath(value: string): boolean {
-  if (
-    !value ||
-    utf8ByteLength(value) > 256 ||
-    !value.endsWith(".json") ||
-    value.includes("\\") ||
-    value.startsWith("/") ||
-    /^[A-Za-z]:/.test(value)
-  ) {
-    return false;
-  }
-  const segments = value.split("/");
-  return segments.every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 
 /** Resolves the one declared package file without accepting filesystem syntax. */
@@ -334,11 +326,6 @@ async function bundledTranslations(
       { cause: error },
     );
   }
-}
-
-/** Returns an error's message, or the string form of a thrown value. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /** Read one bundled asset through its Vite URL and return a data URL. */
@@ -482,6 +469,68 @@ function nativeAssetResolver(
   };
 }
 
+/** Read one persisted browser asset without exposing package bytes to the host UI. */
+function webAssetResolver(
+  manifest: TrustedExtensionManifest,
+  files: readonly StoredWebExtensionFile[],
+): ExtensionAssetResolver | undefined {
+  const names = manifestAssetNames(manifest);
+  if (!names.length) {
+    return undefined;
+  }
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  const cache = new Map<string, Promise<Uint8Array>>();
+  let totalBytes = 0;
+  const read = (name: string): Promise<Uint8Array> => {
+    const relative = manifestAssetPath(manifest, name);
+    if (!relative) {
+      return Promise.reject(new Error(`Unknown Extension asset: ${name}`));
+    }
+    const cached = cache.get(relative);
+    if (cached) {
+      return cached;
+    }
+    const file = byPath.get(relative);
+    if (!file) {
+      return Promise.reject(new Error(`Extension asset is missing: ${relative}`));
+    }
+    const pending = Promise.resolve().then(() => {
+      const bytes =
+        file.base64 === undefined
+          ? new TextEncoder().encode(file.text ?? "")
+          : Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0));
+      if (
+        bytes.byteLength > MAX_ASSET_BYTES ||
+        totalBytes + bytes.byteLength > MAX_ASSET_TOTAL_BYTES
+      ) {
+        throw new Error(`Extension asset is too large: ${relative}`);
+      }
+      totalBytes += bytes.byteLength;
+      return bytes;
+    });
+    cache.set(relative, pending);
+    return pending;
+  };
+  return {
+    names,
+    read,
+    async url(name: string) {
+      const relative = manifestAssetPath(manifest, name);
+      if (!relative) {
+        throw new Error(`Unknown Extension asset: ${name}`);
+      }
+      return assetDataUrl(relative, await read(name));
+    },
+    async info(name: string) {
+      const relative = manifestAssetPath(manifest, name);
+      if (!relative) {
+        throw new Error(`Unknown Extension asset: ${name}`);
+      }
+      return packageAssetInfo(manifest, name, relative, await read(name));
+    },
+  };
+}
+
 /** Hash every asset resolved by one package resolver. */
 async function resolverDigest(
   resolver: ExtensionAssetResolver | undefined,
@@ -522,17 +571,14 @@ async function registerReview(
 }
 
 /**
- * Enable a verified built-in only on the first launch for that version.
+ * Enable a verified default built-in package on startup.
  *
- * A persisted state (including an explicit disable) always wins; this prevents
- * an application update from re-enabling a package the user turned off.
+ * Verified built-ins are host-owned and read-only, so a stale persisted
+ * disable flag (for example from an earlier failed activation or emergency
+ * recovery) never locks them out permanently.
  */
 async function enableDefaultBuiltin(manifest: TrustedExtensionManifest): Promise<void> {
-  if (
-    !DEFAULT_ENABLED_BUILTIN_IDS.has(manifest.id) ||
-    hasPersistedExtensionState(manifest, preferences) ||
-    hasDisabledExtensionVersion(manifest, preferences)
-  ) {
+  if (!DEFAULT_ENABLED_BUILTIN_IDS.has(manifest.id)) {
     return;
   }
   const result = await extensionRuntime.enableAsync(manifest.id, true);
@@ -568,12 +614,6 @@ async function loadBundledExtensions(enableDefaults = true): Promise<void> {
       const assets = bundledAssetResolver(manifest, manifestPath);
       const assetsDigest = await resolverDigest(assets);
       const identity = packageContentIdentity(manifest, translationValue, assetsDigest);
-      if (isExtensionRemoved(preferences, manifest.id, identity)) {
-        // A browser bundled package removed from the list stays hidden until its
-        // manifest bytes change.
-        continue;
-      }
-      clearStaleExtensionRemoved(preferences, manifest.id, identity);
       const entryPath =
         manifest.entry === undefined
           ? undefined
@@ -595,11 +635,26 @@ async function loadBundledExtensions(enableDefaults = true): Promise<void> {
         manifest.version,
         await builtinTrustFingerprint(manifest, translationValue, entrySource, assetsDigest),
       );
+      if (verifiedBuiltin) {
+        clearExtensionRemoved(preferences, manifest.id);
+      } else {
+        if (isExtensionRemoved(preferences, manifest.id, identity)) {
+          // A browser bundled package removed from the list stays hidden until its
+          // manifest bytes change.
+          continue;
+        }
+        clearStaleExtensionRemoved(preferences, manifest.id, identity);
+      }
       await registerReview(manifest, "bundled", null, fingerprint, [
         { path: "manifest.json", text: manifestRaw },
         ...(translationRaw === undefined
           ? []
-          : [{ path: resolvePackageFile(manifest, "i18n"), text: translationRaw }]),
+          : [
+              {
+                path: resolvePackageFile(manifest, "i18n"),
+                text: translationRaw,
+              },
+            ]),
         ...(entryPath === undefined
           ? []
           : [{ path: manifest.entry ?? "", text: entrySource ?? "" }]),
@@ -639,6 +694,16 @@ async function loadBundledExtensions(enableDefaults = true): Promise<void> {
   }
 }
 
+/** Unload one package whose removal won a race with an in-flight discovery pass. */
+function unloadRemovedPortablePackage(extensionId: string): void {
+  extensionRuntime.suspendDependents(extensionId, `Dependency ${extensionId} was removed`);
+  const unloaded = extensionRuntime.unload(extensionId);
+  if (unloaded.ok) {
+    clearExtensionReview(extensionId);
+    extensionContent.forget(extensionId);
+  }
+}
+
 /**
  * Registers packages found in the host's writable roots, reloading changed ones
  * on refresh. `enableDefaults` is false during a safe-mode metadata pass.
@@ -658,56 +723,41 @@ async function loadPortableExtensions(
       const existing = extensionRuntime
         .list()
         .find((entry) => entry.manifest.id === packaged.manifest.id);
-      const removed = isExtensionRemoved(preferences, packaged.manifest.id, identity);
-      if (existing && removed) {
-        // A removal that raced an in-flight poll must still win.
-        extensionRuntime.suspendDependents(
-          packaged.manifest.id,
-          `Dependency ${packaged.manifest.id} was removed`,
-        );
-        const unloaded = extensionRuntime.unload(packaged.manifest.id);
-        if (unloaded.ok) {
-          clearExtensionReview(packaged.manifest.id);
-          extensionContent.forget(packaged.manifest.id);
-        }
-        continue;
-      }
-      const action = extensionContent.reconcile(packaged.manifest.id, identity, {
-        existing: existing !== undefined,
-        userManaged: existing?.source === "portable" || existing?.source === "installed",
+      const source = extensionSource(packaged.source);
+      const expected = trust.get(packaged.manifest.id);
+      const canVerifyBuiltin =
+        (source === "bundled" || source === "resource" || source === "source") &&
+        expected !== undefined;
+      const readPlan = planPortablePackageRead(extensionContent, preferences, {
+        id: packaged.manifest.id,
+        identity,
+        existing,
         skipExisting,
         force: forceIds.includes(packaged.manifest.id),
-        removed,
+        canVerifyBuiltin,
       });
-      if (action === "skip") {
+      if (readPlan.kind === "clear-removed-and-skip") {
+        clearExtensionRemoved(preferences, packaged.manifest.id);
         continue;
       }
-      if (action === "reload") {
-        // A dependency replacement must not leave enabled dependents running
-        // against an unloaded package. They keep their persisted enabled flag
-        // and return through restorePersisted once the dependency is back.
-        extensionRuntime.suspendDependents(packaged.manifest.id);
-        const unloaded = extensionRuntime.unload(packaged.manifest.id);
-        if (!unloaded.ok) {
-          console.error("[redux.extensions] unable to reload packaged Extension", unloaded);
-          continue;
-        }
-        clearExtensionReview(packaged.manifest.id);
-        extensionContent.forget(packaged.manifest.id);
-      } else {
-        // Registration clears a marker left by older bytes; a marker for these
-        // bytes was handled above and the package stays hidden.
-        clearStaleExtensionRemoved(preferences, packaged.manifest.id, identity);
+      if (readPlan.kind === "unload-removed") {
+        // A removal that raced an in-flight poll must still win for non-builtins.
+        unloadRemovedPortablePackage(packaged.manifest.id);
+        continue;
+      }
+      if (readPlan.kind === "skip") {
+        continue;
       }
       const manifestRaw = JSON.stringify(packaged.manifest);
       const translationRaw =
         packaged.i18n === undefined ? undefined : JSON.stringify(packaged.i18n);
-      const source = extensionSource(packaged.source);
       const manifest = withPackageTranslations(packaged.manifest, packaged.i18n);
       const entryBytes =
         packaged.entry === undefined
           ? undefined
-          : await invoke<ArrayBuffer | number[]>("read_extension_entry", { id: packaged.id });
+          : await invoke<ArrayBuffer | number[]>("read_extension_entry", {
+              id: packaged.id,
+            });
       const entryData =
         entryBytes === undefined
           ? undefined
@@ -715,24 +765,46 @@ async function loadPortableExtensions(
             ? new Uint8Array(entryBytes)
             : new Uint8Array(entryBytes);
       const entryText = entryData === undefined ? undefined : new TextDecoder().decode(entryData);
-      const expected = trust.get(manifest.id);
       const verifiedBuiltin =
-        (source === "bundled" || source === "resource" || source === "source") &&
+        canVerifyBuiltin &&
         matchesBuiltinTrust(
           expected,
           manifest.version,
           await builtinTrustFingerprint(packaged.manifest, packaged.i18n, entryText, assetsDigest),
         );
-      if (manifest.id.startsWith("builtin.") && !verifiedBuiltin) {
+      const decision = resolvePortablePackageAfterTrust(preferences, {
+        id: manifest.id,
+        identity,
+        existing: existing !== undefined,
+        action: readPlan.action,
+        verifiedBuiltin,
+      });
+      if (decision.kind === "reject-unverified-builtin") {
         // A writable source/portable root must never impersonate a built-in id.
         console.warn(
           `[redux.extensions] ignored unverified package claiming a built-in id: ${manifest.id}`,
         );
         continue;
       }
-      if (isExtensionRemoved(preferences, manifest.id, identity)) {
-        // The user removed this package while its entry was being read.
+      if (decision.kind === "unload-removed") {
+        unloadRemovedPortablePackage(manifest.id);
         continue;
+      }
+      if (decision.kind === "skip") {
+        continue;
+      }
+      if (decision.kind === "reload") {
+        // A dependency replacement must not leave enabled dependents running
+        // against an unloaded package. They keep their persisted enabled flag
+        // and return through restorePersisted once the dependency is back.
+        extensionRuntime.suspendDependents(manifest.id);
+        const unloaded = extensionRuntime.unload(manifest.id);
+        if (!unloaded.ok) {
+          console.error("[redux.extensions] unable to reload packaged Extension", unloaded);
+          continue;
+        }
+        clearExtensionReview(manifest.id);
+        extensionContent.forget(manifest.id);
       }
       const fingerprint = await extensionFingerprint(
         manifestRaw,
@@ -744,7 +816,12 @@ async function loadPortableExtensions(
         { path: "manifest.json", text: manifestRaw },
         ...(translationRaw === undefined
           ? []
-          : [{ path: resolvePackageFile(manifest, "i18n"), text: translationRaw }]),
+          : [
+              {
+                path: resolvePackageFile(manifest, "i18n"),
+                text: translationRaw,
+              },
+            ]),
         ...(packaged.entry === undefined ? [] : [{ path: packaged.entry, text: entryText ?? "" }]),
       ]);
       const result = extensionRuntime.loadManifest(
@@ -783,6 +860,108 @@ async function loadPortableExtensions(
         ),
       );
       console.error(`[redux.extensions] unable to load packaged Extension ${packaged.id}`, error);
+    }
+  }
+}
+
+/** Register packages persisted by the browser host and restore their consented state. */
+async function loadWebExtensions(
+  skipExisting = false,
+  forceIds: readonly string[] = [],
+): Promise<void> {
+  const packages = await listWebExtensionPackages();
+  const present = new Set(packages.map((packaged) => packaged.id));
+  for (const snapshot of extensionRuntime.list()) {
+    if (snapshot.source !== "installed" || present.has(snapshot.manifest.id)) {
+      continue;
+    }
+    extensionRuntime.suspendDependents(
+      snapshot.manifest.id,
+      `Dependency ${snapshot.manifest.id} is missing from browser storage`,
+    );
+    const unloaded = extensionRuntime.unload(snapshot.manifest.id);
+    if (unloaded.ok) {
+      clearExtensionReview(snapshot.manifest.id);
+      extensionContent.forget(snapshot.manifest.id);
+    }
+  }
+  for (const packaged of packages) {
+    try {
+      const manifest = packaged.manifest as TrustedExtensionManifest;
+      const assets = webAssetResolver(manifest, packaged.files);
+      const assetsDigest = await resolverDigest(assets);
+      const identity = packageContentIdentity(manifest, packaged.i18nText, assetsDigest);
+      const existing = extensionRuntime.list().find((entry) => entry.manifest.id === packaged.id);
+      const removed = isExtensionRemoved(preferences, packaged.id, identity);
+      const action = extensionContent.reconcile(packaged.id, identity, {
+        existing: existing !== undefined,
+        userManaged: existing?.source === "installed",
+        skipExisting,
+        force: forceIds.includes(packaged.id),
+        removed,
+      });
+      if (action === "skip") {
+        continue;
+      }
+      if (action === "reload" && existing) {
+        extensionRuntime.suspendDependents(packaged.id);
+        const unloaded = extensionRuntime.unload(packaged.id);
+        if (!unloaded.ok) {
+          console.error("[redux.extensions] unable to reload browser Extension", unloaded);
+          continue;
+        }
+        clearExtensionReview(packaged.id);
+        extensionContent.forget(packaged.id);
+      }
+      if (removed) {
+        continue;
+      }
+      const i18nValue =
+        packaged.i18nText === null
+          ? undefined
+          : (JSON.parse(packaged.i18nText) as SandboxedExtensionSource["translations"]);
+      await registerReview(manifest, "installed", packaged.source, packaged.fingerprint, [
+        { path: "manifest.json", text: packaged.manifestText },
+        ...(packaged.i18nPath === null || packaged.i18nText === null
+          ? []
+          : [{ path: packaged.i18nPath, text: packaged.i18nText }]),
+        ...(packaged.entryPath === null || packaged.entryText === null
+          ? []
+          : [{ path: packaged.entryPath, text: packaged.entryText }]),
+      ]);
+      const result = extensionRuntime.loadManifest(
+        withPackageTranslations(manifest, i18nValue),
+        packaged.entryText === null
+          ? undefined
+          : async () => ({
+              source: packaged.entryText ?? "",
+              translations: i18nValue,
+              assets,
+            }),
+        {
+          fingerprint: packaged.fingerprint,
+          source: "installed",
+          sourceLabel: packaged.source,
+          verifiedBuiltin: false,
+        },
+      );
+      if (!result.ok) {
+        recordStartupFailure(
+          caughtStartupFailure(manifest.id, manifest.name, manifest.version, result.reason),
+        );
+        continue;
+      }
+      extensionContent.remember(packaged.id, identity);
+    } catch (error) {
+      recordStartupFailure(
+        caughtStartupFailure(
+          packaged.id,
+          packaged.manifest.name,
+          packaged.manifest.version,
+          errorMessage(error),
+        ),
+      );
+      console.error(`[redux.extensions] unable to load browser Extension ${packaged.id}`, error);
     }
   }
 }
@@ -1046,12 +1225,16 @@ export async function loadPackagedExtensions(): Promise<void> {
           await loadPortableExtensions(false, [], false);
         } else {
           await loadBundledExtensions(false);
+          await loadWebExtensions(false, []);
         }
       } catch (error) {
-        console.error("Unable to register Extension metadata in safe mode", error);
+        console.error(
+          "Unable to register Extension metadata while all Extensions are disabled",
+          error,
+        );
       }
       console.warn(
-        "[redux.extensions] safe mode: Extension metadata only; no Extension code was evaluated",
+        "[redux.extensions] all Extensions disabled: metadata only; no Extension code was evaluated",
       );
       return;
     }
@@ -1070,6 +1253,7 @@ export async function loadPackagedExtensions(): Promise<void> {
         await loadPortableExtensions();
       } else {
         await loadBundledExtensions();
+        await loadWebExtensions();
       }
       for (const result of await extensionRuntime.restorePersisted()) {
         recordStartupResult(result);
@@ -1085,25 +1269,64 @@ export async function loadPackagedExtensions(): Promise<void> {
   }
 }
 
-let refreshPromise: Promise<void> | null = null;
-
 /**
- * Re-scans the host Extension roots without a page reload.
+ * Leave safe mode for the current session and run a normal Extension startup pass.
  *
- * New folders are registered disabled, a missing package is unloaded (its
- * persisted state is kept), and changed manifest/i18n bytes drop the old record
- * so consent is re-evaluated. An explicit removal marker keeps the same bytes
- * hidden until the manifest changes or the package is installed again. The poll
- * is best-effort: a malformed package logs and leaves the current set alone.
+ * Clears the safe-mode state and boot marker, re-enables verified built-ins, and
+ * restores persisted user-managed packages without requiring an application restart.
  */
-export function refreshPackagedExtensions(forceIds: readonly string[] = []): Promise<void> {
-  if (!isTauri() || startupState.safeMode || startupPassActive || !startupComplete) {
-    return Promise.resolve();
+export async function exitExtensionSafeMode(): Promise<void> {
+  if (!startupState.safeMode || startupPassActive) {
+    return;
   }
-  if (refreshPromise) {
-    return refreshPromise;
+  clearExtensionBootMarker(preferences);
+  delete document.documentElement.dataset.extensionSafeMode;
+  updateStartupState(
+    Object.freeze({
+      safeMode: false,
+      reason: null,
+      failures: EMPTY_EXTENSION_STARTUP_DIAGNOSTICS.failures,
+      activations: EMPTY_EXTENSION_STARTUP_DIAGNOSTICS.activations,
+    }),
+  );
+  startupPassActive = true;
+  resetStartupDiagnostics();
+  writeExtensionBootMarker("startup", preferences);
+  try {
+    if (isTauri()) {
+      await loadPortableExtensions(true, [], true);
+    } else {
+      await loadBundledExtensions(true);
+      await loadWebExtensions(true, []);
+    }
+    for (const snapshot of extensionRuntime.list()) {
+      if (snapshot.verifiedBuiltin && snapshot.status !== "enabled") {
+        await enableDefaultBuiltin(snapshot.manifest);
+      }
+    }
+    for (const result of await extensionRuntime.restorePersisted()) {
+      recordStartupResult(result);
+    }
+  } catch (error) {
+    console.error("Unable to exit Extension safe mode", error);
+  } finally {
+    publishStartupDiagnostics();
+    startupPassActive = false;
+    startupComplete = true;
+    clearExtensionBootMarker(preferences);
   }
-  refreshPromise = (async () => {
+}
+
+const packagedRefreshQueue = createRefreshQueue(async (batchForceIds) => {
+  if (startupState.safeMode || startupPassActive || !startupComplete) {
+    return;
+  }
+  try {
+    if (!isTauri()) {
+      await loadWebExtensions(true, batchForceIds);
+      await extensionRuntime.restorePersisted();
+      return;
+    }
     const packages = await invoke<PackagedExtension[]>("list_extensions");
     const present = new Set(packages.map((entry) => entry.id));
     for (const snapshot of extensionRuntime.list()) {
@@ -1121,16 +1344,28 @@ export function refreshPackagedExtensions(forceIds: readonly string[] = []): Pro
         }
       }
     }
-    await loadPortableExtensions(true, forceIds);
+    await loadPortableExtensions(true, batchForceIds);
     await extensionRuntime.restorePersisted();
-  })()
-    .catch((error) => {
-      console.error("Unable to refresh packaged Extensions", error);
-    })
-    .finally(() => {
-      refreshPromise = null;
-    });
-  return refreshPromise;
+  } catch (error) {
+    console.error("Unable to refresh packaged Extensions", error);
+  }
+});
+
+/**
+ * Re-scans the host Extension roots without a page reload.
+ *
+ * New folders are registered disabled, a missing package is unloaded (its
+ * persisted state is kept), and changed manifest/i18n bytes drop the old record
+ * so consent is re-evaluated. An explicit removal marker keeps the same bytes
+ * hidden until the manifest changes or the package is installed again. Force ids
+ * arriving during an active pass are batched into an immediate follow-up pass so
+ * callers resolve only once the pass carrying their forced reloads completes.
+ */
+export function refreshPackagedExtensions(forceIds: readonly string[] = []): Promise<void> {
+  if (startupState.safeMode || startupPassActive || !startupComplete) {
+    return Promise.resolve();
+  }
+  return packagedRefreshQueue.schedule(forceIds);
 }
 
 /**
@@ -1152,6 +1387,14 @@ export function reloadPackagedExtension(extensionId: string): Promise<void> {
  */
 export function removePackagedExtension(extensionId: string): ExtensionOperationResult {
   const snapshot = extensionRuntime.list().find((entry) => entry.manifest.id === extensionId);
+  if (snapshot?.verifiedBuiltin) {
+    return {
+      ok: false,
+      reason: "Built-in Extensions cannot be removed",
+      code: "builtinProtected",
+      extensionId,
+    };
+  }
   const identity = extensionContent.identityOf(extensionId);
   const shipped =
     snapshot?.source === "bundled" ||

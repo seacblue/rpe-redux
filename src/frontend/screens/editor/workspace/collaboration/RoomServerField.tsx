@@ -4,7 +4,7 @@
  * The desktop host can reach a local or LAN endpoint. The static web host needs
  * a public wss:// endpoint, so each host gets its own protocol default.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
@@ -21,22 +21,39 @@ export function RoomServerField({
   onChange,
   layout = "split",
   showDescription = false,
+  addressInputRef,
+  portInputRef,
 }: {
   value: string;
   onChange(value: string): void;
   layout?: "split" | "inline";
   showDescription?: boolean;
+  addressInputRef?: RefObject<HTMLInputElement | null>;
+  portInputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const { t } = useTranslation();
   const desktop = isDesktop();
-  const parsedParts = parseRoomServerUrlParts(value, desktop ? "ws" : "wss");
-  const [emptyValueProtocol, setEmptyValueProtocol] = useState(parsedParts.protocol);
-  const parts = value.trim() ? parsedParts : { ...parsedParts, protocol: emptyValueProtocol };
+  const defaultProtocol = desktop ? "ws" : "wss";
+  const [parts, setParts] = useState(() => parseRoomServerUrlParts(value, defaultProtocol));
+  const emittedValue = useRef<string | null>(null);
+  useEffect(() => {
+    if (emittedValue.current === value) {
+      emittedValue.current = null;
+      return;
+    }
+    setParts((current) =>
+      value.trim()
+        ? parseRoomServerUrlParts(value, current.protocol)
+        : { ...current, address: "", port: "", path: "" },
+    );
+  }, [value]);
   const serverUrlHelp = t("workspace.collaboration.serverUrlHint");
   const update = (patch: Partial<RoomServerUrlParts>) => {
     const next = { ...parts, ...patch };
-    setEmptyValueProtocol(next.protocol);
-    onChange(buildRoomServerUrl(next));
+    setParts(next);
+    const nextValue = buildRoomServerUrl(next);
+    emittedValue.current = nextValue;
+    onChange(nextValue);
   };
   return (
     <>
@@ -50,6 +67,7 @@ export function RoomServerField({
         }
         control={(id) => (
           <Input
+            ref={addressInputRef}
             id={id}
             value={parts.address}
             placeholder={t("workspace.collaboration.serverAddressPlaceholder")}
@@ -62,6 +80,7 @@ export function RoomServerField({
         label={t("workspace.collaboration.serverPort")}
         control={(id) => (
           <Input
+            ref={portInputRef}
             id={id}
             type="number"
             min="1"

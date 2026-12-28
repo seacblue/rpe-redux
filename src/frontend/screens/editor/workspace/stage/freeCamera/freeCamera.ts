@@ -10,6 +10,7 @@
  */
 import { createValue } from "../../../../../../core/state/values.ts";
 import { TOOLBAR_REFRESH_EVENT } from "../../../../../../core/shell/shellEventNames.ts";
+import { formatFixedNumber } from "../../../../../../core/utils/numbers.ts";
 
 /** Free-camera view state shared by the overlay, the preview, and stage commands. */
 export interface FreeCameraState {
@@ -17,6 +18,11 @@ export interface FreeCameraState {
   zoom: number;
   panX: number;
   panY: number;
+}
+
+/** Format a camera value for user-visible text and clipboard output. */
+export function formatFreeCameraValue(value: number): string {
+  return formatFixedNumber(value);
 }
 
 /** Compare two camera views by value; writing an unchanged view must not repaint. */

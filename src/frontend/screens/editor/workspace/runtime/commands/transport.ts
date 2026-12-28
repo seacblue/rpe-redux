@@ -29,7 +29,11 @@ export interface TransportBindings {
   togglePlayback(): Promise<unknown>;
   /** Seek to one beat, as the session counts beats. */
   seekBeat(beat: number): void;
-  playback: Pick<EditorPlayback, "play" | "pause" | "seek" | "audio" | "pending">;
+  playback: Pick<EditorPlayback, "play" | "pause" | "seek" | "pending">;
+  /** Read the authoritative audio position without exposing it as chart time. */
+  audioSeconds(): number;
+  /** Read whether the audio transport is currently producing sound. */
+  playing(): boolean;
   getSession(): EditorSession;
   invalidate(): void;
   reportError(error: unknown): void;
@@ -81,7 +85,7 @@ function exitPlaybackPreview(): void {
 
 /** Start playback from the current position and remember where it began. */
 function playFromCurrent(bound: TransportBindings): void {
-  playbackAnchor = bound.playback.audio.time;
+  playbackAnchor = bound.audioSeconds();
   enterPlaybackPreview();
   void bound.playback
     .play(bound.getSession().chart)
@@ -101,8 +105,8 @@ export function togglePlayback(): void {
   }
   // RPE's own play/pause key is the plain transport toggle: it does not change
   // the layout, but the restore key still needs to know where playback began.
-  if (!bound.playback.audio.playing && !bound.playback.pending) {
-    playbackAnchor = bound.playback.audio.time;
+  if (!bound.playing() && !bound.playback.pending) {
+    playbackAnchor = bound.audioSeconds();
   }
   bound.togglePlayback();
 }
@@ -122,7 +126,7 @@ export function beginAudition(options: AuditionOptions = {}): boolean {
   if (!bound || auditionAnchor !== null || auditionLayoutOnly) {
     return false;
   }
-  if (bound.playback.audio.playing) {
+  if (bound.playing()) {
     if (options.previewOnly !== true) {
       return false;
     }
@@ -132,7 +136,7 @@ export function beginAudition(options: AuditionOptions = {}): boolean {
       viewControls.beginPreviewOnlyHold();
       return true;
     }
-    auditionAnchor = bound.playback.audio.time;
+    auditionAnchor = bound.audioSeconds();
     auditionReturnsTime = true;
     auditionPreviewOnly = true;
     viewControls.beginPreviewOnlyHold();
@@ -141,7 +145,7 @@ export function beginAudition(options: AuditionOptions = {}): boolean {
     return true;
   }
   const request = ++auditionRequest;
-  auditionAnchor = bound.playback.audio.time;
+  auditionAnchor = bound.audioSeconds();
   auditionReturnsTime = options.restoreTime !== false;
   auditionPreviewOnly = options.previewOnly === true;
   if (auditionPreviewOnly) {
@@ -233,7 +237,7 @@ export function startPlayback(): void {
     bound.invalidate();
     return;
   }
-  if (bound.playback.audio.playing || bound.playback.pending) {
+  if (bound.playing() || bound.playback.pending) {
     enterPlaybackPreview();
     bound.invalidate();
     return;
@@ -256,14 +260,14 @@ export function stopPlayback(): void {
   }
   const previewing = viewControls.playbackPreviewActive();
   if (previewing) {
-    if (bound.playback.audio.playing || bound.playback.pending) {
-      bound.playback.seek(playbackAnchor ?? bound.playback.audio.time);
+    if (bound.playing() || bound.playback.pending) {
+      bound.playback.seek(playbackAnchor ?? bound.audioSeconds());
     }
     exitPlaybackPreview();
     bound.invalidate();
     return;
   }
-  if (bound.playback.audio.playing || bound.playback.pending) {
+  if (bound.playing() || bound.playback.pending) {
     enterPlaybackPreview();
     bound.invalidate();
     return;
@@ -280,7 +284,7 @@ export function stopPlaybackStay(): void {
   if (!bound || auditionAnchor !== null) {
     return;
   }
-  if (bound.playback.audio.playing || bound.playback.pending) {
+  if (bound.playing() || bound.playback.pending) {
     bound.playback.pause();
     exitPlaybackPreview();
     bound.invalidate();

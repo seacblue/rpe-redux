@@ -17,7 +17,7 @@ function fakeApi() {
     transaction: {},
     selection: {},
     document: {},
-    library: {},
+    project: {},
     playback: {},
     settings: {},
     toolbar: toolbarApi,

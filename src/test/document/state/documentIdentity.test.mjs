@@ -16,7 +16,7 @@ const BASE = {
   documentReadOnly: false,
   collaborationActive: false,
   collaborationReadOnly: false,
-  libraryProject: false,
+  projectDocument: false,
 };
 
 test("no open document has no document identity", () => {

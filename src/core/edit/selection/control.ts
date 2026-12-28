@@ -38,7 +38,9 @@ export function controlLineOffset(delta: number, events = false): number {
 
 /** X anchor for scaling: earliest, latest, or the selection's centre. */
 export function selectionScaleAnchor(snapshot: SelectionSnapshot, anchorMode = 0): number | null {
-  const ordered = snapshot.notes.toSorted((left, right) =>
+  // Copy before sorting so the editor does not depend on ES2023 Array#toSorted,
+  // which is unavailable in the WebKitGTK versions shipped by some Linux hosts.
+  const ordered = [...snapshot.notes].sort((left, right) =>
     compareBeats(left.note.startTime, right.note.startTime),
   );
   if (!ordered.length) {
@@ -106,7 +108,7 @@ export function controlSelection(
     });
   }
   if (kind === "note-scale") {
-    const ordered = snapshot.notes.toSorted((left, right) =>
+    const ordered = [...snapshot.notes].sort((left, right) =>
       compareBeats(left.note.startTime, right.note.startTime),
     );
     const minimum = ordered.reduce(
@@ -302,6 +304,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     id: SELECTION_SHORTCUT_IDS.sweepAdd,
     category: "editor.selection",
     title: "shortcuts.editor.sweepSelect",
+    keywords: "shortcuts.keywords.sweepSelect",
     scope: "editor",
     defaults: [{ key: "MOUSE0" }],
     shared: true,
@@ -312,6 +315,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     id: SELECTION_SHORTCUT_IDS.sweepRemove,
     category: "editor.selection",
     title: "shortcuts.editor.sweepDeselect",
+    keywords: "shortcuts.keywords.sweepDeselect",
     scope: "editor",
     defaults: [{ key: "MOUSE2" }],
     shared: true,
@@ -322,6 +326,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     id: SELECTION_SHORTCUT_IDS.toggle,
     category: "editor.selection",
     title: "shortcuts.editor.toggleSelectionItem",
+    keywords: "shortcuts.keywords.toggleSelectionItem",
     scope: "editor",
     defaults: [{ key: "MOUSE0", modifiers: ["CTRL"] }],
     shared: true,
@@ -331,6 +336,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     id: SELECTION_SHORTCUT_IDS.marquee,
     category: "editor.selection",
     title: "shortcuts.editor.marqueeSelect",
+    keywords: "shortcuts.keywords.marqueeSelect",
     scope: "editor",
     defaults: [{ key: "MOUSE0", modifiers: ["SHIFT"] }],
     shared: true,
@@ -340,6 +346,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     id: SELECTION_SHORTCUT_IDS.marqueeRemove,
     category: "editor.selection",
     title: "shortcuts.editor.marqueeDeselect",
+    keywords: "shortcuts.keywords.marqueeDeselect",
     scope: "editor",
     defaults: [{ key: "MOUSE0", modifiers: ["ALT", "SHIFT"] }],
     shared: true,
@@ -350,6 +357,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.pageLeft",
+    keywords: "shortcuts.keywords.pageLeft",
     scope: "editor",
     // Z/X nudge a selection horizontally; the arrows stay as the familiar binding.
     defaults: [{ key: "Z" }, { key: "LEFTARROW" }],
@@ -360,6 +368,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.pageRight",
+    keywords: "shortcuts.keywords.pageRight",
     scope: "editor",
     defaults: [{ key: "X" }, { key: "RIGHTARROW" }],
     enabledFor: (context) => context.hasSelection,
@@ -369,6 +378,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.pageUp",
+    keywords: "shortcuts.keywords.pageUp",
     scope: "editor",
     // The arrow pair moves a selection in time. G and B belong to the event
     // stick commands instead of duplicating the arrows.
@@ -380,6 +390,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.pageDown",
+    keywords: "shortcuts.keywords.pageDown",
     scope: "editor",
     defaults: [{ key: "DOWNARROW" }],
     enabledFor: (context) => context.hasSelection,
@@ -388,6 +399,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     id: "selection.event.stick.next",
     category: "editor.selection",
     title: "shortcuts.editor.stickNext",
+    keywords: "shortcuts.keywords.stickNext",
     scope: "editor",
     // G joins the selected events' end values to the next event's start, the
     // stick direction RPE puts on G.
@@ -398,6 +410,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     id: "selection.event.stick.previous",
     category: "editor.selection",
     title: "shortcuts.editor.stickPrevious",
+    keywords: "shortcuts.keywords.stickPrevious",
     scope: "editor",
     // B joins the selected events' start values to the previous event's end.
     defaults: [{ key: "B" }],
@@ -408,6 +421,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.toggleHooked",
+    keywords: "shortcuts.keywords.toggleHooked",
     scope: "editor",
     // F is also the sampler's apply key; the sampler owns it while open.
     defaults: [{ key: "F" }],
@@ -419,6 +433,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.scaleNarrower",
+    keywords: "shortcuts.keywords.scaleNarrower",
     scope: "editor",
     // Alt+Z/X mirror the unmodified Z/X nudge pair; the arrows remain the
     // familiar alternative for a right hand that is not on the mouse.
@@ -433,6 +448,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.scaleWider",
+    keywords: "shortcuts.keywords.scaleWider",
     scope: "editor",
     defaults: [
       { key: "X", modifiers: ["ALT"] },
@@ -445,6 +461,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.linePrevious",
+    keywords: "shortcuts.keywords.linePrevious",
     scope: "editor",
     // Shift moves the selection between lines; the arrow chord stays available.
     defaults: [
@@ -458,6 +475,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.lineNext",
+    keywords: "shortcuts.keywords.lineNext",
     scope: "editor",
     defaults: [
       { key: "X", modifiers: ["ALT", "SHIFT"] },
@@ -470,6 +488,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.eventStartEarlier",
+    keywords: "shortcuts.keywords.eventStartEarlier",
     scope: "editor",
     // B/T move the selection in time; Alt moves an event edge.
     defaults: [{ key: "B", modifiers: ["ALT"] }, { key: "LEFTBRACKET" }],
@@ -480,6 +499,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.eventStartLater",
+    keywords: "shortcuts.keywords.eventStartLater",
     scope: "editor",
     defaults: [{ key: "T", modifiers: ["ALT"] }, { key: "RIGHTBRACKET" }],
     enabledFor: (context) => context.hasSelection && context.area === "events",
@@ -489,6 +509,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.eventEndEarlier",
+    keywords: "shortcuts.keywords.eventEndEarlier",
     scope: "editor",
     defaults: [
       { key: "B", modifiers: ["ALT", "SHIFT"] },
@@ -501,6 +522,7 @@ export const selectionShortcuts: readonly EditorShortcutDefinition[] = [
     shared: true,
     category: "editor.selection",
     title: "shortcuts.editor.eventEndLater",
+    keywords: "shortcuts.keywords.eventEndLater",
     scope: "editor",
     defaults: [
       { key: "T", modifiers: ["ALT", "SHIFT"] },

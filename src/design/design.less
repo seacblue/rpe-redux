@@ -58,6 +58,14 @@
   --design-dur-disclosure: calc(
     170ms * var(--chrome-motion-speed, 1) * var(--chrome-motion-level, 1)
   );
+  // Disclosure controls remain visible briefly after pointer leave so dense
+  // nested flows do not make their affordances blink away under the cursor.
+  --design-delay-disclosure-hide: calc(
+    300ms * var(--chrome-motion-speed, 1) * var(--chrome-motion-level, 1)
+  );
+  --design-dur-disclosure-hide: calc(
+    220ms * var(--chrome-motion-speed, 1) * var(--chrome-motion-level, 1)
+  );
   // A press must answer before the pointer is released, so it is the shortest
   // duration in the system and the only one that may run while the button is held.
   --design-dur-press: calc(90ms * var(--chrome-motion-speed, 1) * var(--chrome-motion-level, 1));
@@ -105,6 +113,7 @@
   --type-display: calc(34px * var(--ui-scale));
   --glyph-size-sm: calc(20px * var(--ui-scale));
   --glyph-size-lg: calc(40px * var(--ui-scale));
+  --space-0-5: calc(2px * var(--ui-scale));
   --space-1: calc(4px * var(--ui-scale));
   --space-1-5: calc(6px * var(--ui-scale));
   --space-2: calc(8px * var(--ui-scale));
@@ -196,6 +205,8 @@
     --design-dur-enter: 1ms;
     --design-dur-exit: 1ms;
     --design-dur-disclosure: 1ms;
+    --design-delay-disclosure-hide: 1ms;
+    --design-dur-disclosure-hide: 1ms;
     --design-dur-press: 1ms;
   }
 }

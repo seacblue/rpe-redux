@@ -6,9 +6,9 @@
 .multi-line-line-list {
   position: relative;
   width: 100%;
-  max-height: 240px;
+  max-height: calc(240px * var(--ui-scale, 1));
   margin: var(--space-2) 0;
-  padding: var(--space-2) 0;
+  padding: var(--space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--edge-divider);
@@ -17,8 +17,8 @@
 
   // The toolbar picker defines these on its popover; the embedded list paints
   // the same group and row states, so it carries the same selection palette.
-  --line-selection-tint: color-mix(in srgb, var(--accent) 14%, transparent);
-  --line-selection-tint-hover: color-mix(in srgb, var(--accent) 20%, transparent);
+  --line-selection-tint: var(--active-accent-fill);
+  --line-selection-tint-hover: color-mix(in srgb, var(--accent) 28%, var(--surface-raised));
 }
 
 // Selected rows already use the shared accent fill. The current line is the

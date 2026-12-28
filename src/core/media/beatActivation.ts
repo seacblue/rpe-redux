@@ -35,6 +35,7 @@
  *   shift is needed when they are combined.
  */
 import type { AudioBufferLike } from "./audioAnalysis.ts";
+import { clampNumber, fftRadix2, resampleLinear } from "./beatDsp.ts";
 
 /** One activation series plus the frame rate it was measured at. */
 export interface BeatActivation {
@@ -86,12 +87,6 @@ interface Band {
   weights: Float64Array;
 }
 
-/** Clamp a value into `[minimum, maximum]`, falling back when it is not finite. */
-function clampNumber(value: unknown, fallback: number, minimum: number, maximum: number): number {
-  const number = Number(value);
-  return Number.isFinite(number) ? Math.max(minimum, Math.min(maximum, number)) : fallback;
-}
-
 /** Average all channels into one mono signal, as `Signal(num_channels=1)` does. */
 export function monoFromBuffer(buffer: AudioBufferLike): Float32Array {
   const length = Math.max(0, Math.trunc(buffer?.length) || 0);
@@ -111,64 +106,6 @@ export function monoFromBuffer(buffer: AudioBufferLike): Float32Array {
     mono[index] *= scale;
   }
   return mono;
-}
-
-/** Linear resampling onto the analysis rate, standing in for madmom's ffmpeg call. */
-function resample(samples: Float32Array, sourceRate: number, targetRate: number): Float32Array {
-  if (!(sourceRate > 0) || sourceRate === targetRate) {
-    return samples;
-  }
-  const length = Math.max(1, Math.round((samples.length * targetRate) / sourceRate));
-  const result = new Float32Array(length);
-  const step = sourceRate / targetRate;
-  for (let index = 0; index < length; index += 1) {
-    const position = index * step;
-    const floor = Math.floor(position);
-    const fraction = position - floor;
-    const left = samples[floor] ?? 0;
-    const right = samples[floor + 1] ?? left;
-    result[index] = left + (right - left) * fraction;
-  }
-  return result;
-}
-
-/** In-place radix-2 FFT; magnitudes are all the filterbank reads. */
-function fft(real: Float64Array, imaginary: Float64Array): void {
-  const length = real.length;
-  for (let index = 1, reverse = 0; index < length; index += 1) {
-    let bit = length >> 1;
-    for (; reverse & bit; bit >>= 1) {
-      reverse ^= bit;
-    }
-    reverse ^= bit;
-    if (index < reverse) {
-      [real[index], real[reverse]] = [real[reverse], real[index]];
-      [imaginary[index], imaginary[reverse]] = [imaginary[reverse], imaginary[index]];
-    }
-  }
-  for (let size = 2; size <= length; size <<= 1) {
-    const angle = (-2 * Math.PI) / size;
-    const cosine = Math.cos(angle);
-    const sine = Math.sin(angle);
-    const half = size >> 1;
-    for (let start = 0; start < length; start += size) {
-      let cos = 1;
-      let sin = 0;
-      for (let offset = 0; offset < half; offset += 1) {
-        const target = start + offset;
-        const paired = target + half;
-        const valueReal = real[paired] * cos - imaginary[paired] * sin;
-        const valueImaginary = real[paired] * sin + imaginary[paired] * cos;
-        real[paired] = real[target] - valueReal;
-        imaginary[paired] = imaginary[target] - valueImaginary;
-        real[target] += valueReal;
-        imaginary[target] += valueImaginary;
-        const nextCos = cos * cosine - sin * sine;
-        sin = cos * sine + sin * cosine;
-        cos = nextCos;
-      }
-    }
-  }
 }
 
 /** The Hann window madmom's STFT applies, sized to the frame. */
@@ -301,7 +238,7 @@ function differenceForFrameSize(
       real[index] = at >= 0 && at < samples.length ? (samples[at] ?? 0) * window[index] : 0;
       imaginary[index] = 0;
     }
-    fft(real, imaginary);
+    fftRadix2(real, imaginary);
     const row = frame * bands.length;
     for (let band = 0; band < bands.length; band += 1) {
       const definition = bands[band];
@@ -352,7 +289,7 @@ export function buildBeatActivation(
   }
   const targetRate = clampNumber(options.targetSampleRate, DEFAULT_SAMPLE_RATE, 8000, 48000);
   const rate = Math.min(sampleRate, targetRate);
-  const samples = resample(mono, sampleRate, rate);
+  const samples = resampleLinear(mono, sampleRate, rate);
   const fps = clampNumber(options.fps, DEFAULT_FPS, 10, 1000);
   const hopSize = rate / fps;
   const numBandsPerOctave = Math.round(clampNumber(options.numBands, NUM_BANDS_PER_OCTAVE, 1, 24));

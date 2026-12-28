@@ -20,6 +20,7 @@ const timelineSurface = createDomSurface<TimelineSurface>(
     "noteBatch",
     "noteSolidBatch",
     "notesCue",
+    "beatRuler",
     "eventsBackdrop",
     "eventsGridBatch",
     "eventsPlayhead",

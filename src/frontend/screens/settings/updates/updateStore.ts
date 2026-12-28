@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- update state, persistence, and release notes share one external store. */
 /**
  * Update-check state, changelog data, and the signed update flow.
  *
@@ -28,7 +29,7 @@ import {
   type GithubRelease,
   type GithubReleaseErrorCode,
 } from "../../../../core/platform/desktop/githubReleases.ts";
-import { localService } from "../../../../core/global/library/service.ts";
+import { localService } from "../../../../core/global/documentStore/service.ts";
 import { preferences } from "../../../../core/state/preferences.ts";
 import { declarePersistedValue } from "../../../../core/settings/settings.ts";
 import {
@@ -47,10 +48,12 @@ import { values } from "../../../../core/state/values.ts";
 import { compareVersions, isVersion } from "../../../../core/utils/version.ts";
 import { t } from "../../../../i18n/index.ts";
 import { openSettings } from "../settingsWindowController.ts";
-import { requestChangelog, requestUpdateChangelog } from "./changelogLauncher.ts";
+import { requestUpdateChangelog } from "./changelogLauncher.ts";
+import { requestPostUpdateIntro } from "./postUpdateLauncher.ts";
 import { requestUpdatePrompt } from "./updatePromptLauncher.ts";
 import { classifyUpdateFailure } from "./updateFailure.ts";
 import { isReleaseDesktopBuild } from "./updateAvailability.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 export { UPDATE_SETTING_KEYS };
 declarePersistedValue(UPDATE_SETTING_KEYS.autoCheck, DEFAULT_UPDATE_AUTO_CHECK);
 declarePersistedValue(UPDATE_SETTING_KEYS.prereleases, false);
@@ -272,8 +275,9 @@ async function ensureProgressListener(): Promise<void> {
 /**
  * Load the persisted update configuration and the host's install state.
  *
- * Automatic checks follow the `autoCheck` preference. The manual verify row
- * always checks; initialization only contacts GitHub when the setting is on.
+ * Startup and manual checks always contact the configured release source so a
+ * new version can be presented to the user. The `autoCheck` preference only
+ * controls whether an available package is downloaded in the background.
  */
 export function initializeUpdates(): Promise<void> {
   if (initialization) {
@@ -345,16 +349,16 @@ export function initializeUpdates(): Promise<void> {
         void invoke("update_cached_remove", { version: cached.version }).catch(() => undefined);
       }
     }
-    if (state.updated) {
-      // Defer the changelog request so the shell can mount its modal host first.
-      // Opening the surface refreshes the external notes it shows.
-      window.setTimeout(requestChangelog, 900);
+    const applied = state.updated;
+    if (applied) {
+      // Defer the post-update surface so the shell can mount its modal host first.
+      window.setTimeout(() => requestPostUpdateIntro(applied), 900);
     }
     if (state.preparedVersion && state.latest) {
       // The verified package survived the last launch; ask without downloading it again.
       void promptForPreparedUpdate(state.latest);
     }
-    if (state.autoCheck && state.repo) {
+    if (state.repo) {
       void checkForUpdates();
     }
   })();
@@ -461,7 +465,7 @@ export async function checkForUpdates(): Promise<void> {
     set({
       phase: "error",
       errorCode: code,
-      errorDetail: error instanceof Error ? error.message : String(error),
+      errorDetail: errorMessage(error),
     });
   }
 }
@@ -763,7 +767,7 @@ async function installPrepared(
     if (!found) {
       throw new Error("The local service is unavailable; cannot snapshot application data.");
     }
-    await found.library.checkpoint();
+    await found.project.checkpoint();
     await invoke("update_prepare", { toVersion: version });
     if (restart) {
       previouslyInert = document.body.inert;

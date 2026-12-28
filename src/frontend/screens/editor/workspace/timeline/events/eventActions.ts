@@ -57,7 +57,7 @@ export function createTimelineEventAction({
       const key = eventKey(type, index);
       session.eventSelection = new Set([key]);
       rememberEventSelection(session, session.lineIndex, key);
-      session.notify();
+      session.notifySelection();
       return;
     }
     timeline.gestures.eventInteraction.place(type, beat);

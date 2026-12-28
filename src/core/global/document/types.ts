@@ -8,7 +8,7 @@ import { type Chart } from "../chart/chart.ts";
 import type { ChartRevisionSeed } from "../chart/chartRevisionSeed.ts";
 import type { ChartDocument } from "../chart/streaming/chartDocument.ts";
 import type { ChartDiagnostic } from "../chart/diagnostics.ts";
-import type { LibraryProjectRef, LibraryViewState } from "../library/types.ts";
+import type { DocumentRef, DocumentViewState } from "../documentStore/types.ts";
 
 /**
  * Assets keyed by chart-relative path.
@@ -40,7 +40,7 @@ export interface OpenCandidate {
   disposeDocument?: () => void;
   info?: Record<string, string>;
   desktop?: boolean;
-  project?: { assetFolders?: string[]; viewState?: LibraryViewState } | null;
+  project?: { assetFolders?: string[]; viewState?: DocumentViewState } | null;
   diagnostics?: readonly ChartDiagnostic[];
   readOnly?: boolean;
 }
@@ -57,10 +57,10 @@ export interface EditorCandidate {
   name: string;
   info?: Record<string, string>;
   desktop?: unknown;
-  project?: LibraryProjectRef | null;
+  project?: DocumentRef | null;
   diagnostics?: readonly ChartDiagnostic[];
   readOnly?: boolean;
 }
 
-/** Minimal chart metadata read from an unvalidated library response. */
+/** Minimal chart metadata read from an unvalidated documentStore response. */
 export type UnvalidatedChart = { META?: { name?: unknown } };

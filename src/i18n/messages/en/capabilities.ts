@@ -8,15 +8,18 @@
  * offered to a new install.
  */
 export default {
-  "settings.extensions.capability.scripts.label": "Run package scripts",
+  "settings.extensions.capability.scripts.label": "Register expression helpers",
   "settings.extensions.capability.scripts.description":
-    "Register and run the package's own scripts, including declarative steps.",
+    "Register package-owned chart fields, methods, and inline expression variables.",
   "settings.extensions.capability.chart.read.label": "Read chart data",
   "settings.extensions.capability.chart.read.description":
     "Read chart metadata, judge lines, notes, events, and resources.",
   "settings.extensions.capability.chart.write.label": "Edit chart data",
   "settings.extensions.capability.chart.write.description":
     "Change chart metadata, judge lines, notes, and events through validated transactions.",
+  "settings.extensions.capability.chart.extend-fields.label": "Add native extend fields",
+  "settings.extensions.capability.chart.extend-fields.description":
+    "Register chart-object properties that appear in native editor surfaces.",
   "settings.extensions.capability.selection.read.label": "Read the selection",
   "settings.extensions.capability.selection.read.description":
     "Read the current note and event selection.",
@@ -29,15 +32,15 @@ export default {
   "settings.extensions.capability.document.write.label": "Manage documents",
   "settings.extensions.capability.document.write.description":
     "Create, open, save, and close documents.",
-  "settings.extensions.capability.library.read.label": "Read the library",
-  "settings.extensions.capability.library.read.description":
-    "Read library projects, assets, and revisions.",
-  "settings.extensions.capability.library.write.label": "Change the library",
-  "settings.extensions.capability.library.write.description":
-    "Create, update, duplicate, and remove library projects and revisions.",
-  "settings.extensions.capability.assets.write.label": "Change library assets",
+  "settings.extensions.capability.project.read.label": "Read the project",
+  "settings.extensions.capability.project.read.description":
+    "Read project projects, assets, and revisions.",
+  "settings.extensions.capability.project.write.label": "Change the project",
+  "settings.extensions.capability.project.write.description":
+    "Create, update, duplicate, and remove project projects and revisions.",
+  "settings.extensions.capability.assets.write.label": "Change project assets",
   "settings.extensions.capability.assets.write.description":
-    "Add or remove assets in the open document's library project.",
+    "Add or remove assets in the open document's project project.",
   "settings.extensions.capability.assets.read.label": "Read package media",
   "settings.extensions.capability.assets.read.description":
     "Read images, GIFs, and animation frames shipped inside this package.",
@@ -50,6 +53,9 @@ export default {
   "settings.extensions.capability.ui.notice.label": "Show notices",
   "settings.extensions.capability.ui.notice.description":
     "Show notices and progress messages in the host interface.",
+  "settings.extensions.capability.audio.play.label": "Play UI sounds",
+  "settings.extensions.capability.audio.play.description":
+    "Play short host-owned sound cues using the custom effects volume.",
   "settings.extensions.capability.ui.dialog.label": "Ask the user",
   "settings.extensions.capability.ui.dialog.description":
     "Open host confirm, input, select, guide, and image-picker dialogs.",
@@ -68,6 +74,12 @@ export default {
   "settings.extensions.capability.ui.toolbar.label": "Add toolbar entries",
   "settings.extensions.capability.ui.toolbar.description":
     "Register toolbar actions, fields, controls, dividers, and spacers.",
+  "settings.extensions.capability.ui.layout.label": "Register layout presets",
+  "settings.extensions.capability.ui.layout.description":
+    "Register and apply named arrangements of the toolbar, rail, and shell region scales.",
+  "settings.extensions.capability.ui.theme.label": "Contribute and apply themes",
+  "settings.extensions.capability.ui.theme.description":
+    "Register validated theme contributions and switch the active theme, including colors, fonts, icons, backgrounds, layout presets, and published UI trees.",
   "settings.extensions.capability.ui.contextMenu.label": "Add context-menu rows",
   "settings.extensions.capability.ui.contextMenu.description":
     "Register right-click menu rows for host surfaces.",
@@ -110,6 +122,9 @@ export default {
   "settings.extensions.capability.preview.read.label": "Read preview geometry",
   "settings.extensions.capability.preview.read.description":
     "Read painted preview objects, hit-test geometry, and layout anchors.",
+  "settings.extensions.capability.preview.shader.label": "Register runtime shaders",
+  "settings.extensions.capability.preview.shader.description":
+    "Register transient full-screen GLSL passes and update their uniforms in the live preview.",
   "settings.extensions.capability.host.patch.label": "Legacy host patch (deprecated)",
   "settings.extensions.capability.host.patch.description":
     "A retired host-only name kept so older manifests load; it grants no handle and is never offered for new installs.",

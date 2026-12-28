@@ -27,8 +27,6 @@ import type { ContextMenuItem } from "../shell/registries/contextMenu.ts";
 export const contextMenu = Object.freeze({
   /** Add one row; returns its disposer. */
   register: (entry: ContextMenuItem) => contextMenuRegistry.register(entry),
-  /** Add a related set of rows under one disposer; the whole batch or none. */
-  registerAll: (entries: readonly ContextMenuItem[]) => contextMenuRegistry.registerAll(entries),
   /** Replace one row in place; false when the id is not registered. */
   update: (entry: ContextMenuItem) => contextMenuRegistry.update(entry),
   /** Remove one row by id; true when it existed. */

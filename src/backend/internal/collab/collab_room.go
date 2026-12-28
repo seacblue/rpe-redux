@@ -137,6 +137,7 @@ type collabCommitted struct {
 	// encryption. Plaintext batches are compressed on broadcast instead.
 	ChangesEncoding string `json:"changesEncoding,omitempty"`
 	UndoOf          string `json:"undoOf,omitempty"`
+	OriginKind      string `json:"originKind,omitempty"`
 	Fingerprint     string `json:"fingerprint"`
 	// Replay marks a deduplicated retry. It is never persisted or broadcast to
 	// other members.
@@ -910,12 +911,33 @@ func (r *Rooms) updatePresence(memberID string, presence collabPresence) (collab
 	return presence, true
 }
 
-// commit orders one transaction. Plaintext batches are applied to the chart;
-// encrypted rooms only validate the envelope and leases.
+// sanitizeOriginKind trims and bounds an optional client-supplied audit tag
+// forwarded on committed broadcasts.
+func sanitizeOriginKind(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if len(trimmed) > 64 {
+		return trimmed[:64]
+	}
+	return trimmed
+}
+
+// commit orders one transaction without an explicit origin kind tag.
 func (r *Rooms) commit(
 	actorID, transactionID, label string,
 	payload any,
 	undoOf string,
+	lockIDs ...[]string,
+) (*collabCommitted, *collabError) {
+	return r.commitWithOrigin(actorID, transactionID, label, payload, undoOf, "", lockIDs...)
+}
+
+// commitWithOrigin orders one transaction and preserves an optional audit origin
+// tag. Plaintext batches are applied to the chart; encrypted rooms only validate
+// the envelope and leases.
+func (r *Rooms) commitWithOrigin(
+	actorID, transactionID, label string,
+	payload any,
+	undoOf, originKind string,
 	lockIDs ...[]string,
 ) (*collabCommitted, *collabError) {
 	r.mu.Lock()
@@ -1029,6 +1051,7 @@ func (r *Rooms) commit(
 		Label:         label,
 		Changes:       payload,
 		UndoOf:        undoOf,
+		OriginKind:    sanitizeOriginKind(originKind),
 		Fingerprint:   room.Fingerprint,
 	}
 	room.Transactions[transactionKey] = committed

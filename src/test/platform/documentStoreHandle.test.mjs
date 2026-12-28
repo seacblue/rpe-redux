@@ -1,4 +1,4 @@
-/** Verify native and library asset bindings expose the same shader-facing contract. */
+/** Verify native and Project asset bindings expose the same shader-facing contract. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -28,7 +28,7 @@ test("shader loading reads the map owned by a native asset store", async () => {
   }
 });
 
-test("library asset bindings provide names to inspector surfaces", () => {
+test("Project asset bindings provide names to inspector surfaces", () => {
   const assets = assetMap("shaders/custom.glsl", "void main() {}");
   const release = bindCurrentDocumentAssets(assets);
   try {

@@ -4,20 +4,21 @@
  * Typing stays local, and leaving a field or submitting the form commits through
  * the descriptor's own apply callback; the view never derives a chart edit.
  */
-import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type Ref } from "react";
 import { numericWheel } from "../../../../../design/controls/numericWheel.ts";
 import { InspectorEmpty } from "../InspectorEmpty.tsx";
+import { ExtensionFieldLabel } from "../ExtensionFieldLabel.tsx";
 import { BeatField } from "../beat/BeatField.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
 import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
-import { SliderField } from "../../../../../design/components/slider/SliderField.tsx";
 import { useEditorRuntimeValue } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 import { useEditingFeature } from "../../../settings/editingCapabilities.ts";
 import { useSetting } from "../../../settings/useSetting.ts";
 import { values } from "../../../../../core/state/values.ts";
+import { formatFixedNumber } from "../../../../../core/utils/numbers.ts";
 import {
   NOTE_POSITION_X_OUTER_STEP_SETTING,
   NOTE_POSITION_X_STEP_SETTING,
@@ -27,6 +28,22 @@ import type { NotePropertyField } from "./model.ts";
 interface ControlProps {
   field: NotePropertyField;
   liveValue: string | null;
+}
+
+/** Format a note position for display without changing its stored precision. */
+function displayPositionValue(value: string): string {
+  const number = Number(value);
+  return value.trim() && Number.isFinite(number) ? formatFixedNumber(number) : value;
+}
+
+/** Copy a complete note position using the same rounded text shown by the field. */
+function copyRoundedPosition(event: ClipboardEvent<HTMLInputElement>): void {
+  const number = Number(event.currentTarget.value);
+  if (!Number.isFinite(number)) {
+    return;
+  }
+  event.preventDefault();
+  event.clipboardData.setData("text/plain", formatFixedNumber(number));
 }
 
 /** Renders one note property control by descriptor kind. */
@@ -73,7 +90,7 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
         layout="inline"
         density="compact"
         htmlFor={`note-field-${field.key}`}
-        label={field.label}
+        label={<ExtensionFieldLabel label={field.label} owner={field.sourceOwner} />}
         control={
           <BeatField
             id={`note-field-${field.key}`}
@@ -104,7 +121,7 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
         density="compact"
         htmlFor={`note-field-${field.key}`}
         idPrefix={`note-field-${field.key}`}
-        label={field.label}
+        label={<ExtensionFieldLabel label={field.label} owner={field.sourceOwner} />}
         description={field.tipDescription}
         control={
           <ColorField
@@ -125,7 +142,7 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
         layout="inline"
         density="compact"
         htmlFor={`note-field-${field.key}`}
-        label={field.label}
+        label={<ExtensionFieldLabel label={field.label} owner={field.sourceOwner} />}
         control={
           <Input
             id={`note-field-${field.key}`}
@@ -140,49 +157,6 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
     );
   }
 
-  if (field.kind === "slider") {
-    const sliderValue = focused ? draft : field.value;
-    return (
-      <FieldRow
-        layout="inline"
-        density="compact"
-        htmlFor={`note-field-${field.key}`}
-        idPrefix={`note-field-${field.key}`}
-        label={field.label}
-        description={field.tipDescription}
-        control={
-          <SliderField
-            id={`note-field-${field.key}`}
-            min={Number(field.min ?? 0)}
-            max={Number(field.max ?? 255)}
-            step={field.step ?? 1}
-            value={sliderValue}
-            data-inspector-field={field.key}
-            disabled={field.disabled}
-            aria-describedby={
-              field.tipDescription ? `note-field-${field.key}-description` : undefined
-            }
-            aria-label={field.label}
-            onChange={(event) => setDraft(event.currentTarget.value)}
-            onCommit={(value) => {
-              const next = String(value);
-              setDraft(next);
-              field.apply?.({ value: next });
-            }}
-            onFocus={() => {
-              setFocused(true);
-              field.focus?.();
-            }}
-            onBlur={() => {
-              setFocused(false);
-              field.blur?.();
-            }}
-          />
-        }
-      />
-    );
-  }
-
   const positionField = field.key === "positionX";
   const step = positionField ? positionStep : (field.step ?? 1);
   const appliesOnInput = positionField;
@@ -191,7 +165,7 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
     ref: input as Ref<HTMLInputElement>,
     id: `note-field-${field.key}`,
     ...(positionField
-      ? { value: focused ? draft : (liveValue ?? field.value) }
+      ? { value: focused ? draft : displayPositionValue(liveValue ?? field.value) }
       : controlledValue
         ? { value: draft }
         : { defaultValue: field.value }),
@@ -210,6 +184,7 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
         field.apply?.(event.currentTarget);
       }
     },
+    onCopy: positionField ? copyRoundedPosition : undefined,
     onFocus: () => {
       focusValue.current = input.current?.value ?? null;
       setFocused(true);
@@ -239,7 +214,7 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
       density="compact"
       htmlFor={`note-field-${field.key}`}
       idPrefix={`note-field-${field.key}`}
-      label={field.label}
+      label={<ExtensionFieldLabel label={field.label} owner={field.sourceOwner} />}
       description={field.tipDescription}
       control={
         field.kind === "select" ? (
@@ -247,13 +222,18 @@ function PropertyControlView({ field, liveValue }: ControlProps) {
             ref={input as Ref<HTMLSelectElement>}
             id={`note-field-${field.key}`}
             data-inspector-field={field.key}
+            data-select-tone={field.selectTone}
             defaultValue={field.value}
             onChange={(event) => field.apply?.(event.currentTarget)}
             onFocus={preservesDraft ? field.focus : undefined}
             onBlur={preservesDraft ? field.blur : undefined}
           >
             {field.options?.map(([value, label]) => (
-              <option value={value} key={value}>
+              <option
+                value={value}
+                key={value}
+                data-select-tone={value === field.value ? field.selectTone : undefined}
+              >
                 {label}
               </option>
             ))}

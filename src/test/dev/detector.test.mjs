@@ -27,8 +27,16 @@ test("a repeated finding keeps one row and increments its count", () => {
     notifications += 1;
   });
   try {
-    reportDevFinding({ kind: "deprecated", source: "chart.notes", message: "Use readAll" });
-    reportDevFinding({ kind: "deprecated", source: "chart.notes", message: "Use readAll" });
+    reportDevFinding({
+      kind: "deprecated",
+      source: "chart.legacyNotes",
+      message: "Use chart.read",
+    });
+    reportDevFinding({
+      kind: "deprecated",
+      source: "chart.legacyNotes",
+      message: "Use chart.read",
+    });
     const findings = getDevFindings();
     assert.equal(findings.length, 1);
     assert.equal(findings[0].count, 2);

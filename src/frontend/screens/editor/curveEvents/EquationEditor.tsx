@@ -6,8 +6,8 @@
  * wrapping, and scroll offsets so the caret stays aligned with the colors.
  */
 import { useMemo, useRef, type KeyboardEvent, type UIEvent } from "react";
-import { Button } from "../../../../design/components/button/Button.tsx";
-import { tokenizeEquation } from "./equationSyntax.ts";
+import { IconButton } from "../../../../design/components/button/IconButton.tsx";
+import { tokenizeEquation, type EquationToken } from "./equationSyntax.ts";
 
 /** Props for one syntax-highlighted equation field. */
 export interface EquationEditorProps {
@@ -19,14 +19,23 @@ export interface EquationEditorProps {
   inputId?: string;
   multiline?: boolean;
   placeholder?: string;
+  disabled?: boolean;
   /** Receives the textarea node for palette insertion and focus management. */
   inputRef?: (node: HTMLTextAreaElement | null) => void;
   onFocus?(): void;
+  /** Receives the caret offset after text or selection changes. */
+  onCaretChange?(caret: number): void;
+  /** Intercept a textarea key before built-in shortcuts; return true when consumed. */
+  onKeyDown?(event: KeyboardEvent<HTMLTextAreaElement>): boolean;
   autoFocus?: boolean;
   /** Opens the enlarged editor for this field. */
   onOpenEditor?(): void;
   /** Accessible name for the three-dot action. */
   actionLabel?: string;
+  /** Supplies a different display vocabulary for another formula editor. */
+  tokenize?(value: string): readonly EquationToken[];
+  /** Marks the field for submit-time validation without painting a persistent error. */
+  invalid?: boolean;
 }
 
 /** One equation field with live token coloring. */
@@ -38,14 +47,19 @@ export function EquationEditor({
   inputId,
   multiline = false,
   placeholder,
+  disabled = false,
   inputRef,
   onFocus,
+  onCaretChange,
+  onKeyDown,
   autoFocus = false,
   onOpenEditor,
   actionLabel,
+  tokenize = tokenizeEquation,
+  invalid = false,
 }: EquationEditorProps) {
   const highlight = useRef<HTMLPreElement>(null);
-  const tokens = useMemo(() => tokenizeEquation(value), [value]);
+  const tokens = useMemo(() => tokenize(value), [value, tokenize]);
 
   /** Keep the highlight layer aligned with the textarea's scroll offsets. */
   const syncScroll = (event: UIEvent<HTMLTextAreaElement>) => {
@@ -58,7 +72,10 @@ export function EquationEditor({
   };
 
   /** Keep a single-line equation from accepting a newline. */
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (onKeyDown?.(event)) {
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key === "Backspace") {
       event.preventDefault();
       onChange("");
@@ -67,6 +84,10 @@ export function EquationEditor({
     if (!multiline && event.key === "Enter") {
       event.preventDefault();
     }
+  };
+
+  const reportCaret = (node: HTMLTextAreaElement) => {
+    onCaretChange?.(node.selectionStart ?? node.value.length);
   };
 
   return (
@@ -97,29 +118,40 @@ export function EquationEditor({
         id={inputId}
         className={`curve-equation-input ${className}`}
         aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
         value={value}
         placeholder={placeholder}
+        disabled={disabled}
         rows={multiline ? 5 : 1}
         wrap={multiline ? "soft" : "off"}
         spellCheck={false}
         autoComplete="off"
         autoFocus={autoFocus}
-        onChange={(event) => onChange(event.currentTarget.value)}
+        onChange={(event) => {
+          onChange(event.currentTarget.value);
+          reportCaret(event.currentTarget);
+        }}
         onScroll={syncScroll}
-        onKeyDown={onKeyDown}
-        onFocus={onFocus}
+        onKeyDown={handleKeyDown}
+        onKeyUp={(event) => reportCaret(event.currentTarget)}
+        onClick={(event) => reportCaret(event.currentTarget)}
+        onSelect={(event) => reportCaret(event.currentTarget)}
+        onFocus={(event) => {
+          onFocus?.();
+          reportCaret(event.currentTarget);
+        }}
       />
       {onOpenEditor ? (
-        <Button
+        <IconButton
           type="button"
           variant="plain"
           className="curve-equation-more"
-          aria-label={actionLabel}
-          title={actionLabel}
+          icon="bezier"
+          size="small"
+          label={actionLabel ?? ariaLabel}
+          title={actionLabel ?? ariaLabel}
           onClick={onOpenEditor}
-        >
-          ⋯
-        </Button>
+        />
       ) : null}
     </div>
   );

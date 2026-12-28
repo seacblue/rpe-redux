@@ -9,7 +9,7 @@ import type { ChartDocument } from "../chart/streaming/chartDocument.ts";
 
 import { type LoadTask } from "./loading.ts";
 import type { AssetMap } from "./types.ts";
-import type { LibraryViewState } from "../library/types.ts";
+import type { DocumentViewState } from "../documentStore/types.ts";
 /** One asset name listed in an opened document's manifest. */
 export interface AssetEntry {
   name: string;
@@ -31,7 +31,7 @@ export interface OpenedDocument {
   disk_snapshot?: string;
   entries: AssetEntry[];
   assetFolders?: string[];
-  viewState?: LibraryViewState;
+  viewState?: DocumentViewState;
   /**
    * References that stayed unloaded because they point outside the document
    * folder. The native host omits the key when every reference resolved.
@@ -55,7 +55,7 @@ export interface OpenedCandidate {
   name: string;
   desktop: OpenedDocument;
   info?: Record<string, string>;
-  project?: { assetFolders?: string[]; viewState?: LibraryViewState } | null;
+  project?: { assetFolders?: string[]; viewState?: DocumentViewState } | null;
 }
 
 /** An opened candidate plus its assets and the task tracking remaining load work. */
@@ -68,7 +68,7 @@ export interface OpenResult {
 /** Result of a completed save or export. */
 export interface SaveDocumentResult {
   status: "saved";
-  /** Empty when the document was saved to the internal library. */
+  /** Empty when the document was saved to the internal documentStore. */
   path: string;
   /** Returned only when native path remapping changed chart references. */
   chart?: Chart;
@@ -76,8 +76,8 @@ export interface SaveDocumentResult {
   chart_name: string;
   remap: Record<string, string>;
   disk_snapshot?: string | null;
-  /** `library` is the normal save; native file writes are explicit exports. */
-  storage?: "file" | "library";
+  /** `documentStore` is the normal save; native file writes are explicit exports. */
+  storage?: "file" | "project";
   projectId?: string;
   revision?: number;
 }
@@ -118,7 +118,7 @@ export interface RecoveryDraft {
   path?: string;
   title?: string;
   chart?: unknown;
-  viewState?: LibraryViewState;
+  viewState?: DocumentViewState;
   assets?: [string, number[]][];
 }
 

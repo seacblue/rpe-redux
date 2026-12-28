@@ -8,10 +8,10 @@
 backend/    local Go service and SQLite store
 core/       host-independent domain logic, state, platform seams, and APIs
   api/      frozen host facade assembly
-  codecell/ one-shot read-only code-cell runtime
+  mcp/ MCP consent, access-mode, and room-gate helpers
   edit/     editing session, commands, and editor services
   extensions/ Extension runtime, capability gate, and sandbox contract
-  global/   chart rules, document lifecycle, and the library
+  global/   chart rules, document lifecycle, and the Project document store
   media/    decoding, analysis, and asset loading
   platform/ browser and desktop adapters
   settings/ settings schemas and registries

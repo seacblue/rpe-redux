@@ -7,16 +7,15 @@
  * reveal or dismiss this package's own route without importing the editor.
  */
 import { createLateBound } from "../utils/lateBound.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 import {
   getSidebarEntry,
   getSidebarItems,
   registerSidebarItem,
-  registerSidebarDivider,
-  registerSidebarItems,
   subscribeSidebarItems,
   unregisterSidebarEntry,
 } from "../shell/registries/sidebar.ts";
-import type { SidebarDivider, SidebarItem } from "../shell/registries/sidebar.ts";
+import type { SidebarEntry } from "../shell/registries/sidebar.ts";
 
 /** The shell-side navigation actions behind `sidebar.open` and `sidebar.close`. */
 export interface SidebarNavigationHost {
@@ -37,7 +36,9 @@ export function connectSidebarNavigationHost(host: SidebarNavigationHost): () =>
 function requireNavigationHost(): SidebarNavigationHost {
   const host = navigationHost.value();
   if (!host) {
-    throw new Error("Sidebar navigation host is unavailable");
+    throw new ApiProtocolError("unavailable", "Sidebar navigation host is unavailable", {
+      retryable: true,
+    });
   }
   return host;
 }
@@ -45,13 +46,9 @@ function requireNavigationHost(): SidebarNavigationHost {
 /** Sidebar entries exposed to plugins. */
 export const sidebar = Object.freeze({
   /** Add one sidebar item; returns its disposer. */
-  register: (item: SidebarItem) => registerSidebarItem(item),
+  register: (item: SidebarEntry) => registerSidebarItem(item),
   /** Remove one entry by id; true when it existed. */
   unregister: (id: string) => unregisterSidebarEntry(id),
-  /** Add a separator; returns its disposer. */
-  registerDivider: (divider: SidebarDivider) => registerSidebarDivider(divider),
-  /** Add a related set of items under one disposer. */
-  registerAll: (items: readonly SidebarItem[]) => registerSidebarItems(items),
 
   /** Activate one registered sidebar route through the mounted shell. */
   open: (id: string) => requireNavigationHost().open(id),

@@ -521,3 +521,215 @@ function createHold(start, end, id) {
     positionX: 0,
   };
 }
+
+/** Valid version-2 `_reduxNoiseLine` payload matching `noiseLineSettings`. */
+function validNoiseLineSettingsFixture() {
+  return {
+    version: 2,
+    invert: false,
+    area: {
+      bottomLeft: { x: -0.5, y: -0.5 },
+      topRight: { x: 0.5, y: 0.5 },
+      appearTime: [0, 0, 1],
+      disappearTime: [8, 0, 1],
+      activeIntervals: [{ startTime: [0, 0, 1], endTime: [8, 0, 1] }],
+    },
+  };
+}
+
+test("scanNoteDensity anchors non-Hold notes, skips reversed or malformed Holds, and guards holdWeight", () => {
+  const invertedTap = {
+    id: "inv-tap",
+    type: 1,
+    startTime: [4, 0, 1],
+    endTime: [1, 0, 1],
+    visibleTime: 0,
+  };
+  const invertedFlick = {
+    id: "inv-flick",
+    type: 3,
+    startTime: [4, 0, 1],
+    endTime: [1, 0, 1],
+    visibleTime: 0,
+  };
+  const invertedDrag = {
+    id: "inv-drag",
+    type: 4,
+    startTime: [4, 0, 1],
+    endTime: [1, 0, 1],
+    visibleTime: 0,
+  };
+  const invertedChart = chart([
+    { id: "line-inv", notes: [invertedTap, invertedFlick, invertedDrag] },
+  ]);
+  const invertedResult = scanNoteDensity(invertedChart, {
+    ...DEFAULT_NOTE_DENSITY_OPTIONS,
+    caution: 1,
+  });
+  assert.equal(invertedResult.peak, 3);
+  assert.deepEqual(invertedTap.endTime, [1, 0, 1]);
+  assert.deepEqual(invertedFlick.endTime, [1, 0, 1]);
+  assert.deepEqual(invertedDrag.endTime, [1, 0, 1]);
+
+  // Missing endTime on a non-Hold is still counted at startTime.
+  const missingEndChart = chart([
+    {
+      id: "line-missing",
+      notes: [{ id: "no-end", type: 1, startTime: [4, 0, 1], endTime: undefined, visibleTime: 0 }],
+    },
+  ]);
+  assert.equal(scanNoteDensity(missingEndChart, DEFAULT_NOTE_DENSITY_OPTIONS).peak, 1);
+
+  // Stale endTime past startTime on a non-Hold must not stretch visibility to beat 20.
+  const staleTap = {
+    id: "stale-tap",
+    type: 1,
+    startTime: [4, 0, 1],
+    endTime: [20, 0, 1],
+    visibleTime: 0,
+  };
+  const laterTap = {
+    id: "later-tap",
+    type: 1,
+    startTime: [12, 0, 1],
+    endTime: [12, 0, 1],
+    visibleTime: 0,
+  };
+  assert.equal(
+    scanNoteDensity(chart([{ id: "line-stale", notes: [staleTap, laterTap] }]), {
+      ...DEFAULT_NOTE_DENSITY_OPTIONS,
+      caution: 1,
+    }).peak,
+    1,
+  );
+  assert.deepEqual(staleTap.endTime, [20, 0, 1]);
+
+  // Reversed Holds (numeric and stringified) and missing/sparse Hold endTime are excluded.
+  const sparseEnd = [5, 0, 1];
+  delete sparseEnd[1];
+  const badHoldsChart = chart([
+    {
+      id: "line-bad-holds",
+      notes: [
+        { ...createHold(4, 1, "rev-num"), visibleTime: 0 },
+        { ...createHold(4, 1, "rev-str"), type: "2", visibleTime: 0 },
+        { id: "missing-hold", type: 2, startTime: [4, 0, 1], endTime: undefined, visibleTime: 0 },
+        { id: "sparse-hold", type: 2, startTime: [4, 0, 1], endTime: sparseEnd, visibleTime: 0 },
+      ],
+    },
+  ]);
+  assert.equal(scanNoteDensity(badHoldsChart, DEFAULT_NOTE_DENSITY_OPTIONS).peak, 0);
+
+  // Zero-length Hold stays included.
+  const zeroHoldChart = chart([
+    { id: "line-zero-hold", notes: [{ ...createHold(4, 4, "zero-hold"), visibleTime: 0 }] },
+  ]);
+  assert.equal(scanNoteDensity(zeroHoldChart, DEFAULT_NOTE_DENSITY_OPTIONS).peak, 1);
+
+  // Zero, negative, and NaN holdWeight skip Holds without poisoning the prefix sum.
+  const tapAndHold = chart([
+    {
+      id: "line-weight",
+      notes: [
+        { id: "tap", type: 1, startTime: [4, 0, 1], endTime: [4, 0, 1], visibleTime: 0 },
+        { ...createHold(4, 6, "hold"), visibleTime: 0 },
+      ],
+    },
+  ]);
+  for (const holdWeight of [0, -1, Number.NaN]) {
+    assert.equal(
+      scanNoteDensity(tapAndHold, { ...DEFAULT_NOTE_DENSITY_OPTIONS, holdWeight }).peak,
+      1,
+    );
+  }
+});
+
+test("scanNoteDensity applies canonical noteIsFake predicate when includeFake is toggled", () => {
+  const fakeValues = [1, "1", true];
+  const realValues = [0, "0", false, "false", 2, undefined];
+  const notes = [...fakeValues, ...realValues].map((isFake, index) => ({
+    id: `fake-${index}`,
+    type: 1,
+    startTime: [4, 0, 1],
+    endTime: [4, 0, 1],
+    isFake,
+    visibleTime: 0,
+  }));
+  const subject = chart([{ id: "line-fake", notes }]);
+
+  assert.equal(
+    scanNoteDensity(subject, { ...DEFAULT_NOTE_DENSITY_OPTIONS, includeFake: false }).peak,
+    realValues.length,
+  );
+  assert.equal(
+    scanNoteDensity(subject, { ...DEFAULT_NOTE_DENSITY_OPTIONS, includeFake: true }).peak,
+    fakeValues.length + realValues.length,
+  );
+});
+
+test("scanNoteDensity skips valid v2 noise lines while preserving v1/invalid noise lines and structural issues", () => {
+  const makeTap = (id) => ({
+    id,
+    type: 1,
+    startTime: [4, 0, 1],
+    endTime: [4, 0, 1],
+    visibleTime: 0,
+  });
+  const subject = chart([
+    {
+      ...line("line-noise-v2", "Noise V2", []),
+      _reduxNoiseLine: validNoiseLineSettingsFixture(),
+      notes: [
+        makeTap("n0"),
+        makeTap("n1"),
+        makeTap("n2"),
+        { ...createHold(4, 2, "noise-rev-hold"), visibleTime: 0 },
+        { id: "inv-tap", type: 1, startTime: [4, 0, 1], endTime: [1, 0, 1], visibleTime: 0 },
+      ],
+    },
+    {
+      ...line("line-noise-bad", "Malformed V2", []),
+      _reduxNoiseLine: {
+        ...validNoiseLineSettingsFixture(),
+        area: { ...validNoiseLineSettingsFixture().area, bottomLeft: { x: -1, y: -1 } },
+      },
+      notes: [makeTap("b0"), makeTap("b1")],
+    },
+    {
+      ...line("line-noise-v1", "Legacy V1", []),
+      _reduxNoiseLine: { version: 1 },
+      notes: [makeTap("v0"), makeTap("v1")],
+    },
+  ]);
+
+  for (const includeFake of [true, false]) {
+    const density = scanNoteDensity(subject, {
+      ...DEFAULT_NOTE_DENSITY_OPTIONS,
+      caution: 1,
+      includeFake,
+    });
+    assert.equal(density.peak, 4);
+    assert.deepEqual(density.ranges[0].lines, [1, 2]);
+  }
+
+  // Frozen chartIssueScan still reports reversed Holds on noise lines and never reports inverted non-Holds.
+  const structural = scanChartIssues({ chart: subject, options: structuralOnly() });
+  assert.deepEqual(
+    structural.issues.map((item) => [item.kind, item.target, item.lineIndex]),
+    [["invalid-range", "hold", 0]],
+  );
+
+  const combined = scanChartIssues({
+    chart: subject,
+    options: {
+      checks: { overlap: true, "invalid-range": true, "negative-beat": true, density: true },
+      densityOptions: { ...DEFAULT_NOTE_DENSITY_OPTIONS, caution: 1 },
+    },
+  });
+  assert.equal(combined.densityPeak, 4);
+  assert.ok(
+    combined.issues.some(
+      (item) => item.kind === "invalid-range" && item.target === "hold" && item.lineIndex === 0,
+    ),
+  );
+});

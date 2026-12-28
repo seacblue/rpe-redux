@@ -12,6 +12,7 @@ import {
 } from "../../../editor/chartMetadata/fields.ts";
 import { useDocumentRuntime } from "../../../editor/workspace/runtime/providers/DocumentProvider.tsx";
 import type { FormRequest } from "../../../editor/inspector/formRequest.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 /** Renders text and resource fields for one chart, committing each field on blur. */
 export function MetadataPanelView({ session, chart }: FormRequest) {
@@ -71,7 +72,7 @@ export function MetadataPanelView({ session, chart }: FormRequest) {
       });
       setError("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(errorMessage(reason));
     }
   }
   /** Opens the media picker for one resource kind and reports failures inline. */
@@ -87,7 +88,7 @@ export function MetadataPanelView({ session, chart }: FormRequest) {
       if (alive.current) {
         setErrors((previous) => ({
           ...previous,
-          [kind]: reason instanceof Error ? reason.message : String(reason),
+          [kind]: errorMessage(reason),
         }));
       }
     } finally {

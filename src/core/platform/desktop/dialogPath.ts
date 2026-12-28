@@ -19,7 +19,8 @@ export type DialogKind =
   | "backup"
   | "diagnostics"
   | "update"
-  | "recording";
+  | "recording"
+  | "macro";
 
 const storage = preferenceStorage(PREFERENCE_SECTIONS.dialogs);
 const LAST_DIRECTORY = "last";

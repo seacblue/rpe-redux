@@ -8,12 +8,13 @@
 import { useEffect, useState } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { useTranslation } from "../../../../i18n/react.ts";
-import { localService } from "../../../../core/global/library/service.ts";
+import { localService } from "../../../../core/global/documentStore/service.ts";
 import { requestConfirm } from "../../../overlays/modals/prompts.ts";
 import { pickFiles } from "../../../platform/filePicker.ts";
 import { download } from "../../../platform/download.ts";
-import type { BrowserLibrary } from "../../../../core/platform/browser/library/browserLibrary.ts";
+import type { DocumentStore } from "../../../../core/platform/browser/documentStore/documentStore.ts";
 import { registerSettingsPage } from "../settingsContributions.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 interface StorageStatus {
   readonly persisted: boolean;
@@ -39,7 +40,7 @@ function formatBytes(value: number): string {
 /** Storage status, persistence request, and backup download for the web build. */
 export function WebStorageSettings() {
   const { t } = useTranslation();
-  const [library, setLibrary] = useState<BrowserLibrary | null>(null);
+  const [library, setLibrary] = useState<DocumentStore | null>(null);
   const [status, setStatus] = useState<StorageStatus | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -50,22 +51,22 @@ export function WebStorageSettings() {
     void (async () => {
       try {
         const found = await localService();
-        const { BrowserLibrary } =
-          await import("../../../../core/platform/browser/library/browserLibrary.ts");
-        if (!found || !(found.library instanceof BrowserLibrary)) {
+        const { DocumentStore } =
+          await import("../../../../core/platform/browser/documentStore/documentStore.ts");
+        if (!found || !(found.project instanceof DocumentStore)) {
           if (active) {
             setError(t("settings.webStorage.unsupported"));
           }
           return;
         }
-        const next = await found.library.storageStatus();
+        const next = await found.project.storageStatus();
         if (active) {
-          setLibrary(found.library);
+          setLibrary(found.project);
           setStatus(next);
         }
       } catch (failure) {
         if (active) {
-          setError(failure instanceof Error ? failure.message : String(failure));
+          setError(errorMessage(failure));
         }
       }
     })();
@@ -75,7 +76,7 @@ export function WebStorageSettings() {
   }, [t]);
 
   /** Refresh the quota and persistence readout. */
-  const refresh = async (target: BrowserLibrary | null = library) => {
+  const refresh = async (target: DocumentStore | null = library) => {
     if (!target) {
       return;
     }
@@ -96,7 +97,7 @@ export function WebStorageSettings() {
       );
       await refresh(library);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }
@@ -130,7 +131,7 @@ export function WebStorageSettings() {
       setMessage(t("settings.webStorage.restoreDone"));
       window.location.reload();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }
@@ -151,7 +152,7 @@ export function WebStorageSettings() {
       );
       setMessage(t("settings.webStorage.downloaded"));
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }

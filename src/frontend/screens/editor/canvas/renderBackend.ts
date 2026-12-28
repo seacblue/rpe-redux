@@ -1,25 +1,13 @@
 /** Owns canvas render-surface lifetimes so Canvas2D and WebGL share one contract. */
+import {
+  canvasPixelRatio,
+  sizeCanvasBackingStore,
+  type CanvasBackingStore,
+  type CanvasMeasurement,
+} from "./canvasBackingStore.ts";
 import { DEFAULT_WEBGL_CONTEXT_ATTRIBUTES } from "./webgl.ts";
 
-/** Highest device-pixel ratio allowed by editor render surfaces. */
-const MAX_RENDER_PIXEL_RATIO = 2;
-
-/** Logical CSS-pixel dimensions shared by both backends. */
-export interface CanvasMeasurement {
-  readonly width: number;
-  readonly height: number;
-}
-
-/** Physical backing-store dimensions shared by both backends. */
-export interface CanvasBackingStore extends CanvasMeasurement {
-  readonly ratio: number;
-}
-
-/** Cap the device-pixel ratio before allocating a render target. */
-function canvasPixelRatio(ratio = globalThis.devicePixelRatio || 1): number {
-  const value = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
-  return Math.min(MAX_RENDER_PIXEL_RATIO, value);
-}
+export type { CanvasBackingStore, CanvasMeasurement } from "./canvasBackingStore.ts";
 
 /** Context type accepted by the low-level WebGL resource helpers. */
 export type RenderGlContext = WebGLRenderingContext | WebGL2RenderingContext;
@@ -41,28 +29,6 @@ export interface RenderContextLifecycle {
   readonly onRestored?: () => void;
 }
 
-/** Compute and apply one logical surface size without performing a draw. */
-function resizeCanvas(
-  canvas: HTMLCanvasElement,
-  measurement: CanvasMeasurement,
-  ratio: number,
-): RenderSurfaceFrame {
-  const cappedRatio = canvasPixelRatio(ratio);
-  const width = Math.max(1, Math.round(measurement.width * cappedRatio));
-  const height = Math.max(1, Math.round(measurement.height * cappedRatio));
-  if (canvas.width !== width || canvas.height !== height) {
-    canvas.width = width;
-    canvas.height = height;
-  }
-  return {
-    width,
-    height,
-    ratio: cappedRatio,
-    logicalWidth: measurement.width,
-    logicalHeight: measurement.height,
-  };
-}
-
 /** Canvas2D surface with retained size and transform state. */
 export class Canvas2DRenderBackend {
   readonly kind = "canvas2d" as const;
@@ -82,7 +48,11 @@ export class Canvas2DRenderBackend {
 
   /** Resize the backing store and restore the logical-pixel transform. */
   resize(measurement: CanvasMeasurement, ratio = canvasPixelRatio()): RenderSurfaceFrame {
-    const frame = resizeCanvas(this.canvas, measurement, ratio);
+    const frame: RenderSurfaceFrame = {
+      ...sizeCanvasBackingStore(this.canvas, measurement, ratio),
+      logicalWidth: measurement.width,
+      logicalHeight: measurement.height,
+    };
     this.frame = frame;
     this.context.setTransform(frame.ratio, 0, 0, frame.ratio, 0, 0);
     return frame;
@@ -165,7 +135,11 @@ export class WebGlRenderBackend {
 
   /** Resize the backing store and update the GPU viewport. */
   resize(measurement: CanvasMeasurement, ratio = canvasPixelRatio()): RenderSurfaceFrame {
-    const frame = resizeCanvas(this.canvas, measurement, ratio);
+    const frame: RenderSurfaceFrame = {
+      ...sizeCanvasBackingStore(this.canvas, measurement, ratio),
+      logicalWidth: measurement.width,
+      logicalHeight: measurement.height,
+    };
     this.frame = frame;
     if (this.isUsable()) {
       this.gl.viewport(0, 0, frame.width, frame.height);

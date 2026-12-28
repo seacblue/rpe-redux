@@ -18,7 +18,7 @@ export default {
   "settings.skin.workbench.delete": "Delete skin",
   "settings.skin.workbench.delete.title": "Delete this skin?",
   "settings.skin.workbench.delete.description":
-    "Deletes “{name}” from the skin library and discards unsaved changes. A built-in skin reverts to its shipped copy. This cannot be undone.",
+    "Deletes “{name}” from the skin project and discards unsaved changes. A built-in skin reverts to its shipped copy. This cannot be undone.",
   "settings.skin.workbench.delete.confirm": "Delete skin",
   "settings.skin.workbench.delete.failed": "Could not delete the skin: {message}",
   "settings.skin.workbench.deleted": "Deleted skin: {name}",
@@ -79,7 +79,7 @@ export default {
   "settings.skin.workbench.hitFx.invalid": "The frame grid must divide the atlas exactly.",
   "settings.skin.workbench.reuse.loading": "Reading skins…",
   "settings.skin.workbench.reuse.empty": "No other skin provides this asset.",
-  "settings.skin.workbench.reuse.failed": "Could not read the skin library.",
+  "settings.skin.workbench.reuse.failed": "Could not read the skin project.",
   "settings.skin.warning.incompleteTitle": "Some skin assets have no fallback",
   "settings.skin.warning.incompleteActive": "Missing: {parts}",
   "settings.skin.notice.imported": "Imported skin: {name}",

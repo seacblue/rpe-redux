@@ -1,6 +1,8 @@
 /** 简体中文的数值步进设置文本。 */
 export default {
   "settings.group.stepper": "数值步进",
+  "settings.field.stepper.inner": "内层",
+  "settings.field.stepper.outer": "外层",
   "settings.field.note-position-x-step.label": "音符横坐标内层步进",
   "settings.field.note-position-x-step.description": "音符 positionX 内层步进按钮每次调整的数值。",
   "settings.field.note-position-x-outer-step.label": "音符横坐标外层步进",

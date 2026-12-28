@@ -5,6 +5,7 @@ import { createChart } from "../../../core/global/chart/chart.ts";
 import {
   createExportArtifact,
   inspectExport,
+  projectChartForTarget,
 } from "../../../core/global/document/exportPipeline.ts";
 
 const chart = createChart();
@@ -47,4 +48,15 @@ test("inspection reports conversion warnings before a text writer runs", () => {
     ),
     [{ code: "future-model.sample-loss", message: "Sample data was reduced." }],
   );
+});
+
+test("ordinary Phira drops non-empty GIF events while Phira Pro keeps them", () => {
+  const source = structuredClone(chart);
+  source.judgeLineList[0].eventLayers[0].gifEvents = [
+    { startTime: 0, endTime: 1, start: 1, end: 1, easingType: 1 },
+  ];
+  const phira = projectChartForTarget(source, "phira").chart;
+  const pro = projectChartForTarget(source, "phira-pro").chart;
+  assert.equal(phira.judgeLineList[0].eventLayers[0].gifEvents, undefined);
+  assert.equal(pro.judgeLineList[0].eventLayers[0].gifEvents.length, 1);
 });

@@ -1,5 +1,5 @@
 /**
- * Plans the confirmed trip from the editor back to the chart library.
+ * Plans the confirmed trip from the editor back to the Project list.
  *
  * The plan composes the document's save state with the collaboration session,
  * because returning hides the workspace and may end a room. Copy is expressed
@@ -9,7 +9,7 @@ import type { MessageKey } from "../../../../../../i18n/index.ts";
 import { roomNeedsExitConfirmation } from "../../../../../../core/collaboration/ui.ts";
 import type { CollaborationState } from "../../../../../../core/collaboration/types.ts";
 
-/** How an exit prompt answers the library request. */
+/** How an exit prompt answers the Project document store request. */
 export type LeaveEditorAction = "save" | "discard" | "exit" | "cancel";
 
 /**
@@ -32,10 +32,10 @@ export interface LeaveEditorChoice {
   readonly variant: "solid" | "danger" | "outlined";
 }
 
-/** What returning to the library must account for. */
+/** What returning to the Project document store must account for. */
 export type LeaveEditorRoom = "none" | "host" | "guest" | "pending";
 
-/** The complete confirmation the library trip renders. */
+/** The complete confirmation the Project document store trip renders. */
 export interface LeaveEditorPlan {
   readonly titleKey: MessageKey;
   readonly descriptionKey: MessageKey;
@@ -51,7 +51,7 @@ export interface LeaveEditorPlan {
   readonly choices: readonly LeaveEditorChoice[];
 }
 
-/** The editor state the library confirmation reads. */
+/** The editor state the Project document store confirmation reads. */
 export interface LeaveEditorSnapshot {
   readonly hasDocument: boolean;
   readonly dirty: boolean;
@@ -108,7 +108,7 @@ function roomChoices(
 }
 
 /**
- * Resolves the room state that the library trip must warn about.
+ * Resolves the room state that the Project document store trip must warn about.
  *
  * A connection that has not produced a room yet is `pending`, a host closes the
  * room, and any other member leaves it. An idle or failed room is `none`.
@@ -234,7 +234,7 @@ export function planLeaveEditor(snapshot: LeaveEditorSnapshot): LeaveEditorPlan 
 
 /**
  * Plans one application-close confirmation from the same document and room
- * snapshot the library trip uses.
+ * snapshot the Project document store trip uses.
  *
  * A quit has one prompt instead of a room prompt followed by an unsaved prompt.
  * The description lists every reason that blocks the close, and the footer offers

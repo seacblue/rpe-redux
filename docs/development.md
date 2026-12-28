@@ -25,13 +25,13 @@ npm run test:unit      # fast feedback while editing
 npm run check          # the source gate before you report work
 ```
 
-`npm run dev` is the fast development loop: it starts the Go service and Vite together, injects the worktree's fixed ports into the page, and opens the editor in the default browser. It does not stage FFmpeg or Cloudflared, build the sidecar executable, compile Rust, or open a Tauri window. Interface, editor, settings, and chart-library changes reload in place.
+`npm run dev` is the fast development loop: it starts the Go service and Vite together, injects the worktree's fixed ports into the page, and opens the editor in the default browser. It does not stage FFmpeg or Cloudflared, build the sidecar executable, compile Rust, or open a Tauri window. Interface, editor, settings, and Project list changes reload in place.
 
-The browser loop uses `.scratch/dev/data/` as its profile, so experiments do not touch the desktop library. Native file dialogs, OS file drops, update installation, Extension installation, and the collaboration tunnel still need the desktop window. Export and chart import have browser paths; use `npm run dev:desktop` when the change touches the native host.
+The browser loop uses `.scratch/dev/data/` as its profile, so experiments do not touch the desktop Project document store. Native file dialogs, OS file drops, update installation, Extension installation, and the collaboration tunnel still need the desktop window. Export and chart import have browser paths; use `npm run dev:desktop` when the change touches the native host.
 
 The developer section starts closed in every host, the browser loop included: build mode never grants developer mode, so `F3`, `F4`, `F12`, and the Developer settings page behave here exactly as they do in a packaged build. Open the section in the loop the way a user does — Settings → About, then activate the logo ten times.
 
-`npm run dev:web` runs Vite without the Go sidecar. With no injected development runtime the page selects the browser SQLite library in `src/core/platform/browser/library/` and keeps charts in OPFS. Use it for the static web edition; `npm run build:web` produces the same page for GitHub Pages, and `.github/workflows/pages.yml` deploys `dist/`.
+`npm run dev:web` runs Vite without the Go sidecar. With no injected development runtime the page selects the browser SQLite document store in `src/core/platform/browser/documentStore/` and keeps charts in OPFS. Use it for the static web edition; `npm run build:web` produces the same page for GitHub Pages, and `.github/workflows/pages.yml` deploys `dist/`.
 
 The app uses hash routes (`#/chart/<id>`), so static hosting never needs an SPA fallback. The web build still needs its served asset base: it defaults to `/`, and the Pages workflow passes the `configure-pages` base path to `REDUX_WEB_BASE` (empty for a user site or custom domain, `/repo` for a project site). Vite's development server serves the shell while the hash selects the destination.
 
@@ -55,7 +55,7 @@ The port record is worktree-local state, not shared configuration. The first loo
 
 A good first hour looks like this:
 
-1. Open the editor and go through the chart library, create a chart, and press `Ctrl+K` to see the settings pages.
+1. Open the editor and go through the Project document list, create a chart, and press `Ctrl+K` to see the settings pages.
 2. Read [Architecture](architecture.md) for the layers, then `frontend/app/` (`App`, `Shell`, `Workbench`) for how the window is composed.
 3. Follow one feature from registry to surface in [Repository tour](#repository-tour).
 4. Add a focused unit test in the matching `src/test/<topic>/` folder and run `npm run test:unit`; add the desktop check only after the source gate is green.
@@ -80,9 +80,10 @@ npm run build -- --help      # list the build modes
 npm run build:web            # frontend bundle only
 npm run build:docs           # Extension SDK documentation site
 npm run build:server         # target-specific Go sidecar
-npm run build:icons          # regenerate both theme icon packages
+npm run build:icons          # sync the dark reference theme icon manifest
 npm run build:font           # regenerate the CJK UI subset and lazy slices
-npm run deps:check           # pinned and staged FFmpeg/Cloudflared versions, offline
+npm run check:font           # validate generated font ranges, files, and budgets
+npm run deps:check           # staged FFmpeg/Cloudflared status, offline
 npm run check                # types, lint, style, docs, icons, SDK, extensions, unit, and Go tests
 npm run check:native         # Rust formatting and compile check
 npm run verify               # check + formatting
@@ -98,7 +99,7 @@ npm run dev:collab           # standalone collaboration room server
 
 ### Builds without the bundled tools
 
-`--without-bundled-tools` skips the pinned FFmpeg and Cloudflare Tunnel downloads. It applies to `npm run build` and `npm run dev:desktop`, so work that does not touch chart export or public rooms does not wait for them. The application still starts; the affected features degrade with a warning notice instead of failing. Chart export reports that the build has no encoder, and hosting a room uses the LAN bridge instead of a Cloudflare tunnel. Release packaging always stages both tools: publish from a build without the flag.
+Local `npm run build` and `npm run dev:desktop` never resolve a vendor's latest FFmpeg or Cloudflare Tunnel release. They reuse a tool already staged on the machine, or leave the optional feature unavailable, so testing does not require network access. `--without-bundled-tools` explicitly leaves both tools out and makes the same fallback visible in the packaged build. The application still starts; chart export reports that the build has no encoder, and hosting a room uses the LAN bridge instead of a Cloudflare tunnel. Release CI sets `REDUX_RELEASE_BUILD=1`, resolves both vendors' latest stable assets, verifies them, and fails if either cannot be staged.
 
 ### Changesets and release notes
 
@@ -147,7 +148,7 @@ Read in this order; each step narrows from the whole window to one feature.
 | --- | --- |
 | `src/core/global/chart/` | Chart rules, timing, serialization, resources. Host-free: no React, Tauri, storage, or network. |
 | `src/core/edit/` | Editing session, operations, transactions, history, shortcuts, sampling. |
-| `src/core/global/document/`, `src/core/global/library/` | Document lifecycle and the chart library. |
+| `src/core/global/document/`, `src/core/global/documentStore/` | Document lifecycle and the Project document list. |
 | `src/core/api/` | The frozen host facade Extensions receive; `window.redux` exists only in development and automation. |
 | `src/design/` | Tokens, controls, icons, and reusable visual patterns. No product domain types. |
 | `src/frontend/app/` | The window frame: `App`, `Shell`, `Workbench`, theme chrome. |
@@ -157,7 +158,7 @@ Read in this order; each step narrows from the whole window to one feature.
 | `src/frontend/platform/` | Browser and desktop host adapters. |
 | `src/i18n/` | English and Chinese message catalogs; every user-visible string goes here. |
 | `src-tauri/` | Desktop host: window, native files, updater, sidecar lifecycle. |
-| `src/backend/` | Local Go/SQLite service: library, revisions, assets, preferences, rooms. |
+| `src/backend/` | Local Go/SQLite service: Project document store, revisions, assets, preferences, rooms. |
 | `src/test/` | Unit suite, P0 smoke journeys, and fixtures (see [Testing](testing.md)). |
 | `scripts/` | Build, release, docs, and check tooling. |
 | `docs/` and `docs-sdk/` | Internal engineering contracts and the public Extension site. |
@@ -195,7 +196,7 @@ Source checks verify types, lint, unit behavior, and formatting. Inspect the run
 
 ### Local service
 
-The desktop host starts `redux-service`, waits for its JSON listening event, and reuses an already-healthy instance. The service owns the SQLite library, revisions, content-addressed assets, preferences, document occupancy, and collaboration rooms.
+The desktop host starts `redux-service`, waits for its JSON listening event (`port`, `aiPort`, `db`, `version`, `collabPort`), and reuses an already-healthy instance. The service owns the SQLite document store, revisions, content-addressed assets, preferences, document occupancy, collaboration rooms, and the loopback AI/MCP listener. Mutating main-port routes require the per-process internal write token stored in `preferences-endpoint.json` beside `redux.db` (carried via `X-Redux-Preference-Token` or `Authorization: Bearer`, never query parameters; local Vite origins are allowed only with `--dev`).
 
 ### Collaboration
 
@@ -205,11 +206,13 @@ The room server is authoritative for ordering, locks, undo audit, and asset inte
 
 Extensions remain client-local. A manifest may classify an Extension as `local`, `chart`, or `shared-service`; only the latter requires the same package on clients using that feature. The room does not install, transfer, or execute Extension code. Its existing chunked transfer is reserved for validated chart assets, so the Extension installer can keep its own fingerprint, consent, and sandbox boundary. The scope is currently descriptive; room admission does not auto-install or reject packages based on it.
 
-### Code Cells
+### MCP
 
-Code Cells are the product AI entry point. They are available only over `GET /api/cell/guide`, `POST /api/cell/run`, and `POST /api/cell/frame`. The canonical guide is `sdk/llm-guide.md`; the HTTP routes serve the same text and frame contract the application binds at startup. The frame route returns a rendered chart image selected by chart seconds or beat, without seeking playback or changing the document. The service also exposes a private authenticated editor bridge at `/api/cell/bridge` and its handshake at `/api/cell/endpoint`; these are internal implementation details, not client-facing tool protocols. All Code Cell routes require both the listener and the peer to be loopback.
+The product AI entry point is the embedded MCP server. It serves Streamable HTTP at `POST`/`DELETE /mcp` on the loopback AI listener (default `127.0.0.1:47822`) and `redux-service --mcp-stdio` bridges newline-delimited JSON-RPC over stdin/stdout to the running sidecar through the atomic `runtime-endpoints.json` discovery file beside `redux.db`. The default tool list is `redux_guide`, `redux_read`, `redux_edit`, and `redux_script`; the gateways expose flat `view`/`action` arguments documented in the guide, and full schemas stay behind `redux://schema/...` resources. The canonical guide is `sdk/llm-guide.md`, served through `redux_guide`; the only MCP resources are `redux://schema/chart`, `redux://schema/transaction`, and `redux://schema/script`. Every `/mcp` call requires the persistent client token as `Authorization: Bearer` (the Settings MCP JSON config includes the header), and `--mcp-stdio` attaches that token automatically.
 
-An external cell runs with the `write` profile by default: it reads the open document, can apply chart transactions, and can add or remove library assets. It cannot create, open, save, close, or delete a document or project. The `read` profile is read-only. Both profiles hold `hitTest.read` for temporal chart queries and `preview.read` for painted-frame and geometry reads, so a cell can inspect an explicit chart time or render one through `redux.preview.frame`. The in-app AI activity pane is a read-only, session-only log of Code Cell requests and responses; the AI client remains the only caller.
+The service also exposes a private authenticated multi-window editor bridge at `/api/mcp/bridge` and its handshake at `/api/mcp/endpoint`. These are internal implementation details keyed by window `instanceId` and authenticated via header or `Sec-WebSocket-Protocol` (never query tokens). The MCP server enforces loopback listeners, loopback peers, and a loopback `Host` allowlist. Every `/mcp` request also requires `Authorization: Bearer <client token>` (never a query parameter) and returns HTTP 401 `unauthorized` otherwise. The token is generated once in owner-only `mcp-client-token.json` beside `redux.db`, persists across restarts, and is repeated in `mcp-endpoint.json` for Settings config copying and `--mcp-stdio` discovery; deleting `mcp-client-token.json` while the service is stopped rotates it. Settings copies the JSON config with the Authorization header included; the editor-side consent and access-mode policy still gates every tool after authentication.
+
+Settings → General → AI-assisted development owns the consent boundary: the master switch, access mode (`off | read | write`), independent high-risk write switches, and prompt. In `read` mode applied writes, proposal acceptance, and applied-edit undo are refused; `apply` queues a reviewable proposal instead, while reads and proposal rejection stay available. Advanced field writes follow the Advanced Editing AI permissions. Collaboration rooms are human-only: AI chart writes, proposal creation, and preview frame capture are refused with `disabled` while a room is open.
 
 ### Updates
 
@@ -238,7 +241,7 @@ React owns layout and low-frequency state. Frame timestamps, pointer positions, 
 - **Environment summary.** The developer settings page lists the version, channel, Tauri, WebView2, Chromium, system, GPU, theme, language, data directory, and developer-mode source. Its copy button produces the same list as plain text for a bug report.
 - **Note borders.** Enable note borders in Settings → Developer to draw red outlines around preview notes; the outlines follow each note's rotation, and Holds show their painted head, body, and tail using the active skin's cap heights. Click a border to turn it green and show its authored parameters.
 - **Diagnostic bundle.** The developer settings page exports one zip with a sanitized environment, an input-free semantic action sequence, structured frontend/backend warnings and errors, runtime diagnostics, redacted log tails, extension inventory, chart health counters, playback texture/frame summaries, preview geometry, and renderer health counters; it never exports chart pixels or typed field contents. Renderer counters cover frame timings and render paths, WebGL/context state, shader failures, skin texture uploads, Canvas fallback reasons, texture-group quality, `bufferSubData`, and draw calls. Paths, raw chart metadata, and raw log payloads stay out of the bundle. Action and issue buffers are bounded to the newest session records.
-- **Logs and data.** Application logs live in `user-data/logs/`; **Settings → General → Files → Open app data folder** reveals them with the SQLite library.
+- **Logs and data.** Application logs live in `user-data/logs/`; **Settings → General → Files → Open app data folder** reveals them with the SQLite document store.
 
 ## Documentation
 

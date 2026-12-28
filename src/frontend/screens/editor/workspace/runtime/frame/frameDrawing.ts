@@ -66,6 +66,8 @@ type FrameTimeline = Pick<
 > & {
   renderRevision: number;
   selectionOverlayRevision: number;
+  rectangleSelection?: Timeline["rectangleSelection"];
+  sweepSelection?: Timeline["sweepSelection"];
   drawPlayhead(playBeat: number): void;
   gestures: Pick<
     Timeline["gestures"],
@@ -82,9 +84,23 @@ type FrameTimeline = Pick<
   >;
 };
 
+/** Return whether a timeline gesture requires a continuous editor frame loop. */
+export function timelineInteractionActive(
+  timeline: Pick<FrameTimeline, "rectangleSelection" | "sweepSelection" | "gestures">,
+): boolean {
+  const rectangle = timeline.rectangleSelection?.();
+  return Boolean(
+    timeline.gestures.drag ||
+    timeline.gestures.eventInteraction.drag ||
+    (rectangle && !rectangle.drag.awaitingEndpoint) ||
+    timeline.sweepSelection?.() ||
+    timeline.gestures.previewMarquee,
+  );
+}
+
 /** Services one editor frame paints through. */
 export interface FrameDrawingOptions {
-  audio: Pick<AudioTransport, "playing" | "duration">;
+  audio: Pick<AudioTransport, "playing" | "duration" | "rate">;
   /** True while a play request is still settling before audio reports playing. */
   playbackPending(): boolean;
   timeline: FrameTimeline;
@@ -108,6 +124,8 @@ export interface FrameDrawingOptions {
   > &
     Parameters<TrajectoryPanel["tick"]>[3];
   offsetSeconds(): number;
+  /** Authored chart-to-audio offset used to place the visible waveform. */
+  waveformOffsetSeconds?: () => number;
   updateLineInfo(): void;
   completeFirstRender(): void;
   /** Whether any authoring region currently shares the stage with the preview. */
@@ -126,15 +144,14 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
     /** Whether a panel owns the frame even without a drag. */
     active: () => Boolean(runtime.trajectoryPanel.active),
     /** Whether a gesture or panel currently needs continuous frames. */
-    interacting: () =>
-      Boolean(
-        runtime.timeline.gestures.drag ||
-        runtime.timeline.gestures.eventInteraction.drag ||
-        runtime.timeline.gestures.previewMarquee ||
+    interacting: () => {
+      return Boolean(
+        timelineInteractionActive(runtime.timeline) ||
         runtime.batchControls.active ||
         runtime.trajectoryPanel.active ||
         runtime.lineSwitcher.active,
-      ),
+      );
+    },
     /**
      * Paints the frame at `frameSeconds` and returns the playhead beat.
      *
@@ -153,13 +170,16 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
       if (refreshHud) {
         runtime.batchControls.sync();
       }
-      const beat = tempo.beat(frameSeconds);
-      if (refreshHud) {
-        runtime.updateLineInfo();
-      }
+      // The timeline and red playhead share the frame's visible projection. The
+      // exact chart clock remains available to progress/readout/navigation code.
+      const playheadSeconds = frameSeconds;
+      const playheadBeat = tempo.beat(playheadSeconds);
+      // The line-info overlay is a frame readout: its delta is defined by the
+      // previous rendered frame, so it must refresh on every painted frame.
+      runtime.updateLineInfo();
       updatePlaybackViewportOrigin(
         runtime.timeline.viewport,
-        beat,
+        playheadBeat,
         runtime.audio.playing,
         runtime.playbackPending(),
       );
@@ -172,10 +192,8 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
       runtime.timeline.gestures.previewRefresh?.();
       const selectionMs = performance.now() - selectionStarted;
       const selectionOverlayActive = Boolean(
-        runtime.timeline.gestures.drag?.kind === "rectangle" ||
-        runtime.timeline.gestures.eventInteraction.drag?.kind === "rectangle" ||
-        runtime.timeline.gestures.drag?.kind === "sweep" ||
-        runtime.timeline.gestures.eventInteraction.drag?.kind === "sweep" ||
+        runtime.timeline.rectangleSelection?.() ||
+        runtime.timeline.sweepSelection?.() ||
         runtime.timeline.gestures.previewMarquee,
       );
       runtime.realtimePreview.duration = runtime.audio.duration;
@@ -250,7 +268,7 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
             let previewMs: number | undefined;
             if (work.timeline) {
               const started = performance.now();
-              runtime.timeline.draw(beat);
+              runtime.timeline.draw(playheadBeat);
               // The viewport may have scrolled or zoomed for this frame; keep
               // the bookmark rail aligned with the field that was just painted.
               runtime.renderTimelineMarkers();
@@ -263,7 +281,9 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
                 multiEditTimelineMs = performance.now() - multiEditStarted;
               }
               const audioAnalysisStarted = performance.now();
-              runtime.audioAnalysis.draw(runtime.offsetSeconds());
+              runtime.audioAnalysis.draw({
+                audioOffsetSeconds: runtime.waveformOffsetSeconds?.() ?? runtime.offsetSeconds(),
+              });
               audioAnalysisMs = performance.now() - audioAnalysisStarted;
               timelineMs = performance.now() - started;
             }
@@ -274,8 +294,8 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
               runtime.selectionOverlay.draw();
             }
             if (work.playhead) {
-              runtime.timeline.drawPlayhead(beat);
-              runtime.timelineOverview.draw(frameSeconds);
+              runtime.timeline.drawPlayhead(playheadBeat);
+              runtime.timelineOverview.draw(playheadSeconds);
             }
             if (
               work.preview &&
@@ -308,6 +328,8 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
                   documentRevision:
                     viewChart === viewSession.chart ? viewSession.contentRevision : undefined,
                   effectTime: request.now / 1000,
+                  playing: runtime.audio.playing,
+                  playbackRate: runtime.audio.rate,
                 },
               );
               runtime.realtimePreview.visible = visible;
@@ -346,7 +368,7 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
       }
       runtime.completeFirstRender();
 
-      return beat;
+      return playheadBeat;
     },
   };
 }

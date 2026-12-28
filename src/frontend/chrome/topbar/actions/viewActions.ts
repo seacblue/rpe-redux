@@ -11,6 +11,7 @@ import { editorRate, editorSeekBeat } from "../../../../core/edit/state/publishe
 import { requestInput, requestSelect } from "../../../overlays/modals/prompts.ts";
 import { t } from "../../../../i18n/index.ts";
 import { SHORTCUT_CATEGORIES } from "../../../../core/shortcuts/categories.ts";
+import { togglePreservePitch } from "../../transport/pitchPolicy.ts";
 
 /**
  * The transport actions.
@@ -113,6 +114,21 @@ export function registerViewActions() {
     }),
     toolbar.register({
       kind: "action",
+      id: "playback.togglePitch",
+      group: "playback",
+      order: 121,
+      icon: "rate",
+      label: "shortcuts.editor.togglePitch",
+      tooltip: "settings.field.preserve-pitch.label",
+      toolbar: false,
+      shortcuts: [],
+      shortcutCategory: SHORTCUT_CATEGORIES.editorPlayback,
+      shortcutKeywords: "shortcuts.keywords.togglePitch",
+      shortcutScope: "workspace",
+      run: togglePreservePitch,
+    }),
+    toolbar.register({
+      kind: "action",
       id: "view.resetCamera",
       group: "workspace",
       order: 140,
@@ -150,6 +166,7 @@ export function registerViewActions() {
       tooltip: "shortcuts.editor.showNotes",
       shortcuts: [{ key: "Q", modifiers: ["CTRL", "SHIFT"] }],
       shortcutCategory: SHORTCUT_CATEGORIES.editorPlayback,
+      shortcutKeywords: "shortcuts.keywords.showNotes",
       shortcutScope: "editor",
       run: () => editorChromeCommands()?.view.toggleRegion("showNotes"),
     }),
@@ -163,6 +180,7 @@ export function registerViewActions() {
       tooltip: "shortcuts.editor.showEvents",
       shortcuts: [{ key: "W", modifiers: ["CTRL", "SHIFT"] }],
       shortcutCategory: SHORTCUT_CATEGORIES.editorPlayback,
+      shortcutKeywords: "shortcuts.keywords.showEvents",
       shortcutScope: "editor",
       run: () => editorChromeCommands()?.view.toggleRegion("showEvents"),
     }),
@@ -176,6 +194,7 @@ export function registerViewActions() {
       tooltip: "shortcuts.editor.showPreview",
       shortcuts: [{ key: "E", modifiers: ["CTRL", "SHIFT"] }],
       shortcutCategory: SHORTCUT_CATEGORIES.editorPlayback,
+      shortcutKeywords: "shortcuts.keywords.showPreview",
       shortcutScope: "editor",
       run: () => editorChromeCommands()?.view.toggleStagePreview(),
     }),
@@ -189,6 +208,7 @@ export function registerViewActions() {
       tooltip: "shortcuts.editor.toggleNotesEvents",
       shortcuts: [{ key: "R", modifiers: ["CTRL", "SHIFT"] }],
       shortcutCategory: SHORTCUT_CATEGORIES.editorPlayback,
+      shortcutKeywords: "shortcuts.keywords.toggleNotesEvents",
       shortcutScope: "editor",
       run: () => editorChromeCommands()?.view.toggleRegions(),
     }),

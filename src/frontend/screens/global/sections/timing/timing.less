@@ -1,8 +1,38 @@
-// Timing Inspector surfaces: the timing-point list and the property form.
-//
-// The compact page is a split inspector page; its two faces use the shared
-// inspector page content layer, so this sheet only sizes the timing surfaces
-// inside that layer.
+// Timing Inspector surfaces: the compact timing table and its drill-down form.
+// The page owns one scrolling InspectorPage and swaps list/detail faces without
+// reserving a second stacked column for the editor.
+
+.global-timing-page {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.global-timing-detail-page {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.global-timing-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--edge-divider);
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-weight: 600;
+}
+
+.global-timing-detail-back {
+  flex: none;
+}
 
 .global-timing-workspace {
   display: flex;
@@ -21,35 +51,7 @@
   gap: var(--space-1);
   width: 100%;
   min-height: 0;
-  padding: var(--space-2);
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-control);
-  background: var(--surface-muted);
-}
-
-.global-timing-offset {
-  width: 100%;
-  text-align: left;
-  cursor: var(--app-cursor-pointer);
-
-  span {
-    color: var(--foreground);
-    font-size: var(--type-body);
-  }
-
-  strong {
-    color: var(--foreground);
-    font-size: var(--type-body);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
-}
-
-.global-timing-divider {
-  flex: none;
-  height: 1px;
-  margin: var(--space-1) var(--space-2);
-  background: var(--edge-divider);
+  padding: 0;
 }
 
 .global-timing-list-shell {
@@ -64,7 +66,7 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   width: 100%;
   min-height: 0;
   overflow: auto;
@@ -73,17 +75,39 @@
   background: transparent;
 }
 
+.global-timing-bpm-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  width: 100%;
+  min-height: 0;
+}
+
 .global-timing-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: var(--control-height);
-  padding: var(--space-2);
+  gap: var(--space-1);
+  width: 100%;
+  min-height: calc(30px * var(--ui-scale, 1));
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: left;
+  color: var(--foreground);
+  font-size: var(--type-body);
+  cursor: var(--app-cursor-pointer);
+  transition:
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease;
 }
 
 .global-timing-row-time {
+  flex: 1;
+  min-width: 0;
   font-size: var(--type-body);
+  line-height: var(--line-label);
   font-variant-numeric: tabular-nums;
 }
 
@@ -93,6 +117,7 @@
   gap: var(--space-2);
   color: var(--foreground);
   font-size: var(--type-body);
+  line-height: var(--line-label);
   font-variant-numeric: tabular-nums;
 
   small {

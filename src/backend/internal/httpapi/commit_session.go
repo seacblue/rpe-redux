@@ -1,4 +1,4 @@
-// Streaming commit sessions for the library. A large chart is uploaded in
+// Streaming commit sessions for the project. A large chart is uploaded in
 // bounded chunks to a temporary file, then committed through the existing store
 // boundary so the 64 MiB JSON request cap never applies to the chart payload.
 
@@ -29,7 +29,11 @@ const (
 	commitSessionTTL = time.Hour
 	// commitCopyBuffer bounds one disk write.
 	commitCopyBuffer = 1 << 20
+	// maxCommitSessions bounds concurrent in-flight staging directories.
+	maxCommitSessions = 16
 )
+
+var errTooManyCommitSessions = errors.New("too many concurrent commit sessions")
 
 // beginCommitRequest is the POST /commit/begin body. The chart itself arrives
 // through the following chunk requests.
@@ -80,11 +84,11 @@ func newCommitSessionID() (string, error) {
 	return hex.EncodeToString(value[:]), nil
 }
 
-// stagingDirName is the folder beside the library that holds in-flight uploads.
+// stagingDirName is the folder beside the project that holds in-flight uploads.
 const stagingDirName = "commit-staging"
 
 // commitStagingRoot returns the directory that keeps in-flight uploads beside
-// the library database, or an empty string when the database path is unknown.
+// the project database, or an empty string when the database path is unknown.
 func commitStagingRoot(dbPath string) string {
 	if dbPath == "" {
 		return ""
@@ -94,7 +98,7 @@ func commitStagingRoot(dbPath string) string {
 
 // setStagingRoot sets the directory that holds in-flight upload folders.
 //
-// The library directory is preferred over the system temp directory because a
+// The project directory is preferred over the system temp directory because a
 // packaged application can run under an account that cannot create entries in
 // `%TEMP%`; a commit would then fail before a single byte of the chart arrived.
 func (m *commitSessionManager) setStagingRoot(dir string) {
@@ -113,11 +117,17 @@ func (m *commitSessionManager) stagingRoot() string {
 
 // begin creates one temp folder and registers a session for it.
 //
-// The library directory is tried first, then the system temp directory. The
+// The project directory is tried first, then the system temp directory. The
 // error names the directory that was rejected so a permission problem is
 // diagnosable from the log instead of reading as a bare 500.
 func (m *commitSessionManager) begin(projectID string, request beginCommitRequest) (*commitSession, error) {
 	m.sweep(time.Now().Add(-commitSessionTTL))
+	m.mu.Lock()
+	active := len(m.sessions)
+	m.mu.Unlock()
+	if active >= maxCommitSessions {
+		return nil, errTooManyCommitSessions
+	}
 	id, err := newCommitSessionID()
 	if err != nil {
 		return nil, err
@@ -164,6 +174,11 @@ func (m *commitSessionManager) begin(projectID string, request beginCommitReques
 		created:   time.Now(),
 	}
 	m.mu.Lock()
+	if len(m.sessions) >= maxCommitSessions {
+		m.mu.Unlock()
+		_ = os.RemoveAll(dir)
+		return nil, errTooManyCommitSessions
+	}
 	m.sessions[id] = session
 	m.mu.Unlock()
 	return session, nil
@@ -235,6 +250,9 @@ func (m *commitSessionManager) sweep(cutoff time.Time) {
 
 // handleBeginCommit starts a streamed commit session.
 func (a *API) handleBeginCommit(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	var request beginCommitRequest
 	if err := decodeBody(r, &request); err != nil {
 		badJSON(w)
@@ -247,6 +265,10 @@ func (a *API) handleBeginCommit(w http.ResponseWriter, r *http.Request) {
 	}
 	session, err := a.commitSessions.begin(projectID, request)
 	if err != nil {
+		if errors.Is(err, errTooManyCommitSessions) {
+			writeError(w, http.StatusTooManyRequests, "too_many_sessions", "too many concurrent commit sessions")
+			return
+		}
 		log.Printf("commit session unavailable for %s: %v", projectID, err)
 		writeError(w, http.StatusInternalServerError, "session_unavailable", "the commit session could not be created")
 		return
@@ -256,6 +278,9 @@ func (a *API) handleBeginCommit(w http.ResponseWriter, r *http.Request) {
 
 // handleCommitChunk appends one raw chart chunk to the session's temp file.
 func (a *API) handleCommitChunk(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	projectID := r.PathValue("id")
 	session, ok := a.commitSessions.lookup(r.PathValue("sessionId"), projectID)
 	if !ok {
@@ -320,6 +345,9 @@ func (a *API) handleCommitChunk(w http.ResponseWriter, r *http.Request) {
 
 // handleCommitFinish validates the completed chart and commits it atomically.
 func (a *API) handleCommitFinish(w http.ResponseWriter, r *http.Request) {
+	if !a.requireInternalWrite(w, r) {
+		return
+	}
 	session, ok := a.commitSessions.take(r.PathValue("sessionId"), r.PathValue("id"))
 	if !ok {
 		writeError(w, http.StatusNotFound, "session_not_found", "the commit session does not exist")
@@ -385,5 +413,5 @@ func (a *API) handleCommitFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_commit", "the chart could not be committed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"project": project})
+	writeJSON(w, http.StatusOK, map[string]any{"document": project})
 }

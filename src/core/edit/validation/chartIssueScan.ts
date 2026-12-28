@@ -1,4 +1,4 @@
-﻿/**
+/**
  * The pure chart issue scan: structural range checks plus the density estimate.
  *
  * A worker runs this over a chart snapshot, so nothing here reaches editor
@@ -25,6 +25,7 @@ import type { ChartIssueKind, ChartIssueSeverity } from "./chartIssueTypes.ts";
 import { chartIssueKindDefinition } from "./chartIssueTypes.ts";
 import { eventOverlapPairs } from "./eventOverlap.ts";
 import { scanNoteDensity, type NoteDensityOptions } from "./noteDensityScan.ts";
+import { missingChartResources } from "../../global/document/resources.ts";
 
 /** Which checks one scan runs. */
 export interface ChartIssueScanOptions {
@@ -43,6 +44,17 @@ function checkEnabled(options: ChartIssueScanOptions, kind: ChartIssueKind): boo
 export interface ChartIssueScanInput {
   chart: Chart;
   options: ChartIssueScanOptions;
+  /**
+   * Asset availability from the mounted document. When present, the same scan
+   * also runs the missing-resource check; when absent, that check is skipped.
+   */
+  resourceContext?: ChartIssueScanResourceContext;
+}
+
+/** Asset availability used by the missing-resource check. */
+export interface ChartIssueScanResourceContext {
+  readonly assets: ReadonlyMap<string, Uint8Array>;
+  readonly chartName: string;
 }
 
 /** One scan result. */
@@ -56,7 +68,7 @@ export interface ChartIssueScanResult {
 export interface ScannedIssue {
   kind: ChartIssueKind;
   severity: ChartIssueSeverity;
-  target: "event" | "hold" | "note" | "line";
+  target: "event" | "hold" | "note" | "line" | "resource";
   id: string;
   lineIndex: number;
   lineId: string;
@@ -76,6 +88,8 @@ export interface ScannedIssue {
   beat: number;
   endBeat: number;
   peak?: number;
+  resourceName?: string;
+  resourceKind?: "image" | "audio" | "other";
 }
 
 /** A malformed range found on one line, before its chart context is added. */
@@ -175,6 +189,38 @@ export function scanChartIssues(input: ChartIssueScanInput): ChartIssueScanResul
       left.firstEventIndex - right.firstEventIndex ||
       left.secondEventIndex - right.secondEventIndex,
   );
+  if (checkEnabled(input.options, "missing-resource") && input.resourceContext) {
+    for (const resource of missingChartResources(
+      chart,
+      input.resourceContext.assets,
+      input.resourceContext.chartName,
+    )) {
+      issues.push({
+        kind: "missing-resource",
+        severity: chartIssueKindDefinition("missing-resource").severity,
+        target: "resource",
+        id: `missing-resource:${resource.name}`,
+        lineIndex: -1,
+        lineId: "",
+        lineName: "",
+        layer: -1,
+        extended: false,
+        track: "",
+        firstEventIndex: -1,
+        secondEventIndex: -1,
+        firstEventId: "",
+        secondEventId: "",
+        startTime: [0, 0, 1],
+        endTime: [0, 0, 1],
+        startSeconds: 0,
+        endSeconds: 0,
+        beat: 0,
+        endBeat: 0,
+        resourceName: resource.name,
+        resourceKind: resource.kind,
+      });
+    }
+  }
   return { issues, densityPeak };
 }
 

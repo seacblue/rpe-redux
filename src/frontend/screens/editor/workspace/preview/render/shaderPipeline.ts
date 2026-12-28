@@ -26,6 +26,7 @@ import {
 } from "../../../canvas/webgl.ts";
 import { VERTEX_SOURCE, fragmentSource } from "./shaderSource.ts";
 import { normalizeUniformValue, shaderDefaults } from "./shaderUniforms.ts";
+import { errorMessage } from "../../../../../../core/utils/errors.ts";
 
 /** Upper bound for the shader render target's device-pixel width. */
 export const SHADER_MAX_TEXTURE_WIDTH = 1920;
@@ -85,6 +86,23 @@ export interface ShaderRect {
 export interface ShaderPass {
   shader: string;
   values?: unknown;
+  sourceName?: string;
+  global?: boolean;
+  runtimePassId?: string;
+  /** Optional semantic layer selector backed by the preview mask atlas. */
+  mask?: {
+    readonly key: string;
+    readonly atlas: "layers" | "note-fields";
+    readonly selection: readonly [number, number, number, number];
+  };
+}
+
+/** Per-frame chart transport data supplied to runtime shader uniforms. */
+export interface ShaderRuntimeFrame {
+  /** Current chart beat at the rendered frame time. */
+  readonly beat: number;
+  readonly playing: boolean;
+  readonly rate: number;
 }
 
 /** One shader source to compile ahead of a render pass. */
@@ -132,11 +150,27 @@ const BUILTIN_UNIFORM_NAMES = new Set([
   "u_texture",
   "u_time",
   "time",
+  "u_chartSeconds",
+  "u_beat",
+  "u_playing",
+  "u_playbackRate",
   "screenSize",
   "rpenSurfaceSize",
   "resolution",
   "rpeRectMin",
   "rpeRectMax",
+  "u_layerMask",
+  "u_layerMaskSelection",
+  "u_noteFieldMask",
+  "u_noteFieldMaskSelection",
+]);
+const DYNAMIC_UNIFORM_NAMES = new Set([
+  "u_time",
+  "time",
+  "u_chartSeconds",
+  "u_beat",
+  "u_playing",
+  "u_playbackRate",
 ]);
 
 /** The optional completion-status query from KHR_parallel_shader_compile. */
@@ -209,6 +243,8 @@ export class ShaderPipeline {
   private uploadedRevision?: number | null;
   private uploadedWidth?: number;
   private uploadedHeight?: number;
+  private maskTexture: WebGLTexture | null;
+  private noteFieldMaskTexture: WebGLTexture | null;
   /** Sources the current chart wants; everything else is released on retain. */
   private wantedSources = new Set<string>();
   /** Sources queued or waiting for their idle compile turn. */
@@ -228,6 +264,8 @@ export class ShaderPipeline {
   private compositeOverlayUniform: WebGLUniformLocation | null = null;
   /** Upload work from the most recent render call, exposed to frame diagnostics. */
   readonly lastFrameMetrics: ShaderFrameMetrics = { sourceUploadMs: 0, overlayUploadMs: 0 };
+  /** True when the most recent render composited `globalOverlayCanvas` into a global pass. */
+  lastGlobalOverlayComposited = false;
 
   /** Releases every GL object this pipeline created. */
   dispose(): void {
@@ -250,8 +288,11 @@ export class ShaderPipeline {
     this.uploadedHeight = 0;
     this.textureWidth = 0;
     this.textureHeight = 0;
+    this.lastGlobalOverlayComposited = false;
     this.sourceTexture =
       this.overlayTexture =
+      this.maskTexture =
+      this.noteFieldMaskTexture =
       this.pingTexture =
       this.pongTexture =
       this.framebuffer =
@@ -274,6 +315,8 @@ export class ShaderPipeline {
     this.programs = new Map();
     this.sourceTexture = null;
     this.overlayTexture = null;
+    this.maskTexture = null;
+    this.noteFieldMaskTexture = null;
     this.pingTexture = null;
     this.pongTexture = null;
     this.framebuffer = null;
@@ -308,6 +351,7 @@ export class ShaderPipeline {
     this.uploadedRevision = null;
     this.uploadedWidth = 0;
     this.uploadedHeight = 0;
+    this.lastGlobalOverlayComposited = false;
     this.lastError = null;
   }
 
@@ -378,12 +422,16 @@ export class ShaderPipeline {
     this.buffer = createCornerBuffer(gl, FULLSCREEN_QUAD);
     this.sourceTexture = gl.createTexture();
     this.overlayTexture = gl.createTexture();
+    this.maskTexture = gl.createTexture();
+    this.noteFieldMaskTexture = gl.createTexture();
     this.pingTexture = gl.createTexture();
     this.pongTexture = gl.createTexture();
     this.framebuffer = gl.createFramebuffer();
     for (const texture of [
       this.sourceTexture,
       this.overlayTexture,
+      this.maskTexture,
+      this.noteFieldMaskTexture,
       this.pingTexture,
       this.pongTexture,
     ]) {
@@ -422,6 +470,8 @@ export class ShaderPipeline {
       for (const texture of [
         this.sourceTexture,
         this.overlayTexture,
+        this.maskTexture,
+        this.noteFieldMaskTexture,
         this.pingTexture,
         this.pongTexture,
       ]) {
@@ -442,6 +492,8 @@ export class ShaderPipeline {
     this.programs.clear();
     this.sourceTexture = null;
     this.overlayTexture = null;
+    this.maskTexture = null;
+    this.noteFieldMaskTexture = null;
     this.pingTexture = null;
     this.pongTexture = null;
     this.framebuffer = null;
@@ -454,6 +506,7 @@ export class ShaderPipeline {
     this.uploadedHeight = 0;
     this.textureWidth = 0;
     this.textureHeight = 0;
+    this.lastGlobalOverlayComposited = false;
     this.compositeProgram = null;
     this.compositePosition = -1;
     this.compositeTexCoord = -1;
@@ -590,7 +643,7 @@ export class ShaderPipeline {
     try {
       program = linkProgram(gl, this.vertexSource(), fragmentSource(source, this.webgl2));
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = errorMessage(error);
       this.failedSources.add(key);
       recordShaderCompile("preview", false);
       return null;
@@ -675,7 +728,7 @@ export class ShaderPipeline {
     try {
       return this.record(source, program);
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = errorMessage(error);
       this.failedSources.add(source);
       this.gl?.deleteProgram(program);
       return null;
@@ -739,7 +792,7 @@ export class ShaderPipeline {
       }
       return program;
     } catch (error) {
-      this.lastError = error instanceof Error ? error.message : String(error);
+      this.lastError = errorMessage(error);
       gl.deleteProgram(program);
       return null;
     } finally {
@@ -760,12 +813,16 @@ export class ShaderPipeline {
     sourceCanvas: HTMLCanvasElement,
     width: number,
     height: number,
+    premultiplyAlpha = false,
   ): boolean {
     const gl = this.gl;
     if (!gl || !texture) {
       return false;
     }
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    if (premultiplyAlpha) {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    }
     try {
       gl.bindTexture(gl.TEXTURE_2D, texture);
       if (sourceCanvas.width === width && sourceCanvas.height === height) {
@@ -792,12 +849,16 @@ export class ShaderPipeline {
       if (!stagingContext) {
         return false;
       }
-      // The source draw covers the entire staging surface, including transparent
-      // pixels, so clearing it first would be a redundant full-canvas pass.
+      // Clear before drawing because `sourceStaging` is shared between opaque
+      // source uploads and transparent overlay uploads of different sizes.
+      stagingContext.clearRect(0, 0, width, height);
       stagingContext.drawImage(sourceCanvas, 0, 0, width, height);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, staging);
       return true;
     } finally {
+      if (premultiplyAlpha) {
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      }
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     }
   }
@@ -843,6 +904,8 @@ export class ShaderPipeline {
     height: number,
     rect: ShaderRect | null,
     resolution?: number[],
+    maskSelection?: readonly number[],
+    runtimeFrame?: ShaderRuntimeFrame | null,
   ): void {
     const gl = this.context();
     const provided: Record<string, unknown> = isUniformValues(values)
@@ -859,7 +922,7 @@ export class ShaderPipeline {
         normalized = normalized[0];
       }
       const type = result.types.get(name);
-      const cacheable = name !== "u_time" && name !== "time";
+      const cacheable = !DYNAMIC_UNIFORM_NAMES.has(name);
       if (cacheable && (typeof normalized === "number" || Array.isArray(normalized))) {
         const previous = result.uniformCache.get(name);
         const equal =
@@ -893,8 +956,16 @@ export class ShaderPipeline {
       }
     };
     set("u_texture", 0);
+    set("u_layerMask", 1);
+    set("u_layerMaskSelection", maskSelection ?? [0, 0, 0, 0]);
+    set("u_noteFieldMask", 2);
+    set("u_noteFieldMaskSelection", maskSelection ?? [0, 0, 0, 0]);
     set("u_time", provided.u_time ?? provided.time ?? seconds);
     set("time", provided.time ?? provided.u_time ?? seconds);
+    set("u_chartSeconds", seconds);
+    set("u_beat", runtimeFrame?.beat ?? 0);
+    set("u_playing", runtimeFrame?.playing === true ? 1 : 0);
+    set("u_playbackRate", runtimeFrame?.rate ?? 1);
     const screenSize = result.builtin
       ? (resolution ?? [PREVIEW_LOGICAL_SIZE.width, PREVIEW_LOGICAL_SIZE.height])
       : rect
@@ -993,6 +1064,10 @@ export class ShaderPipeline {
     height: number,
     rect: ShaderRect,
     resolution: number[],
+    maskTexture: WebGLTexture | null,
+    noteFieldMaskTexture: WebGLTexture | null,
+    maskSelection?: readonly number[],
+    runtimeFrame?: ShaderRuntimeFrame | null,
   ): void {
     const gl = this.context();
     gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
@@ -1014,7 +1089,22 @@ export class ShaderPipeline {
     }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, inputTexture);
-    this.setUniforms(result, values, seconds, width, height, rect, resolution);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, maskTexture);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, noteFieldMaskTexture);
+    gl.activeTexture(gl.TEXTURE0);
+    this.setUniforms(
+      result,
+      values,
+      seconds,
+      width,
+      height,
+      rect,
+      resolution,
+      maskSelection,
+      runtimeFrame,
+    );
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -1041,6 +1131,8 @@ export class ShaderPipeline {
       targetCanvas.height = height;
       this.resizeTexture(this.sourceTexture, width, height);
       this.resizeTexture(this.overlayTexture, width, height);
+      this.resizeTexture(this.maskTexture, width, height);
+      this.resizeTexture(this.noteFieldMaskTexture, width, height);
       this.resizeTexture(this.pingTexture, width, height);
       this.resizeTexture(this.pongTexture, width, height);
       this.textureWidth = width;
@@ -1094,10 +1186,15 @@ export class ShaderPipeline {
     inputLayer?: ShaderInputLayer | null,
     textureLimit?: { width: number; height: number } | null,
     frameSize?: ShaderFrameSize | null,
+    maskCanvas?: HTMLCanvasElement | null,
+    noteFieldMaskCanvas?: HTMLCanvasElement | null,
+    globalOverlayCanvas?: HTMLCanvasElement | null,
+    runtimeFrame?: ShaderRuntimeFrame | null,
   ): boolean {
     renderProfileMark("preview.shader.render.start");
     this.lastFrameMetrics.sourceUploadMs = 0;
     this.lastFrameMetrics.overlayUploadMs = 0;
+    this.lastGlobalOverlayComposited = false;
     if (!passes.length || !targetCanvas || !this.ensure(targetCanvas)) {
       renderProfileMark("preview.shader.render.end");
       return false;
@@ -1124,6 +1221,13 @@ export class ShaderPipeline {
       height: displayHeight,
       scale: 1,
     };
+    const hasMaskPass = passes.some((pass) => pass.mask !== undefined);
+    if (hasMaskPass && maskCanvas && this.maskTexture) {
+      this.uploadCanvas(this.maskTexture, maskCanvas, width, height);
+    }
+    if (hasMaskPass && noteFieldMaskCanvas && this.noteFieldMaskTexture) {
+      this.uploadCanvas(this.noteFieldMaskTexture, noteFieldMaskCanvas, width, height);
+    }
     const rect = shaderViewport(view, displayWidth, displayHeight);
     const resolution = [view.width / (view.scale || 1), view.height / (view.scale || 1)];
     const canReuseUpload =
@@ -1212,7 +1316,13 @@ export class ShaderPipeline {
     } else if (overlayCanvas) {
       renderProfileMark("preview.shader.overlay-upload.start");
       const overlayStarted = performance.now();
-      const uploadedOverlay = this.uploadCanvas(this.overlayTexture, overlayCanvas, width, height);
+      const uploadedOverlay = this.uploadCanvas(
+        this.overlayTexture,
+        overlayCanvas,
+        width,
+        height,
+        true,
+      );
       const uploadMs = performance.now() - overlayStarted;
       this.lastFrameMetrics.overlayUploadMs = uploadMs;
       recordShaderOverlayUpload("preview", uploadMs);
@@ -1248,8 +1358,30 @@ export class ShaderPipeline {
         usable.push({ pass, program });
       }
     }
+    let globalOverlayComposited = false;
     for (let index = 0; index < usable.length; index++) {
       const { pass, program } = usable[index];
+      // Composite the game-UI overlay right before the first global pass so
+      // non-global passes affect only the playfield while global passes still
+      // transform the HUD above notes and judge lines.
+      if (
+        pass.global &&
+        !globalOverlayComposited &&
+        globalOverlayCanvas &&
+        this.overlayTexture &&
+        input &&
+        output
+      ) {
+        if (
+          this.uploadCanvas(this.overlayTexture, globalOverlayCanvas, width, height, true) &&
+          this.drawCompositeQuad(input, this.overlayTexture, output, width, height)
+        ) {
+          input = output;
+          output = output === this.pingTexture ? this.pongTexture : this.pingTexture;
+          globalOverlayComposited = true;
+          this.lastGlobalOverlayComposited = true;
+        }
+      }
       const final = index === usable.length - 1;
       const framebuffer = final ? null : this.framebuffer;
       if (!final) {
@@ -1266,6 +1398,10 @@ export class ShaderPipeline {
         height,
         rect,
         resolution,
+        this.maskTexture,
+        this.noteFieldMaskTexture,
+        pass.mask?.selection,
+        runtimeFrame,
       );
       rendered++;
       if (!final) {

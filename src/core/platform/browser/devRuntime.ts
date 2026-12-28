@@ -14,6 +14,9 @@ export interface BrowserDevRuntime {
   readonly ports: RuntimePorts;
   readonly preferenceToken: string | null;
   readonly preferenceHeader: string;
+  readonly mcpToken?: string | null;
+  readonly mcpBridgePath?: string | null;
+  readonly mcpClientToken?: string | null;
 }
 
 /** Return the injected browser-development settings, or null in a product page. */

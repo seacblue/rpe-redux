@@ -28,6 +28,7 @@ function titleTerms(key: string, titles: ShortcutSearchTitles): string[] {
 export function shortcutSearchTerms(view: ShortcutView, titles: ShortcutSearchTitles): string[] {
   return [
     ...titleTerms(view.title, titles),
+    ...(view.keywords ? titleTerms(view.keywords, titles) : []),
     ...view.bindings.map(displayText),
     ...view.defaults.map(displayText),
   ];

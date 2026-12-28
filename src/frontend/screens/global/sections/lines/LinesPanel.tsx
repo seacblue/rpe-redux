@@ -64,8 +64,6 @@ export function LinesPanel({
     (runtime) => runtime.ui.linePanel,
     null as LinePanelSnapshot | null,
   );
-  const textureTriggerRef = useRef<HTMLButtonElement>(null);
-  const [textureBrowserOpen, setTextureBrowserOpen] = useState(false);
   const [lineView, setLineView] = useState<LineInspectorView>("lines");
   const layout: GlobalView = "list";
   const [collapsedLineGroups, setCollapsedLineGroups] = useState<ReadonlySet<string>>(
@@ -134,15 +132,6 @@ export function LinesPanel({
     });
   };
 
-  const changeTextureBrowser = (open: boolean) => {
-    setTextureBrowserOpen(open);
-    if (!open) {
-      requestAnimationFrame(() => {
-        textureTriggerRef.current?.focus({ preventScroll: true });
-      });
-    }
-  };
-
   const changeLineSelection = (ids: ReadonlySet<string>) => {
     // Read the session's current chart rather than the render snapshot: a drop
     // commits a reorder immediately before it reports the moved block, so the
@@ -175,9 +164,6 @@ export function LinesPanel({
       lineView={lineView}
       onLineViewChange={setLineView}
       treeLayout={layout}
-      textureBrowserOpen={textureBrowserOpen}
-      textureTriggerRef={textureTriggerRef}
-      onTextureBrowserOpen={changeTextureBrowser}
       showTitle={showTitle}
       variant={variant}
     />

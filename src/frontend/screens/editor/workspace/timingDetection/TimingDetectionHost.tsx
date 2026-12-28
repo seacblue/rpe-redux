@@ -6,9 +6,13 @@
  * the current song, runs the worker analysis, and commits the measured fixed
  * BPM, or shows the detector's "not found" answer when no pulse is clear.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal } from "../../../../../design/components/modal/Modal.tsx";
 import { Button } from "../../../../../design/components/button/Button.tsx";
+import {
+  reportValidationIssues,
+  type ValidationIssue,
+} from "../../../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { Chart } from "../../../../../core/global/chart/chart.ts";
 import {
@@ -35,6 +39,7 @@ import {
   subscribeTimingDetectionAudio,
   subscribeTimingDetectionRequest,
 } from "./timingDetectionState.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 /** Resolve the song bytes/URL the open chart names, if the editor has them. */
 async function chartAudio(runtime: EditorRuntime, chart: Chart): Promise<AudioBuffer | null> {
@@ -75,6 +80,8 @@ export function TimingDetectionHost() {
   const [bpm, setBpm] = useState("");
   const [offset, setOffset] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const bpmInput = useRef<HTMLInputElement | null>(null);
+  const offsetInput = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!request || !runtime) {
@@ -126,7 +133,7 @@ export function TimingDetectionHost() {
         setStatus("ready");
       } catch (failure) {
         if (active) {
-          setError(failure instanceof Error ? failure.message : String(failure));
+          setError(errorMessage(failure));
           setStatus("error");
         }
       }
@@ -140,9 +147,26 @@ export function TimingDetectionHost() {
   if (!request) {
     return null;
   }
-  const canApply = status === "ready" && parseTimingDraft(bpm, offset) !== null;
-  const apply = () => {
-    if (!runtime) {
+  const apply = (anchor: HTMLElement) => {
+    if (!runtime || status !== "ready") {
+      return;
+    }
+    const issues: ValidationIssue[] = [];
+    const numericBpm = Number(bpm);
+    if (!bpm.trim() || !Number.isFinite(numericBpm) || numericBpm <= 0) {
+      issues.push({
+        control: bpmInput.current,
+        message: translate("editorPanels.timingDetection.bpmInvalid"),
+      });
+    }
+    const numericOffset = Number(offset);
+    if (!offset.trim() || !Number.isFinite(numericOffset)) {
+      issues.push({
+        control: offsetInput.current,
+        message: translate("editorPanels.timingDetection.offsetInvalid"),
+      });
+    }
+    if (reportValidationIssues(anchor, issues)) {
       return;
     }
     try {
@@ -167,9 +191,10 @@ export function TimingDetectionHost() {
       runtime.providers.playback.playback.seek(Math.max(0, applied.seekMs / 1000), true);
       closeTimingDetection();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     }
   };
+  const applyIncomplete = parseTimingDraft(bpm, offset) === null;
   return (
     <Modal
       open
@@ -183,7 +208,12 @@ export function TimingDetectionHost() {
           <Button variant="outlined" onClick={closeTimingDetection}>
             {translate("editorPanels.timingDetection.cancel")}
           </Button>
-          <Button variant="solid" disabled={!canApply} onClick={apply}>
+          <Button
+            variant="solid"
+            disabled={status !== "ready"}
+            data-validation-state={applyIncomplete ? "incomplete" : undefined}
+            onClick={(event) => apply(event.currentTarget)}
+          >
             {translate(applyTimingLabelKey(chart))}
           </Button>
         </>
@@ -195,6 +225,8 @@ export function TimingDetectionHost() {
         error={error}
         bpm={bpm}
         offset={offset}
+        bpmInputRef={bpmInput}
+        offsetInputRef={offsetInput}
         onBpm={setBpm}
         onOffset={setOffset}
         onPickAudio={() => void documents.pickMusic()}

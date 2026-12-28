@@ -1,5 +1,6 @@
 /** Observable lifecycle and action contributions for background operations. */
 import { Contributions } from "./contributions.ts";
+import { errorMessage } from "../utils/errors.ts";
 
 /** Lifecycle of a retained background operation. */
 export type LongTaskStatus = "running" | "cancelling" | "completed" | "failed" | "cancelled";
@@ -167,7 +168,7 @@ export function startLongTask(options: {
       (error: unknown) =>
         change(id, {
           status: controller.signal.aborted ? "cancelled" : "failed",
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
           finishedAt: Date.now(),
         }),
     )

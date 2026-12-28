@@ -16,6 +16,17 @@ import { EVENT_TRACKS, isNoteType } from "./chartVocabulary.ts";
 import { CONTROL_TRACKS } from "./chartTracks.ts";
 import type { Chart, JudgeLine, JudgeLineEvent, JudgeLineNote, LineEventValue } from "./chart.ts";
 
+/**
+ * Whether a value is a stored cubic Bézier control-point set.
+ *
+ * The chart stores `[x1, y1, x2, y2]` and evaluates it only while `bezier` is
+ * truthy. Edits that write control points use this rule instead of restating it,
+ * so a batch edit and the chart gate cannot disagree.
+ */
+export function isBezierPoints(value: unknown): value is number[] {
+  return Array.isArray(value) && value.length === 4 && value.every(Number.isFinite);
+}
+
 /** Return a stable signature for an object's beat range when either endpoint is negative. */
 function negativeBeatSignature(item: { startTime?: unknown; endTime?: unknown }): string | null {
   if (!isBeat(item.startTime) || !isBeat(item.endTime)) {
@@ -226,7 +237,7 @@ function assertNewLineNegativeBeats(
 }
 
 /** Whether one event endpoint follows the track's value type. */
-function validEventValue(entry: LineEventValue, type: string): boolean {
+export function validEventValue(entry: LineEventValue, type: string): boolean {
   if (type === "textEvents") {
     return typeof entry === "string";
   }
@@ -336,12 +347,7 @@ export function assertEventStructure(
       }),
     );
   }
-  if (
-    current.bezier &&
-    (!Array.isArray(current.bezierPoints) ||
-      current.bezierPoints.length !== 4 ||
-      !current.bezierPoints.every(Number.isFinite))
-  ) {
+  if (current.bezier && !isBezierPoints(current.bezierPoints)) {
     throw new Error(t("model.chart.invalidBezierPoints", { path: `${trackPath}[${index}]` }));
   }
 }
@@ -396,6 +402,31 @@ export function assertJudgeLineFields(line: JudgeLine, lineIndex: number): void 
   }
   if (line.bpmfactor !== undefined && (!Number.isFinite(line.bpmfactor) || line.bpmfactor <= 0)) {
     throw new Error(t("model.chart.bpmFactorPositive", { path }));
+  }
+  if (
+    line.zOrder !== undefined &&
+    (typeof line.zOrder !== "number" || !Number.isFinite(line.zOrder))
+  ) {
+    throw new Error(t("model.validation.mustBeFiniteNumber", { target: `${path}.zOrder` }));
+  }
+  if (
+    line.isCover !== undefined &&
+    (typeof line.isCover !== "number" || !Number.isFinite(line.isCover))
+  ) {
+    throw new Error(t("model.validation.mustBeFiniteNumber", { target: `${path}.isCover` }));
+  }
+  if (line.anchor !== undefined) {
+    if (!Array.isArray(line.anchor) || line.anchor.length !== 2) {
+      throw new Error(t("model.validation.mustBeArray", { target: `${path}.anchor` }));
+    }
+    if (
+      typeof line.anchor[0] !== "number" ||
+      !Number.isFinite(line.anchor[0]) ||
+      typeof line.anchor[1] !== "number" ||
+      !Number.isFinite(line.anchor[1])
+    ) {
+      throw new Error(t("model.validation.mustBeFiniteNumber", { target: `${path}.anchor` }));
+    }
   }
   if (line.notes != null && !Array.isArray(line.notes)) {
     throw new Error(t("model.validation.mustBeArray", { target: `${path}.notes` }));

@@ -4,6 +4,7 @@
  * primary message shown in the workspace.
  */
 import { tRaw } from "../../../i18n/index.ts";
+import { errorMessage } from "../../utils/errors.ts";
 
 /** An error enriched with a localized explanation and an actionable solution. */
 export interface DocumentError extends Error {
@@ -162,7 +163,7 @@ function errorCode(error: unknown): string | undefined {
   if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
     return error.code;
   }
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   const firstLine = message.split(/\r?\n/, 1)[0].trim();
   return /^[a-z][a-z0-9_.:-]*$/.test(firstLine) ? firstLine : undefined;
 }

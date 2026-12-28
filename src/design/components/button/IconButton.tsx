@@ -17,8 +17,8 @@ export const IconButton = forwardRef<
     /** Whether the label also appears as a hover tooltip. Defaults to true. */
     tooltip?: boolean;
     active?: boolean;
-    /** Glyph size in pixels, or a box preset (`small` 24, `md` 32, `caption` 46). */
-    size?: number | "small" | "md" | "caption";
+    /** Glyph size in pixels, or a box preset (`small` 24, `md` 32, `nativeWindowCaption` 46). */
+    size?: number | "small" | "md" | "nativeWindowCaption";
     /** Compact in-field control; uses the 18px box instead of the standard target. */
     compact?: boolean;
     variant?: ButtonProps["variant"];
@@ -43,7 +43,7 @@ export const IconButton = forwardRef<
   const surface = variant ?? (icon === "close" ? "plain" : "ghost");
   const box = typeof size === "string" ? size : "md";
   const glyphSize =
-    typeof size === "number" ? size : size === "small" || size === "caption" ? 16 : 20;
+    typeof size === "number" ? size : size === "small" || size === "nativeWindowCaption" ? 16 : 20;
   return (
     <Button
       ref={ref}

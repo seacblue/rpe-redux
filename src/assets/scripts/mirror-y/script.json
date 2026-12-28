@@ -1,0 +1,391 @@
+{
+  "id": "mirror-y",
+  "label": {
+    "key": "script.MirrorY.label"
+  },
+  "description": {
+    "key": "script.MirrorY.description"
+  },
+  "defaultShortcuts": [
+    {
+      "key": "A"
+    }
+  ],
+  "steps": [
+    {
+      "op": "define",
+      "name": "selectedNotes",
+      "value": {
+        "kind": "method",
+        "method": "count",
+        "receiver": {
+          "kind": "member",
+          "receiver": {
+            "kind": "selection"
+          },
+          "name": "notes"
+        },
+        "args": []
+      }
+    },
+    {
+      "op": "define",
+      "name": "selectedEvents",
+      "value": {
+        "kind": "method",
+        "method": "count",
+        "receiver": {
+          "kind": "member",
+          "receiver": {
+            "kind": "selection"
+          },
+          "name": "events"
+        },
+        "args": []
+      }
+    },
+    {
+      "op": "define",
+      "name": "updatedNotes",
+      "value": 0
+    },
+    {
+      "op": "define",
+      "name": "updatedEvents",
+      "value": 0
+    },
+    {
+      "op": "define",
+      "name": "unchangedNotes",
+      "value": 0
+    },
+    {
+      "op": "define",
+      "name": "unchangedEvents",
+      "value": 0
+    },
+    {
+      "op": "define",
+      "name": "skippedEvents",
+      "value": 0
+    },
+    {
+      "op": "if",
+      "condition": {
+        "source": "selection",
+        "kind": "notes",
+        "test": "count",
+        "operator": "greater",
+        "value": 0
+      },
+      "when": {
+        "kind": "binary",
+        "operator": "greater",
+        "left": {
+          "kind": "binary",
+          "operator": "add",
+          "left": {
+            "kind": "identifier",
+            "name": "selectedNotes"
+          },
+          "right": {
+            "kind": "identifier",
+            "name": "selectedEvents"
+          }
+        },
+        "right": 0
+      },
+      "then": [
+        {
+          "op": "forEach",
+          "source": {
+            "kind": "member",
+            "receiver": {
+              "kind": "selection"
+            },
+            "name": "notes"
+          },
+          "binding": "note",
+          "steps": [
+            {
+              "op": "if",
+              "condition": {
+                "source": "selection",
+                "kind": "notes",
+                "test": "count",
+                "operator": "greater",
+                "value": 0
+              },
+              "when": {
+                "kind": "binary",
+                "operator": "notEqual",
+                "left": {
+                  "kind": "member",
+                  "receiver": {
+                    "kind": "identifier",
+                    "name": "note"
+                  },
+                  "name": "positionX"
+                },
+                "right": 0
+              },
+              "then": [
+                {
+                  "op": "assign",
+                  "target": {
+                    "kind": "member",
+                    "receiver": {
+                      "kind": "identifier",
+                      "name": "note"
+                    },
+                    "name": "positionX"
+                  },
+                  "value": {
+                    "kind": "unary",
+                    "operator": "negate",
+                    "value": {
+                      "kind": "member",
+                      "receiver": {
+                        "kind": "identifier",
+                        "name": "note"
+                      },
+                      "name": "positionX"
+                    }
+                  }
+                },
+                {
+                  "op": "set",
+                  "name": "updatedNotes",
+                  "value": {
+                    "kind": "binary",
+                    "operator": "add",
+                    "left": {
+                      "kind": "identifier",
+                      "name": "updatedNotes"
+                    },
+                    "right": 1
+                  }
+                }
+              ],
+              "else": [
+                {
+                  "op": "set",
+                  "name": "unchangedNotes",
+                  "value": {
+                    "kind": "binary",
+                    "operator": "add",
+                    "left": {
+                      "kind": "identifier",
+                      "name": "unchangedNotes"
+                    },
+                    "right": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "op": "forEach",
+          "source": {
+            "kind": "member",
+            "receiver": {
+              "kind": "selection"
+            },
+            "name": "events"
+          },
+          "binding": "event",
+          "steps": [
+            {
+              "op": "if",
+              "condition": {
+                "source": "selection",
+                "kind": "notes",
+                "test": "count",
+                "operator": "greater",
+                "value": 0
+              },
+              "when": {
+                "kind": "binary",
+                "operator": "and",
+                "left": {
+                  "kind": "method",
+                  "method": "isNumber",
+                  "receiver": {
+                    "kind": "member",
+                    "receiver": {
+                      "kind": "identifier",
+                      "name": "event"
+                    },
+                    "name": "start"
+                  },
+                  "args": []
+                },
+                "right": {
+                  "kind": "method",
+                  "method": "isNumber",
+                  "receiver": {
+                    "kind": "member",
+                    "receiver": {
+                      "kind": "identifier",
+                      "name": "event"
+                    },
+                    "name": "end"
+                  },
+                  "args": []
+                }
+              },
+              "then": [
+                {
+                  "op": "if",
+                  "condition": {
+                    "source": "selection",
+                    "kind": "notes",
+                    "test": "count",
+                    "operator": "greater",
+                    "value": 0
+                  },
+                  "when": {
+                    "kind": "binary",
+                    "operator": "or",
+                    "left": {
+                      "kind": "binary",
+                      "operator": "notEqual",
+                      "left": {
+                        "kind": "member",
+                        "receiver": {
+                          "kind": "identifier",
+                          "name": "event"
+                        },
+                        "name": "start"
+                      },
+                      "right": 0
+                    },
+                    "right": {
+                      "kind": "binary",
+                      "operator": "notEqual",
+                      "left": {
+                        "kind": "member",
+                        "receiver": {
+                          "kind": "identifier",
+                          "name": "event"
+                        },
+                        "name": "end"
+                      },
+                      "right": 0
+                    }
+                  },
+                  "then": [
+                    {
+                      "op": "assign",
+                      "target": {
+                        "kind": "member",
+                        "receiver": {
+                          "kind": "identifier",
+                          "name": "event"
+                        },
+                        "name": "start"
+                      },
+                      "value": {
+                        "kind": "unary",
+                        "operator": "negate",
+                        "value": {
+                          "kind": "member",
+                          "receiver": {
+                            "kind": "identifier",
+                            "name": "event"
+                          },
+                          "name": "start"
+                        }
+                      }
+                    },
+                    {
+                      "op": "assign",
+                      "target": {
+                        "kind": "member",
+                        "receiver": {
+                          "kind": "identifier",
+                          "name": "event"
+                        },
+                        "name": "end"
+                      },
+                      "value": {
+                        "kind": "unary",
+                        "operator": "negate",
+                        "value": {
+                          "kind": "member",
+                          "receiver": {
+                            "kind": "identifier",
+                            "name": "event"
+                          },
+                          "name": "end"
+                        }
+                      }
+                    },
+                    {
+                      "op": "set",
+                      "name": "updatedEvents",
+                      "value": {
+                        "kind": "binary",
+                        "operator": "add",
+                        "left": {
+                          "kind": "identifier",
+                          "name": "updatedEvents"
+                        },
+                        "right": 1
+                      }
+                    }
+                  ],
+                  "else": [
+                    {
+                      "op": "set",
+                      "name": "unchangedEvents",
+                      "value": {
+                        "kind": "binary",
+                        "operator": "add",
+                        "left": {
+                          "kind": "identifier",
+                          "name": "unchangedEvents"
+                        },
+                        "right": 1
+                      }
+                    }
+                  ]
+                }
+              ],
+              "else": [
+                {
+                  "op": "set",
+                  "name": "skippedEvents",
+                  "value": {
+                    "kind": "binary",
+                    "operator": "add",
+                    "left": {
+                      "kind": "identifier",
+                      "name": "skippedEvents"
+                    },
+                    "right": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "op": "notice",
+          "message": {
+            "key": "notice.mirrorY.updated"
+          }
+        }
+      ],
+      "else": [
+        {
+          "op": "notice",
+          "message": {
+            "key": "notice.noObjects"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -26,40 +26,6 @@ async function withDetectorAsync(run) {
   }
 }
 
-test("a deprecated chart helper reports the generated guidance", () => {
-  const guarded = guardDevFacade({
-    chart: {
-      notes() {
-        return { ok: true, value: [] };
-      },
-    },
-  });
-  withDetector(() => {
-    assert.deepEqual(guarded.chart.notes(), { ok: true, value: [] });
-    const [finding] = getDevFindings();
-    assert.equal(finding.kind, "deprecated");
-    assert.equal(finding.source, "chart.notes");
-    assert.match(finding.message, /readAll/u);
-  });
-});
-
-test("repeated reads of the same handle stay guarded", () => {
-  const guarded = guardDevFacade({
-    chart: {
-      notes() {
-        return { ok: true, value: [] };
-      },
-    },
-  });
-  withDetector(() => {
-    guarded.chart.notes();
-    guarded.chart.notes();
-    const [finding] = getDevFindings();
-    assert.equal(finding.source, "chart.notes");
-    assert.equal(finding.count, 2);
-  });
-});
-
 test("the guard preserves this binding and reports thrown range errors", () => {
   const guarded = guardDevFacade({
     value: 7,
@@ -105,9 +71,11 @@ test("async rejections and failed envelopes are reported", async () => {
 test("the guard rebuilds a frozen facade", () => {
   const frozen = Object.freeze({
     version: "1.0.0",
-    chart: Object.freeze({ notes: () => ({ ok: true, value: [] }) }),
+    chart: Object.freeze({ read: () => ({ ok: true, value: [] }) }),
   });
   const guarded = guardDevFacade(frozen);
+  assert.equal(Object.isFrozen(guarded), true);
+  assert.equal(Object.isFrozen(guarded.chart), true);
   assert.equal(guarded.version, "1.0.0");
-  assert.equal(typeof guarded.chart.notes, "function");
+  assert.equal(typeof guarded.chart.read, "function");
 });

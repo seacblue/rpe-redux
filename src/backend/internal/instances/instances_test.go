@@ -16,10 +16,10 @@ func TestOccupancyConflictReportsOwnerFrontendPort(t *testing.T) {
 	hub.Register("first", "RPE Redux", 0, 4173)
 	hub.Register("second", "RPE Redux", 0, 4174)
 
-	if _, acquired := hub.Acquire("library:chart", "first", "RPE Redux", "Chart", 4173); !acquired {
+	if _, acquired := hub.Acquire("project:chart", "first", "RPE Redux", "Chart", 4173); !acquired {
 		t.Fatal("the first instance could not acquire the document")
 	}
-	owner, acquired := hub.Acquire("library:chart", "second", "RPE Redux", "Chart", 4174)
+	owner, acquired := hub.Acquire("project:chart", "second", "RPE Redux", "Chart", 4174)
 	if acquired {
 		t.Fatal("the second instance acquired a document owned by the first")
 	}

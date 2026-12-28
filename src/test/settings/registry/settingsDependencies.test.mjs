@@ -149,10 +149,14 @@ test("the AI service port follows the code-cell toggle", () => {
   assert.equal(settingsRegistry.definition("ai-port")?.enabledWhen?.equals, true);
 });
 
+test("AI script-write consent setting is no longer registered", () => {
+  assert.equal(settingsRegistry.definition("code-cell-allow-script-write"), undefined);
+});
+
 test("the update download policy follows the automatic update toggle", () => {
   const autoCheck = settingsRegistry.definition("update-auto-check");
   const downloadPolicy = settingsRegistry.definition("update-download-policy");
-  assert.equal(autoCheck?.default, true);
+  assert.equal(autoCheck?.default, false);
   assert.equal(downloadPolicy?.enabledWhen?.key, "update-auto-check");
   assert.equal(downloadPolicy?.enabledWhen?.equals, true);
 });

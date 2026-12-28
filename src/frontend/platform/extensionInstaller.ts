@@ -3,7 +3,7 @@
  * Resolves, validates, installs, and live-loads Extensions from GitHub.
  *
  * Package text is fetched through the host WebView and validated with the same
- * manifest rules as discovery before the native host writes the managed folder.
+ * manifest rules as discovery before the active host stores and loads the package.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { BUILD_APP_VERSION } from "../../core/platform/buildInfo.ts";
@@ -13,21 +13,22 @@ import {
   isSafePackageRelativePath,
   parseGitHubSource,
   parseMarketplaceCatalog,
+  resolveTranslationInstallPaths,
   type ExtensionInstallPhase,
   type GitHubPackageSource,
   type MarketplaceCatalog,
 } from "../../core/extensions/install.ts";
 import {
   materializeManifest,
-  validateDataOnlyManifest,
   validateManifest,
 } from "../../core/extensions/extensionRuntimeSupport.ts";
 import type {
   MaterializedExtensionManifest,
   TrustedExtensionManifest,
 } from "../../core/extensions/extensionContract.ts";
-import { resolveExtensionText, type ExtensionTranslations } from "../../core/extensions/i18n.ts";
+import { resolveExtensionText, type ExtensionTranslations } from "../../core/scripts/i18n.ts";
 import { extensionRuntime } from "../../core/extensions/extensionRuntime.ts";
+import { clearExtensionReview } from "./extensionReview.ts";
 import { assetDigest, extensionFingerprint } from "./extensionTrust.ts";
 import {
   isSafeAssetPath,
@@ -35,11 +36,16 @@ import {
   MAX_ASSET_BYTES,
   MAX_ASSET_TOTAL_BYTES,
 } from "../../core/extensions/assets.ts";
+import { readZip } from "../../core/utils/zip.ts";
+import { bytesToBase64 } from "../../core/utils/base64.ts";
+import { errorMessage } from "../../core/utils/errors.ts";
 import {
   clearPackagedExtensionRemoval,
   getExtensionStartupState,
   refreshPackagedExtensions,
 } from "./extensionLoader.ts";
+import { deleteWebExtensionPackage, putWebExtensionPackage } from "./webExtensionStore.ts";
+import { utf8ByteLength } from "../../core/utils/text.ts";
 
 const GITHUB_API = "https://api.github.com";
 const RAW_HOST = "https://raw.githubusercontent.com";
@@ -53,7 +59,6 @@ const MAX_MARKETPLACE_BYTES = 1_000_000;
 interface GitHubRepository {
   default_branch: string;
   private?: boolean;
-  archived?: boolean;
 }
 
 /** One entry of a GitHub tree listing. */
@@ -126,13 +131,13 @@ export interface ResolvedExtensionPackage {
 export async function installResolvedExtension(
   resolved: ResolvedExtensionPackage,
 ): Promise<{ enabled: boolean }> {
-  ensureDesktop();
+  const desktop = isDesktopHost();
   if (getExtensionStartupState().safeMode) {
     throw new ExtensionInstallFailure({
       code: "safeMode",
       phase: "load",
-      message: "Extension installation is disabled while Extension safe mode is active.",
-      hint: "Restart without the safe-mode flag and resolve the last startup failure first.",
+      message: "Extension installation is disabled while all Extensions are disabled.",
+      hint: "Restart normally and resolve the last startup failure first.",
       source: resolved.source.canonicalUrl,
     });
   }
@@ -185,20 +190,52 @@ export async function installResolvedExtension(
     contents: file.text ?? "",
     ...(file.base64 === undefined ? {} : { base64: file.base64 }),
   }));
-  try {
-    await invoke<string>("install_extension", {
-      id: resolved.manifest.id,
-      files,
-      source: resolved.source.canonicalUrl,
-    });
-  } catch (error) {
-    throw asExtensionInstallFailure(error, {
-      code: "writeFailed",
-      phase: "persist",
-      message: `Unable to write Extension ${resolved.manifest.id} into the managed package folder.`,
-      source: resolved.source.canonicalUrl,
-      hint: "Check that the application data folder is writable.",
-    });
+  const storedFiles = resolved.files.map((file) => ({
+    path: file.path,
+    ...(file.text === undefined ? {} : { text: file.text }),
+    ...(file.base64 === undefined ? {} : { base64: file.base64 }),
+    ...(file.bytes === undefined ? {} : { bytes: file.bytes }),
+  }));
+  if (desktop) {
+    try {
+      await invoke<string>("install_extension", {
+        id: resolved.manifest.id,
+        files,
+        source: resolved.source.canonicalUrl,
+      });
+    } catch (error) {
+      throw asExtensionInstallFailure(error, {
+        code: "writeFailed",
+        phase: "persist",
+        message: `Unable to write Extension ${resolved.manifest.id} into the managed package folder.`,
+        source: resolved.source.canonicalUrl,
+        hint: "Check that the application data folder is writable.",
+      });
+    }
+  } else {
+    try {
+      await putWebExtensionPackage({
+        id: resolved.manifest.id,
+        source: resolved.source.canonicalUrl,
+        commit: resolved.commit,
+        manifest: resolved.manifest,
+        manifestText: resolved.manifestText,
+        i18nPath: resolved.i18nPath,
+        i18nText: resolved.i18nText,
+        entryPath: resolved.entryPath,
+        entryText: resolved.entryText,
+        fingerprint: resolved.fingerprint,
+        files: storedFiles,
+      });
+    } catch (error) {
+      throw asExtensionInstallFailure(error, {
+        code: "writeFailed",
+        phase: "persist",
+        message: `Unable to persist Extension ${resolved.manifest.id} in browser storage.`,
+        source: resolved.source.canonicalUrl,
+        hint: "Allow browser storage for this site and try again.",
+      });
+    }
   }
   clearPackagedExtensionRemoval(resolved.manifest.id);
   await refreshPackagedExtensions([resolved.manifest.id]);
@@ -243,6 +280,31 @@ export async function installResolvedExtension(
 
 /** Delete a managed package and remove its live runtime record and saved state. */
 export async function removeInstalledExtension(id: string): Promise<void> {
+  if (!isDesktopHost()) {
+    const unloaded = extensionRuntime.uninstall(id);
+    if (!unloaded.ok && unloaded.code !== "notLoaded") {
+      throw new ExtensionInstallFailure({
+        code: "removeFailed",
+        phase: "load",
+        message: `Extension ${id} is still in use and was not removed.`,
+        detail: `${unloaded.code ?? "unknown"}: ${unloaded.reason}`,
+        hint: "Disable or remove an Extension that depends on this package first.",
+      });
+    }
+    try {
+      await deleteWebExtensionPackage(id);
+    } catch (error) {
+      throw asExtensionInstallFailure(error, {
+        code: "writeFailed",
+        phase: "persist",
+        message: `Unable to remove Extension ${id} from browser storage.`,
+        hint: "Allow browser storage for this site and try again.",
+      });
+    }
+    clearPackagedExtensionRemoval(id);
+    clearExtensionReview(id);
+    return;
+  }
   ensureDesktop();
   const unloaded = extensionRuntime.uninstall(id);
   if (!unloaded.ok && unloaded.code !== "notLoaded") {
@@ -337,7 +399,7 @@ export async function loadMarketplaceCatalog(url: string): Promise<MarketplaceCa
       cause: errorMessage(error),
     });
   }
-  if (new TextEncoder().encode(text).byteLength > MAX_MARKETPLACE_BYTES) {
+  if (utf8ByteLength(text) > MAX_MARKETPLACE_BYTES) {
     throw new ExtensionInstallFailure({
       code: "catalogTooLarge",
       phase: "marketplace",
@@ -364,7 +426,6 @@ export async function loadMarketplaceCatalog(url: string): Promise<MarketplaceCa
 export async function resolveGitHubExtension(
   input: string | GitHubPackageSource,
 ): Promise<ResolvedExtensionPackage> {
-  ensureDesktop();
   if (typeof input !== "string") {
     return resolveSource(input);
   }
@@ -396,7 +457,9 @@ export async function resolveLocalExtension(path: string): Promise<ResolvedExten
   }
   let payload: LocalExtensionPackage;
   try {
-    payload = await invoke<LocalExtensionPackage>("read_extension_package", { path });
+    payload = await invoke<LocalExtensionPackage>("read_extension_package", {
+      path,
+    });
   } catch (error) {
     throw asExtensionInstallFailure(error, {
       code: "packageFileInvalid",
@@ -406,6 +469,73 @@ export async function resolveLocalExtension(path: string): Promise<ResolvedExten
     });
   }
   return reviewLocalPackage(path, payload);
+}
+
+/** Read a browser-selected ZIP without granting the package filesystem access. */
+export async function resolveLocalExtensionFile(file: File): Promise<ResolvedExtensionPackage> {
+  if (!file.name.trim()) {
+    throw new ExtensionInstallFailure({
+      code: "unknown",
+      phase: "input",
+      message: "Choose an Extension ZIP.",
+    });
+  }
+  let entries: Map<string, Uint8Array>;
+  try {
+    entries = await readZip(new Uint8Array(await file.arrayBuffer()), {
+      maxEntries: 512,
+      maxTotalBytes: MAX_ENTRY_BYTES + MAX_I18N_BYTES + MAX_MANIFEST_BYTES + MAX_ASSET_TOTAL_BYTES,
+      maxEntryBytes: Math.max(MAX_ENTRY_BYTES, MAX_ASSET_BYTES),
+    });
+  } catch (error) {
+    throw asExtensionInstallFailure(error, {
+      code: "packageFileInvalid",
+      phase: "resolve",
+      message: "Unable to read the local Extension ZIP.",
+      source: file.name,
+    });
+  }
+  const manifestPaths = entries.has("manifest.json")
+    ? ["manifest.json"]
+    : [...entries.keys()].filter((path) => path.endsWith("/manifest.json"));
+  if (manifestPaths.length === 0) {
+    throw new ExtensionInstallFailure({
+      code: "manifestMissing",
+      phase: "resolve",
+      message: "The local package has no manifest.json.",
+      source: file.name,
+    });
+  }
+  if (manifestPaths.length > 1) {
+    throw new ExtensionInstallFailure({
+      code: "manifestMultiple",
+      phase: "resolve",
+      message: "The local ZIP contains multiple Extension packages.",
+      detail: manifestPaths.join(", "),
+      source: file.name,
+    });
+  }
+  const manifestPath = manifestPaths[0];
+  const prefix = manifestPath.slice(0, -"manifest.json".length);
+  const payload: LocalExtensionPackage = {
+    files: [...entries].flatMap(([path, bytes]) => {
+      if (prefix && !path.startsWith(prefix)) {
+        return [];
+      }
+      const relative = prefix ? path.slice(prefix.length) : path;
+      if (!relative) {
+        return [];
+      }
+      return [
+        {
+          path: relative,
+          base64: bytesToBase64(bytes),
+          bytes: bytes.byteLength,
+        },
+      ];
+    }),
+  };
+  return reviewLocalPackage(file.name, payload);
 }
 
 /** Resolve a local package payload into validated, reviewable bytes. */
@@ -504,16 +634,13 @@ async function reviewLocalPackage(
     });
   }
   if (entryPath === null) {
-    const dataError = validateDataOnlyManifest(materialized);
-    if (dataError) {
-      throw new ExtensionInstallFailure({
-        code: "manifestInvalid",
-        phase: "validate",
-        message: `Extension ${materialized.id} has no code entry and no declarative scripts.`,
-        detail: `${dataError.code ?? "entryActivateRequired"}: ${dataError.reason}`,
-        source: path,
-      });
-    }
+    throw new ExtensionInstallFailure({
+      code: "manifestInvalid",
+      phase: "validate",
+      message: `Extension ${materialized.id} has no code entry.`,
+      detail: "entryActivateRequired: Extension packages must provide an entry module",
+      source: path,
+    });
   }
   const assetData: { name: string; bytes: Uint8Array }[] = [];
   for (const [name, relative] of Object.entries(materialized.assets ?? {})) {
@@ -684,16 +811,13 @@ async function resolveSource(source: GitHubPackageSource): Promise<ResolvedExten
   }
   const entry = await resolveEntry(source, commit.sha, packageDirectory, materialized, blobs);
   if (entry.path === null) {
-    const dataError = validateDataOnlyManifest(materialized);
-    if (dataError) {
-      throw new ExtensionInstallFailure({
-        code: "manifestInvalid",
-        phase: "validate",
-        message: `Extension ${materialized.id} has no code entry and no declarative scripts.`,
-        detail: `${dataError.code ?? "entryActivateRequired"}: ${dataError.reason}`,
-        source: source.canonicalUrl,
-      });
-    }
+    throw new ExtensionInstallFailure({
+      code: "manifestInvalid",
+      phase: "validate",
+      message: `Extension ${materialized.id} has no code entry.`,
+      detail: "entryActivateRequired: Extension packages must provide an entry module",
+      source: source.canonicalUrl,
+    });
   }
   const assets = await resolveAssets(source, commit.sha, packageDirectory, materialized, blobs);
   const assetsDigest = assets.length
@@ -731,7 +855,7 @@ async function resolveSource(source: GitHubPackageSource): Promise<ResolvedExten
 
 /** Reject non-desktop hosts before any network or filesystem work. */
 function ensureDesktop(): void {
-  if (!("__TAURI_INTERNALS__" in window)) {
+  if (!isDesktopHost()) {
     throw new ExtensionInstallFailure({
       code: "desktopOnly",
       phase: "input",
@@ -739,6 +863,11 @@ function ensureDesktop(): void {
       hint: "Run the packaged desktop build; the browser preview can discover packages but cannot write them.",
     });
   }
+}
+
+/** Identify the desktop adapter without importing native APIs into browser code. */
+function isDesktopHost(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
 /** Picks the package's manifest path from the tree, rejecting ambiguous repositories. */
@@ -793,7 +922,11 @@ async function resolveTranslations(
   packageDirectory: string,
   manifest: TrustedExtensionManifest,
   blobs: ReadonlySet<string>,
-): Promise<{ path: string | null; text: string | null; value: ExtensionTranslations | null }> {
+): Promise<{
+  path: string | null;
+  text: string | null;
+  value: ExtensionTranslations | null;
+}> {
   const declared =
     typeof (manifest as unknown as { i18n?: unknown }).i18n === "string"
       ? (manifest as unknown as { i18n: string }).i18n
@@ -806,7 +939,10 @@ async function resolveTranslations(
       source: source.canonicalUrl,
     });
   }
-  const path = packagePath(packageDirectory, declared ?? "i18n.json");
+  const { repoPath: path, packagePath: relative } = resolveTranslationInstallPaths(
+    packageDirectory,
+    declared,
+  );
   if (!blobs.has(path)) {
     if (declared !== null) {
       throw new ExtensionInstallFailure({
@@ -833,7 +969,7 @@ async function resolveTranslations(
     });
   }
   return {
-    path: packagePath(packageDirectory, declared ?? "i18n.json"),
+    path: relative,
     text: file.text,
     value: value as ExtensionTranslations,
   };
@@ -881,57 +1017,16 @@ async function resolveEntry(
   return { path: manifest.entry, text: file.text };
 }
 
-/** Encode package bytes for the JSON install request. */
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let index = 0; index < bytes.length; index += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
-  }
-  return btoa(binary);
-}
-
 /** Download one declared media asset without decoding it as text. */
 async function downloadAsset(
   source: GitHubPackageSource,
   commit: string,
   path: string,
 ): Promise<{ path: string; bytes: Uint8Array }> {
-  if (!isSafePackageRelativePath(path)) {
-    throw new ExtensionInstallFailure({
-      code: "manifestInvalid",
-      phase: "validate",
-      message: `Extension asset path is unsafe: ${path}`,
-      source: source.canonicalUrl,
-    });
-  }
-  const encoded = path
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-  const url = `${RAW_HOST}/${source.owner}/${source.repo}/${commit}/${encoded}`;
-  const response = await request(url, "download", source, "application/octet-stream");
-  const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_ASSET_BYTES) {
-    throw new ExtensionInstallFailure({
-      code: "packageFileTooLarge",
-      phase: "download",
-      message: `Extension asset exceeds ${MAX_ASSET_BYTES} bytes.`,
-      detail: `${path} declares ${declared} bytes.`,
-      source: url,
-    });
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength > MAX_ASSET_BYTES) {
-    throw new ExtensionInstallFailure({
-      code: "packageFileTooLarge",
-      phase: "download",
-      message: `Extension asset exceeds ${MAX_ASSET_BYTES} bytes.`,
-      detail: `${path} is ${bytes.byteLength} bytes.`,
-      source: url,
-    });
-  }
-  return { path, bytes };
+  return downloadPackageFile(source, commit, path, {
+    mode: "bytes",
+    limit: MAX_ASSET_BYTES,
+  });
 }
 
 /** Resolve every manifest-declared asset into the install payload. */
@@ -942,7 +1037,13 @@ async function resolveAssets(
   manifest: TrustedExtensionManifest,
   blobs: ReadonlySet<string>,
 ): Promise<
-  readonly { name: string; path: string; base64: string; bytes: number; data: Uint8Array }[]
+  readonly {
+    name: string;
+    path: string;
+    base64: string;
+    bytes: number;
+    data: Uint8Array;
+  }[]
 > {
   const names = manifestAssetNames(manifest);
   if (!names.length) {
@@ -1031,19 +1132,56 @@ function parseManifest(
   return value as TrustedExtensionManifest;
 }
 
-/** Downloads one package file from the raw host and enforces its byte limit. */
-async function downloadFile(
+/** Inputs for downloading one declared asset as raw response bytes. */
+interface AssetDownloadOptions {
+  readonly mode: "bytes";
+  readonly limit: number;
+}
+
+/** Inputs for downloading one package text file and naming it in failures. */
+interface TextDownloadOptions {
+  readonly mode: "text";
+  readonly limit: number;
+  readonly kind: string;
+}
+
+/** Inputs for downloading one package file from the raw host. */
+type PackageDownloadOptions = AssetDownloadOptions | TextDownloadOptions;
+
+/**
+ * Downloads one package file from the raw host and enforces its byte limit.
+ *
+ * Bytes mode requests `application/octet-stream` and counts raw response bytes.
+ * Text mode requests `text/plain`, decodes the body, and counts the UTF-8 bytes
+ * of the decoded text. Both modes reject unsafe paths before requesting, check
+ * Content-Length first, and check the body again after reading it.
+ */
+async function downloadPackageFile(
   source: GitHubPackageSource,
   commit: string,
   path: string,
-  limit: number,
-  kind: string,
-): Promise<FetchedFile> {
+  options: AssetDownloadOptions,
+): Promise<{ path: string; bytes: Uint8Array }>;
+/** Downloads one text file, naming it `kind` in unsafe-path and oversize failures. */
+async function downloadPackageFile(
+  source: GitHubPackageSource,
+  commit: string,
+  path: string,
+  options: TextDownloadOptions,
+): Promise<FetchedFile>;
+async function downloadPackageFile(
+  source: GitHubPackageSource,
+  commit: string,
+  path: string,
+  options: PackageDownloadOptions,
+): Promise<FetchedFile | { path: string; bytes: Uint8Array }> {
+  const label = options.mode === "bytes" ? "asset" : options.kind;
+  const sizeLabel = options.mode === "bytes" ? label : `${options.kind} file`;
   if (!isSafePackageRelativePath(path)) {
     throw new ExtensionInstallFailure({
       code: "manifestInvalid",
       phase: "validate",
-      message: `Extension ${kind} path is unsafe: ${path}`,
+      message: `Extension ${label} path is unsafe: ${path}`,
       source: source.canonicalUrl,
     });
   }
@@ -1052,29 +1190,53 @@ async function downloadFile(
     .map((segment) => encodeURIComponent(segment))
     .join("/");
   const url = `${RAW_HOST}/${source.owner}/${source.repo}/${commit}/${encoded}`;
-  const response = await request(url, "download", source, "text/plain");
-  const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > limit) {
+  const response = await request(
+    url,
+    "download",
+    source,
+    options.mode === "bytes" ? "application/octet-stream" : "text/plain",
+  );
+  const tooLarge = (detail: string): never => {
     throw new ExtensionInstallFailure({
       code: "packageFileTooLarge",
       phase: "download",
-      message: `Extension ${kind} file exceeds ${limit} bytes.`,
-      detail: `${path} declares ${declared} bytes.`,
+      message: `Extension ${sizeLabel} exceeds ${options.limit} bytes.`,
+      detail,
       source: url,
     });
+  };
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > options.limit) {
+    tooLarge(`${path} declares ${declared} bytes.`);
+  }
+  if (options.mode === "bytes") {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > options.limit) {
+      tooLarge(`${path} is ${bytes.byteLength} bytes.`);
+    }
+    return { path, bytes };
   }
   const text = await readText(response, url, source);
-  const bytes = new TextEncoder().encode(text).byteLength;
-  if (bytes > limit) {
-    throw new ExtensionInstallFailure({
-      code: "packageFileTooLarge",
-      phase: "download",
-      message: `Extension ${kind} file exceeds ${limit} bytes.`,
-      detail: `${path} is ${bytes} bytes.`,
-      source: url,
-    });
+  const bytes = utf8ByteLength(text);
+  if (bytes > options.limit) {
+    tooLarge(`${path} is ${bytes} bytes.`);
   }
   return { path, text };
+}
+
+/** Downloads one package file from the raw host and enforces its byte limit. */
+async function downloadFile(
+  source: GitHubPackageSource,
+  commit: string,
+  path: string,
+  limit: number,
+  kind: string,
+): Promise<FetchedFile> {
+  return downloadPackageFile(source, commit, path, {
+    mode: "text",
+    limit,
+    kind,
+  });
 }
 
 /** Requests a GitHub API document and parses it as JSON. */
@@ -1175,13 +1337,10 @@ async function readText(
   }
 }
 
-/** Returns an error's message, or the string form of a thrown value. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** The manifest description in the active language, or an empty string. */
 export function manifestDescription(manifest: MaterializedExtensionManifest): string {
-  const text = resolveExtensionText(manifest.id, manifest.translations, { key: "description" });
+  const text = resolveExtensionText(manifest.id, manifest.translations, {
+    key: "description",
+  });
   return text === "description" ? "" : text;
 }

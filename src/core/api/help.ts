@@ -2,8 +2,6 @@
  * Owns the late-bound help handle exposed to extensions and automation. The
  * mounted frontend supplies the changelog and review-page actions.
  */
-import { availabilityFor } from "./support.ts";
-import type { ApiAvailability } from "./contract.ts";
 import { createLateBound } from "../utils/lateBound.ts";
 import { registerHelpTutorial, type HelpTutorialDefinition } from "../help/tutorialRegistry.ts";
 
@@ -17,7 +15,6 @@ export interface HelpHost {
 
 /** Tutorial registration API exposed to the host and Extensions. */
 export interface HelpApi {
-  availability(): ApiAvailability;
   openChangelog(): boolean;
   openGuide(): boolean;
   registerTutorial(definition: HelpTutorialDefinition): () => void;
@@ -39,10 +36,6 @@ export function connectHelpApi(value: HelpHost): () => void {
 /** Create an owner-scoped help registration surface. */
 export function createHelpApi(owner?: string): HelpApi {
   return Object.freeze({
-    /** Report whether a help runtime is connected. */
-    availability(): ApiAvailability {
-      return availabilityFor(host.value(), "No editor help runtime connected");
-    },
     /** Open the release notes; false when no runtime or no notes are available. */
     openChangelog: (): boolean => host.value()?.changelog() ?? false,
     /** Open the categorized help review page; false when no runtime is connected. */

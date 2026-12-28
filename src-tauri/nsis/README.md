@@ -1,8 +1,7 @@
 # NSIS artwork and hooks
 
 The installer uses the app icon from `../icons/icon.ico`; the uninstaller uses
-`uninstaller.ico` (derived from `uninstaller.svg`) so its entry is visually
-distinct from the launch shortcut.
+`uninstaller.ico` so its entry is visually distinct from the launch shortcut.
 The installer also includes `installer.nsh`, which removes the deployment-local
 `user-data` and `webview-data` folders when the user selects Tauri's delete-data
 checkbox. Updates keep those folders intact.

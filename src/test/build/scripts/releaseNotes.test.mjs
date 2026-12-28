@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  ALLOWED_CHANGESET_CATEGORIES,
   collectReleaseNotes,
   parseChangesetSource,
   renderLanguageSection,
@@ -127,4 +128,83 @@ test("credits nobody for an empty contributor block", () => {
   const en = renderLanguageSection("English", notes.en);
   assert.doesNotMatch(en, /Contributors/u);
   assert.match(en, /- Second\.$/mu);
+});
+
+test("accepts every whitelisted bilingual category heading", () => {
+  const source = `---
+"rpe-redux": minor
+---
+
+### 中文
+
+**新增**
+
+- 新增功能。
+
+**改进**
+
+- 改进体验。
+
+**修复**
+
+- 修复问题。
+
+### English
+
+**Added**
+
+- Added a feature.
+
+**Improvements**
+
+- Improved behavior.
+
+**Fixes**
+
+- Fixed a bug.
+`;
+  const parsed = parseChangesetSource(source, "all-categories.md");
+  assert.equal(parsed.bump, "minor");
+  assert.deepEqual(ALLOWED_CHANGESET_CATEGORIES.zh, ["新增", "改进", "修复"]);
+  assert.deepEqual(ALLOWED_CHANGESET_CATEGORIES.en, ["Added", "Improvements", "Fixes"]);
+});
+
+test("rejects unsupported category headings in either language", () => {
+  const badChinese = CHANGESET.replace("**修复**", "**新功能**");
+  assert.throws(
+    () => parseChangesetSource(badChinese, "bad-zh.md"),
+    /unsupported 中文 category "\*\*新功能\*\*"/u,
+  );
+
+  const badEnglishFeatures = CHANGESET.replace("**Fixes**", "**Features**");
+  assert.throws(
+    () => parseChangesetSource(badEnglishFeatures, "bad-en-features.md"),
+    /unsupported English category "\*\*Features\*\*"/u,
+  );
+
+  const badEnglishFixed = CHANGESET.replace("**Fixes**", "**Fixed**");
+  assert.throws(
+    () => parseChangesetSource(badEnglishFixed, "bad-en-fixed.md"),
+    /unsupported English category "\*\*Fixed\*\*"/u,
+  );
+});
+
+test("rejects bullets before a category heading or empty categories", () => {
+  const orphanBullet = CHANGESET.replace(
+    "**修复**\n\n- 第一条。",
+    "- 裸条目。\n\n**修复**\n\n- 第一条。",
+  );
+  assert.throws(
+    () => parseChangesetSource(orphanBullet, "orphan.md"),
+    /bullet before any category heading/u,
+  );
+
+  const emptyCategory = CHANGESET.replace(
+    "**修复**\n\n- 第一条。",
+    "**新增**\n\n**修复**\n\n- 第一条。",
+  );
+  assert.throws(
+    () => parseChangesetSource(emptyCategory, "empty-category.md"),
+    /category "\*\*新增\*\*" must contain at least one bullet/u,
+  );
 });

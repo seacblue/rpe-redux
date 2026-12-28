@@ -24,3 +24,13 @@ export function secureRandomIntInclusive(min: number, max: number): number {
   } while (values[0] >= limit);
   return min + (values[0] % range);
 }
+
+/**
+ * Draw a fresh 32-bit seed for one random operation.
+ *
+ * Batch editing calls this per preview/apply pair, so an undo or a second apply
+ * starts an unrelated random sequence instead of replaying a stored seed.
+ */
+export function freshRandomSeed(): number {
+  return secureRandomIntInclusive(0, 0xffff_ffff);
+}

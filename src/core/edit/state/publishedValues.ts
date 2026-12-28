@@ -149,12 +149,12 @@ export const editorLoopRange = defineValue<EditorLoopRange | null>({
 });
 
 /**
- * The library project behind the open document, or an empty string.
+ * The project document store behind the open document, or an empty string.
  *
  * Import reports are keyed by project, so the title bar needs the current one to
  * decide whether to show the compatibility badge.
  */
-export const editorProjectId = defineValue({ id: "editor.projectId", initial: "" });
+export const editorDocumentId = defineValue({ id: "editor.projectId", initial: "" });
 
 /**
  * Whether a hold-to-audition gesture owns the transport.
@@ -187,8 +187,11 @@ export const editorScale = defineValue({ id: "editor.scale", initial: "500" });
  */
 export const editorScaleLive = defineValue({ id: "editor.scaleLive", initial: "500" });
 
-/** Whether dragging and placing snap to the beat. */
+/** Whether note placement and horizontal dragging snap to the X grid. */
 export const editorSnapX = defineValue({ id: "editor.snapX", initial: true });
+
+/** Whether placing and dragging snap to the vertical beat grid. */
+export const editorSnapY = defineValue({ id: "editor.snapY", initial: true });
 
 /** Whether the stage draws the realtime preview. */
 export const editorRealtimePreviewEnabled = defineValue({

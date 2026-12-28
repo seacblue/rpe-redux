@@ -1,7 +1,7 @@
 /**
  * The custom-scheme links the desktop host accepts.
  *
- * `rperedux://chart/<id>` addresses one library project and
+ * `rperedux://chart/<id>` addresses one project document store and
  * `rperedux://join?...` is a room invitation. The parser keeps the link grammar
  * out of the Tauri adapter so the browser build and the tests read the same
  * rules; the host only stores the first scheme argument until the frontend asks.
@@ -55,9 +55,7 @@ export function parseAppDeepLink(value: string): AppDeepLink | null {
   if (!projectId) {
     return null;
   }
-  const settings = url.searchParams.has("settings")
-    ? (url.searchParams.get("settings") ?? "")
-    : null;
+  const settings = url.searchParams.has("settings") ? "" : null;
   return { kind: "chart", route: { kind: "chart", projectId, settings } };
 }
 

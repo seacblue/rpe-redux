@@ -23,7 +23,7 @@ export function registerToolbarShortcuts(entries: readonly ToolbarEntry[]): Shor
   const categoryDisposers: ShortcutDisposer[] = [];
   const categories = new Map<string, { id: string; dispose: ShortcutDisposer }>();
   for (const entry of entries) {
-    if (entry.kind !== "action" || !entry.shortcuts?.length || entry.shortcutId) {
+    if (entry.kind !== "action" || entry.shortcuts === undefined || entry.shortcutId) {
       continue;
     }
     const id = entry.id.trim();
@@ -52,6 +52,7 @@ export function registerToolbarShortcuts(entries: readonly ToolbarEntry[]): Shor
         // The key, not the text: the shortcut editor resolves it with `tRaw` so
         // it re-renders in the language in force (`ShortcutsSettings.tsx`).
         title: entry.label,
+        keywords: entry.shortcutKeywords,
         defaults: [...(entry.shortcuts ?? [])],
         scope: entry.shortcutScope,
         when: entry.shortcutWhen,

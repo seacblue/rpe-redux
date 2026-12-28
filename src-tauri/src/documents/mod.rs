@@ -1,7 +1,7 @@
 //! Document host: the shared document state and command surface, re-exported
 //! from one lifecycle stage per submodule.
 //!
-//! `open`, `save`, `recovery`, `recovery_store`, `library`, `media`, and `watch`
+//! `open`, `save`, `recovery`, `recovery_store`, `project`, `media`, and `watch`
 //! each own one stage; this module owns the types and helpers they all operate
 //! on.
 
@@ -19,8 +19,7 @@ use tauri::{ipc::Request, AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 use zip::ZipArchive;
 
-mod chart_stream;
-mod library;
+mod document_store;
 mod media;
 mod open;
 mod recovery;
@@ -28,8 +27,7 @@ mod recovery_store;
 mod save;
 mod watch;
 
-pub use chart_stream::{open_document_stream, read_chart_line_chunk, read_chart_lines};
-pub use library::{import_library_project, inspect_library};
+pub use document_store::{import_project_document, inspect_project};
 pub use media::media_response;
 pub use open::{close_document, open_document, read_asset};
 pub(crate) use recovery::migrate_legacy as migrate_recovery;
@@ -61,7 +59,7 @@ pub fn open_asset_external(
         .map_err(error)
 }
 
-/// The staged temp copy for one library asset.
+/// The staged temp copy for one project asset.
 ///
 /// The content hash keeps repeated opens of unchanged bytes on one path and
 /// makes two different versions distinct files, so an editor holding the old
@@ -78,9 +76,9 @@ fn external_asset_copy_path(root: &Path, name: &str, bytes: &[u8]) -> Result<Pat
 }
 
 /**
- * Open one library asset in the operating system's associated editor.
+ * Open one project asset in the operating system's associated editor.
  *
- * Library projects keep asset bytes in the service database instead of on
+ * Project projects keep asset bytes in the service database instead of on
  * disk, so the host stages a content-addressed copy under its temp directory
  * and opens that copy. The main-frame capability token gates the write; the
  * resource name is normalized before it becomes a path.
@@ -205,8 +203,6 @@ pub struct DocumentHost {
     pub(crate) saves: Mutex<HashMap<String, SaveSession>>,
     pub(crate) recoveries: Mutex<HashMap<String, RecoverySession>>,
     pub(crate) watchers: Mutex<HashMap<String, notify::RecommendedWatcher>>,
-    /// Random-access chart bytes and line ranges for streaming opens.
-    pub(crate) streams: Mutex<HashMap<String, chart_stream::ChartStreamDocument>>,
 }
 
 /// Open document and the resolved paths of its chart and referenced resources.
@@ -376,7 +372,7 @@ pub struct DroppedAssetFile {
     pub bytes: Vec<u8>,
 }
 
-/// Read dropped asset paths for the asset-library importer.
+/// Read dropped asset paths for the asset-project importer.
 ///
 /// The webview cannot read arbitrary local paths, so the native drop handler
 /// hands the paths here and receives the bytes in one command. Directories and
@@ -729,6 +725,24 @@ fn reference_candidate(root: &Path, name: &str) -> Result<PathBuf> {
     Ok(root.join(normalize_resource_name(name)?))
 }
 
+/// Whether a normalized external candidate is rejected by the host's path rules.
+///
+/// On Windows, a leading separator rejects drive-relative (`/foo`), UNC
+/// (`//server`), and device-namespace (`\\?\`, `\\.\`) names.
+#[cfg(windows)]
+fn external_candidate_rejected(_raw: &str, normalized: &str, path: &Path) -> bool {
+    normalized.starts_with('/') || !path.is_absolute()
+}
+
+/// Whether a normalized external candidate is rejected by the host's path rules.
+///
+/// On Unix hosts, standard `/...` paths are valid absolute paths, while
+/// backslash-prefixed paths and `//` UNC/network prefixes stay rejected.
+#[cfg(not(windows))]
+fn external_candidate_rejected(raw: &str, normalized: &str, path: &Path) -> bool {
+    raw.starts_with('\\') || normalized.starts_with("//") || !path.is_absolute()
+}
+
 /// Candidate for an explicitly granted external reference.
 ///
 /// External grants are the only path that may leave the document folder. UNC,
@@ -739,9 +753,8 @@ fn external_candidate(name: &str) -> Result<PathBuf> {
         return Err("unsafe_resource_path".into());
     }
     let normalized = name.replace('\\', "/");
-    // A leading separator rejects UNIX-root, UNC, and `\\?\`/`\\.\` paths.
     let path = Path::new(&normalized);
-    if normalized.starts_with('/') || !path.is_absolute() {
+    if external_candidate_rejected(name, &normalized, path) {
         return Err("unsafe_resource_path".into());
     }
     Ok(path.to_path_buf())
@@ -1077,29 +1090,40 @@ pub(crate) fn remap_chart(chart: &mut Value, remap: &HashMap<String, String>) {
     }
 }
 
-/// Flatten one relative PEZ resource path while preserving a readable name.
+/// Flatten one relative PEZ resource path and append a stable full-path hash.
 ///
-/// Phira-compatible packages keep resources at the archive root. Directory
-/// components therefore become `<folder><stable-eight-digit-hash>`, joined to
-/// the file name with underscores. The hash is stable so repeated exports keep
-/// chart references and archive diffs predictable.
+/// Phira-compatible packages keep resources at the archive root. The readable
+/// directory and file components are joined with underscores, then an
+/// eight-digit hash of the normalized source path is inserted before the
+/// extension. This keeps names deterministic while separating paths that would
+/// otherwise flatten to the same ZIP entry.
 pub(crate) fn flatten_pez_name(name: &str) -> String {
-    let parts: Vec<&str> = name.split('/').filter(|part| !part.is_empty()).collect();
-    if parts.len() < 2 {
-        return name.to_owned();
-    }
+    let normalized = name.replace('\\', "/");
+    let parts: Vec<&str> = normalized
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
     let file = parts.last().copied().unwrap_or_default();
-    let mut folders = Vec::new();
-    for index in 0..parts.len() - 1 {
-        let path = parts[..=index].join("/");
-        let mut hash = 0x811c9dc5u32;
-        for byte in path.as_bytes() {
-            hash ^= u32::from(*byte);
-            hash = hash.wrapping_mul(0x01000193);
-        }
-        folders.push(format!("{}{hash:08x}", parts[index]));
+    let stem = file
+        .rsplit_once('.')
+        .filter(|(stem, _)| !stem.is_empty())
+        .map(|(stem, extension)| (stem, Some(extension)))
+        .unwrap_or((file, None));
+    let prefix = parts[..parts.len().saturating_sub(1)].join("_");
+    let readable = if prefix.is_empty() {
+        stem.0.to_owned()
+    } else {
+        format!("{prefix}_{}", stem.0)
+    };
+    let mut hash = 0x811c9dc5u32;
+    for byte in normalized.to_ascii_lowercase().as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(0x01000193);
     }
-    format!("{}_{}", folders.join("_"), file)
+    match stem.1 {
+        Some(extension) => format!("{readable}_{hash:08x}.{extension}"),
+        None => format!("{readable}_{hash:08x}"),
+    }
 }
 
 /// Resource bytes supplied either directly or staged in a session directory.
@@ -1171,9 +1195,9 @@ impl AssetSource<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        external_asset_copy_path, read_entry_limited, read_file_limited, read_grant_store,
-        rejected_reference_names, resolve_named_references, resolve_references, write_grant_store,
-        ExternalGrantStore, ExternalResources, Opened,
+        external_asset_copy_path, flatten_pez_name, read_entry_limited, read_file_limited,
+        read_grant_store, rejected_reference_names, resolve_named_references, resolve_references,
+        write_grant_store, ExternalGrantStore, ExternalResources, Opened,
     };
     use serde_json::json;
     use std::{fs, io::Cursor, path::Path};
@@ -1266,6 +1290,51 @@ mod tests {
             super::normalize_resource_name("CON.mp4").unwrap_err(),
             "unsafe_resource_path"
         );
+    }
+
+    #[test]
+    fn external_candidate_enforces_host_absolute_path_rules() {
+        for rejected in [
+            r"\\server\share\song.ogg",
+            "//server/share/song.ogg",
+            r"\\?\C:\charts\song.ogg",
+            r"\\.\C:\charts\song.ogg",
+            r"\charts\song.ogg",
+            "relative/song.ogg",
+            "../secret.ogg",
+        ] {
+            assert_eq!(
+                super::external_candidate(rejected).unwrap_err(),
+                "unsafe_resource_path",
+                "expected {rejected} to be rejected"
+            );
+        }
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                super::external_candidate("/charts/song.ogg").unwrap_err(),
+                "unsafe_resource_path"
+            );
+            assert_eq!(
+                super::external_candidate(r"C:relative\song.ogg").unwrap_err(),
+                "unsafe_resource_path"
+            );
+            assert_eq!(
+                super::external_candidate("C:/charts/song.ogg").unwrap(),
+                std::path::PathBuf::from("C:/charts/song.ogg")
+            );
+        }
+        #[cfg(not(windows))]
+        {
+            assert_eq!(
+                super::external_candidate("C:/charts/song.ogg").unwrap_err(),
+                "unsafe_resource_path"
+            );
+            assert_eq!(
+                super::external_candidate("/charts/song.ogg").unwrap(),
+                std::path::PathBuf::from("/charts/song.ogg")
+            );
+        }
     }
 
     #[test]
@@ -1555,8 +1624,11 @@ mod tests {
     fn flat_pez_names_keep_files_at_the_archive_root() {
         let first = flatten_pez_name("images/background.png");
         assert!(first.starts_with("images"));
-        assert!(first.ends_with("_background.png"));
+        assert!(first.contains("_background_"));
         assert_eq!(first, flatten_pez_name("images/background.png"));
-        assert_eq!(flatten_pez_name("song.ogg"), "song.ogg");
+        let flat_song = flatten_pez_name("song.ogg");
+        assert!(flat_song.starts_with("song_"));
+        assert!(flat_song.ends_with(".ogg"));
+        assert_eq!(flat_song.len(), "song_".len() + 8 + ".ogg".len());
     }
 }

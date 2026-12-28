@@ -23,7 +23,7 @@ export function importLoadProgress(
   return span[0] + (span[1] - span[0]) * fraction;
 }
 
-/** Reserve the final progress range for the library write. */
+/** Reserve the final progress range for the project write. */
 export function importWriteProgress(value: number): number {
   const fraction = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
   return 0.8 + fraction * 0.2;

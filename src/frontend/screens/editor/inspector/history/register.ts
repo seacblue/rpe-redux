@@ -25,7 +25,7 @@ const disposeTool = registerInspectorTool({
 });
 const disposeSidebar = registerInspectorSidebar({
   id: "history",
-  order: 90,
+  order: 95,
   panelId: "history",
   icon: "clock",
   label: "workspace.history.title",

@@ -21,6 +21,7 @@ const backendDirectory = join(root, "src", "backend");
 // to `build:web`, not to the development origin.
 delete process.env.REDUX_WEB_BASE;
 const PREFERENCE_TOKEN_HEADER = "X-Redux-Preference-Token";
+const DEFAULT_MCP_BRIDGE_PATH = "/api/mcp/bridge";
 const READY_TIMEOUT_MS = 120_000;
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
@@ -47,7 +48,7 @@ Starts the Go service and Vite with hot reload, then opens the browser.
 
   --frontend-port <port>  Pin the Vite port for this run.
   --backend-port <port>   Pin the local service port for this run.
-  --ai-port <port>        Pin the Code Cell bridge port for this run.
+  --ai-port <port>        Pin the MCP bridge port for this run.
   --collab-port <port>    Pin the collaboration room port for this run.
   --new-ports             Choose a new fixed port set for this worktree.
   --no-open               Start the servers without opening a browser.
@@ -78,6 +79,26 @@ async function readPreferenceCredential(dataDirectory) {
     return { token, header };
   } catch {
     return { token: null, header: PREFERENCE_TOKEN_HEADER };
+  }
+}
+
+/** Read the MCP bridge credential the service writes beside its database. */
+async function readMcpCredential(dataDirectory) {
+  try {
+    const value = JSON.parse(await readFile(join(dataDirectory, "mcp-endpoint.json"), "utf8"));
+    const token = typeof value.token === "string" && value.token.trim() ? value.token.trim() : null;
+    const rawBridge =
+      typeof value.bridge === "string" && value.bridge.trim()
+        ? value.bridge.trim()
+        : DEFAULT_MCP_BRIDGE_PATH;
+    const bridge = rawBridge.startsWith("/") ? rawBridge : `/${rawBridge}`;
+    const clientToken =
+      typeof value.clientToken === "string" && value.clientToken.trim()
+        ? value.clientToken.trim()
+        : null;
+    return { token, bridge, clientToken };
+  } catch {
+    return { token: null, bridge: DEFAULT_MCP_BRIDGE_PATH, clientToken: null };
   }
 }
 
@@ -242,6 +263,7 @@ async function main() {
   let viteServer = null;
   let shuttingDown = false;
   let shutdownPromise = null;
+  let preferenceCredential = null;
 
   /** Stop Vite and ask the service to drain before force-killing its process tree. */
   async function shutdown(exitCode) {
@@ -256,9 +278,16 @@ async function main() {
         });
       }
       if (!backendExited && backend.child.pid) {
+        const credential = preferenceCredential?.token
+          ? preferenceCredential
+          : await readPreferenceCredential(dataDirectory);
+        const headers = {
+          "X-Redux-Client": "1",
+          ...(credential.token ? { [credential.header]: credential.token } : {}),
+        };
         await fetch(`http://127.0.0.1:${ports.backendPort}/api/shutdown`, {
           method: "POST",
-          headers: { "X-Redux-Client": "1" },
+          headers,
           signal: AbortSignal.timeout(2_000),
         }).catch(() => undefined);
         if (!(await waitForExit(backend.exited, SHUTDOWN_TIMEOUT_MS))) {
@@ -287,6 +316,8 @@ async function main() {
   try {
     const ready = await Promise.race([backend.ready, backend.timeout]);
     const credential = await readPreferenceCredential(dataDirectory);
+    preferenceCredential = credential;
+    const mcpCredential = await readMcpCredential(dataDirectory);
     const devRuntime = {
       ports: {
         frontendPort: ports.frontendPort,
@@ -296,6 +327,9 @@ async function main() {
       },
       preferenceToken: credential.token,
       preferenceHeader: credential.header,
+      mcpToken: mcpCredential.token,
+      mcpBridgePath: mcpCredential.bridge,
+      mcpClientToken: mcpCredential.clientToken,
     };
 
     process.env.REDUX_FRONTEND_PORT = String(ports.frontendPort);

@@ -1,14 +1,12 @@
-/* eslint-disable max-lines -- grid geometry, hover rules, and retained packet submission share one drawing contract. */
 /**
- * Paints the timeline beat grid, subdivision labels, hover guides, playhead, and
- * multi-line panel chrome across the backdrop and foreground canvases.
+ * Paints the timeline beat grid, hover guides, playhead, and multi-line panel
+ * chrome across the backdrop and foreground canvases.
  *
  * Canvas preparation and grid-part selection live here; beat math comes from
  * `core` and projection from the viewport.
  */
 import type { TimelineGridReceiver } from "./timelineReceiver.ts";
 import type { TimelineArea } from "../../../../../../core/edit/timeline/types.ts";
-import { verticalGrid } from "../../../../../../core/global/chart/editing/editGrid.ts";
 import { readCanvasPalette } from "../../../canvas/palette.ts";
 import { canvasFont } from "../../../canvas/text.ts";
 import type { TimelineAppearance } from "./timelineAppearance.ts";
@@ -37,7 +35,6 @@ import { horizontalGuideHoverOpacity } from "./timelineHoverGuides.ts";
  */
 export interface GridParts {
   readonly lines?: boolean;
-  readonly labels?: boolean;
   readonly playhead?: boolean;
 }
 
@@ -46,19 +43,11 @@ export const BACKGROUND_GRID: GridParts = Object.freeze({
   // They must not become part of a translated finite cache: playback can move
   // the viewport beyond the cache's original beat range.
   lines: true,
-  labels: false,
-  playhead: false,
-});
-
-export const FOREGROUND_GRID: GridParts = Object.freeze({
-  lines: false,
-  labels: true,
   playhead: false,
 });
 
 export const PLAYHEAD_GRID: GridParts = Object.freeze({
   lines: false,
-  labels: false,
   playhead: true,
 });
 
@@ -111,9 +100,11 @@ export function gridBatchKey(
     receiver.appearance.gridHighlightColor,
     receiver.appearance.alignHighlight,
     receiver.appearance.subdivisionColors.join(","),
+    receiver.appearance.uniformSubdivisionAlpha,
     palette.gridMajor,
     palette.gridMinor,
     palette.gridSubdivisions.join(","),
+    receiver.viewport.snapY,
     palette.foreground,
     cursor?.x,
     cursor?.y,
@@ -197,7 +188,7 @@ export function gridStrokeColor(
     ((Math.trunc(tick) % colorKeys.length) + colorKeys.length) % colorKeys.length;
   const key = colorKeys[indexInPattern] ?? beatLineColorKeyAt(tick, division);
   const index = GRID_COLOR_INDEX[key];
-  return subdivisionColors[index] ?? fallbackColors[index] ?? palette.gridMinor;
+  return subdivisionColors[index] || fallbackColors[index] || palette.gridMinor;
 }
 
 interface GridScratch {
@@ -353,16 +344,6 @@ export function strokeVerticalGrid(
   context.stroke();
 }
 
-/** Snap a chart x position to the nearest lane. */
-export function nearestVerticalPosition(value: number, count: number): number {
-  const grid = verticalGrid(count);
-  const index = Math.min(
-    grid.lineCount - 1,
-    Math.max(0, Math.round(value / grid.spacing - grid.first)),
-  );
-  return (index + grid.first) * grid.spacing;
-}
-
 /** Keep the configured thickness in CSS pixels even in narrow timeline panels. */
 function playheadLineWidth(
   appearance: Pick<TimelineGridReceiver["appearance"], "playheadWidth">,
@@ -426,7 +407,8 @@ export function grid(
     );
     const baseAlpha = Math.min(
       1,
-      (this.appearance.barAlpha ?? 1) * (major ? 0.9 : tick % 2 === 0 ? 0.6 : 0.4),
+      (this.appearance.barAlpha ?? 1) *
+        (major ? 0.9 : this.appearance.uniformSubdivisionAlpha ? 0.6 : tick % 2 === 0 ? 0.6 : 0.4),
     );
     const nearestHover = highlightedTick !== null && tick === highlightedTick && beat >= 0;
     const hoverOpacity =
@@ -443,27 +425,15 @@ export function grid(
       nearestHover,
       hoverOpacity,
     );
-    if (draws(parts, "lines")) {
+    if (draws(parts, "lines") && this.viewport.snapY !== false) {
       commands.push({
         kind: "fillRect",
-        x: 0,
+        x: 2,
         y: vertical,
-        width,
+        width: Math.max(0, width - 4),
         height: lineWidth,
         color,
         alpha,
-      });
-    }
-    if (draws(parts, "labels") && tick % this.viewport.division === 0) {
-      commands.push({
-        kind: "text",
-        text: String(beat),
-        x: 5,
-        y: vertical - 4,
-        font: canvasFont("caption"),
-        color: palette.foreground,
-        align: "left",
-        alpha: 1,
       });
     }
   }
@@ -492,7 +462,6 @@ export function gridForLine(
   height: number,
   playBeat: number,
   lineIndex: number,
-  showBeatLabels: boolean = true,
   parts: GridParts = {},
   area: TimelineArea = this.getSession().multiLineMode,
 ): void {
@@ -541,7 +510,8 @@ export function gridForLine(
     );
     const baseAlpha = Math.min(
       1,
-      (this.appearance.barAlpha ?? 1) * (major ? 0.9 : tick % 2 === 0 ? 0.6 : 0.4),
+      (this.appearance.barAlpha ?? 1) *
+        (major ? 0.9 : this.appearance.uniformSubdivisionAlpha ? 0.6 : tick % 2 === 0 ? 0.6 : 0.4),
     );
     const nearestHover = highlightedTick !== null && tick === highlightedTick && beat >= 0;
     const hoverOpacity =
@@ -558,28 +528,20 @@ export function gridForLine(
       nearestHover,
       hoverOpacity,
     );
-    if (draws(parts, "lines")) {
-      commands.push({
-        kind: "fillRect",
-        x: left,
-        y: vertical,
-        width,
-        height: lineWidth,
-        color,
-        alpha,
-      });
-    }
-    if (draws(parts, "labels") && major && showBeatLabels) {
-      commands.push({
-        kind: "text",
-        text: String(beat),
-        x: left + 5,
-        y: vertical - 4,
-        font: canvasFont("caption"),
-        color: palette.foreground,
-        align: "left",
-        alpha: 1,
-      });
+    if (draws(parts, "lines") && this.viewport.snapY !== false) {
+      const lineLeft = Math.max(2, left + 2);
+      const lineRight = Math.min(canvasWidth - 2, left + width - 2);
+      if (lineRight > lineLeft) {
+        commands.push({
+          kind: "fillRect",
+          x: lineLeft,
+          y: vertical,
+          width: lineRight - lineLeft,
+          height: lineWidth,
+          color,
+          alpha,
+        });
+      }
     }
   }
   if (draws(parts, "playhead")) {
@@ -618,10 +580,9 @@ export function drawMultiLineGrid(
   const panelWidth = this.viewport.panelWidth(width, area);
   const stride = this.viewport.panelStride(width, area);
   const offset = this.viewport.multiLineViewportOffset(width, area);
-  const multiple = this.viewport.panelCount(area) > 1;
   const targetLines = this.getSession().targetLineIndices;
   const [firstPanel, lastPanel] = this.viewport.visiblePanelRange(width, area);
-  if (parts.playhead && !parts.lines && !parts.labels) {
+  if (parts.playhead && !parts.lines) {
     const palette = this.cache.palette() ?? readCanvasPalette();
     const lineWidth = playheadLineWidth(this.appearance);
     const color = this.appearance.playheadColor ?? palette.playhead;
@@ -663,78 +624,10 @@ export function drawMultiLineGrid(
       height,
       playBeat,
       lineIndex,
-      !multiple,
       parts,
       area,
     );
   }
-}
-
-/** Draw beat numbers only inside the screen-leftmost visible multi-line panel. */
-export function drawMultiLineBeatLabels(
-  this: TimelineGridReceiver,
-  context: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  area: TimelineArea,
-): void {
-  if (this.viewport.panelCount(area) < 2) {
-    return;
-  }
-  const stride = this.viewport.panelStride(width, area);
-  const offset = this.viewport.multiLineViewportOffset(width, area);
-  const palette = this.cache.palette() ?? readCanvasPalette();
-  const targetLines = this.getSession().targetLineIndices;
-  const [firstPanel] = this.viewport.visiblePanelRange(width, area);
-  const lineIndex = targetLines[firstPanel];
-  if (lineIndex === undefined) {
-    return;
-  }
-  const commands: RenderCommand[] = [];
-  const factor = this.viewport.factorForLine(lineIndex);
-  const originSeconds = cachedTempoSeconds(
-    this.cache,
-    this.viewport.tempo,
-    this.viewport.origin,
-    factor,
-  );
-  const secondsAt = (vertical: number) =>
-    originSeconds +
-    (height - this.viewport.judgementOffset - vertical) / this.viewport.scaleForArea(area);
-  const beatAt = (vertical: number) => this.viewport.tempo.beat(secondsAt(vertical));
-  const first = Math.max(0, Math.floor(beatAt(height) * this.viewport.division));
-  const last = Math.ceil(beatAt(0) * this.viewport.division);
-  const localBeatHeight = Math.abs(
-    this.viewport.verticalForLine(this.viewport.origin + 1, lineIndex, height, area) -
-      this.viewport.verticalForLine(this.viewport.origin, lineIndex, height, area),
-  );
-  const tickStride = Math.max(
-    1,
-    Math.ceil((6 * this.viewport.division) / Math.max(1, localBeatHeight)),
-  );
-  const labelStride = Math.max(
-    this.viewport.division,
-    Math.ceil(tickStride / this.viewport.division) * this.viewport.division,
-  );
-  const labelFirst = Math.ceil(first / this.viewport.division) * this.viewport.division;
-  const x = firstPanel * stride - offset + 5;
-  for (let tick = labelFirst; tick <= last; tick += labelStride) {
-    const beat = tick / this.viewport.division;
-    const vertical = this.viewport.verticalForLine(beat, lineIndex, height, area);
-    if (vertical >= 0 && vertical <= height) {
-      commands.push({
-        kind: "text",
-        text: String(beat),
-        x,
-        y: vertical - 4,
-        font: canvasFont("caption"),
-        color: palette.foreground,
-        align: "left",
-        alpha: 1,
-      });
-    }
-  }
-  renderGridPacket(this, context, area, false, commands);
 }
 
 /**
@@ -852,35 +745,16 @@ function drawMultiLinePanelLabelsInto(
   context.font = font;
   const labels = visiblePanelLabels(this, width, area, (text) => context.measureText(text).width);
   context.font = previousFont;
-  const multiPanel = this.viewport.panelCount(area) > 1;
   context.fillStyle = palette.headerSurface;
+  const panelEdgeInset = 2;
+  const panelHeaderInset = 1;
   for (const label of labels) {
-    context.fillRect(label.left, 0, label.width, 23);
-  }
-  // The band covers the backdrop separators, so restore the panel edges inside
-  // it and keep the same 23px chrome the event field uses.
-  context.lineWidth = 1;
-  context.strokeStyle = this.appearance.verticalGridColor;
-  for (const label of labels) {
-    if (label.left >= 0 && label.left <= width) {
-      strokeVerticalGrid(context, Math.min(width - 0.5, Math.max(0.5, label.left)), 23);
-    }
     const right = label.left + label.width;
-    if (right >= 0 && right <= width) {
-      strokeVerticalGrid(context, Math.min(width - 0.5, Math.max(0.5, right)), 23);
+    const fillLeft = Math.max(panelEdgeInset, label.left) + panelHeaderInset;
+    const fillRight = Math.min(width - panelEdgeInset, right) - panelHeaderInset;
+    if (fillRight > fillLeft) {
+      context.fillRect(fillLeft, 0, fillRight - fillLeft, 23);
     }
-  }
-  if (multiPanel) {
-    context.lineWidth = 2;
-    context.strokeStyle = palette.outline;
-    for (const label of labels) {
-      const raw = label.left + label.width;
-      if (raw >= 0 && raw <= width) {
-        strokeVerticalGrid(context, Math.min(width - 1, Math.max(1, raw)), 23);
-      }
-    }
-    context.lineWidth = 1;
-    context.strokeStyle = this.appearance.verticalGridColor;
   }
   const commands: RenderCommand[] = [];
   for (const label of labels) {

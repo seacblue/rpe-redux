@@ -45,6 +45,23 @@
         const CELL_TIMEOUT_DEFAULT_MS = 10_000;
         const CELL_TIMEOUT_MAX_MS = 20_000;
         const CELL_LOG_LIMIT = 200;
+        const BINARY_CHUNK_THRESHOLD = 64 * 1024;
+        const BINARY_CHUNK_SIZE = 512 * 1024;
+        const LIBRARY_PROJECT_METHODS = [
+          "get",
+          "update",
+          "remove",
+          "duplicate",
+          "assets",
+          "asset",
+          "addAsset",
+          "removeAsset",
+          "revisions",
+          "revisionsAll",
+          "createRevision",
+          "revision",
+          "removeRevision",
+        ];
         // WebRTC, WebTransport, and media recording do not pass through
         // `connect-src`; capture entries would also expose host devices to
         // package code. The shield installs these before any package module
@@ -214,11 +231,19 @@
           return error instanceof Error ? error.message : String(error);
         }
 
-        /** Serializes an error for a cell result. */
+        /** Serializes an error for a cell result, preserving the public error protocol. */
         function errorOf(error) {
+          const record = error && typeof error === "object" ? error : undefined;
+          const code = typeof record?.code === "string" && record.code ? record.code : "failed";
+          const details =
+            record?.details && typeof record.details === "object" ? record.details : undefined;
+          const retryable = typeof record?.retryable === "boolean" ? record.retryable : undefined;
           return {
+            code,
             name: error instanceof Error ? error.name : "Error",
             message: messageOf(error),
+            ...(details ? { details } : {}),
+            ...(retryable === undefined ? {} : { retryable }),
             stack:
               error instanceof Error && typeof error.stack === "string" ? error.stack : undefined,
           };
@@ -234,6 +259,7 @@
               type: "failure",
               action,
               error: messageOf(error),
+              errorInfo: errorOf(error),
             });
           } catch {
             // A closed bridge means the host is already tearing this sandbox down.
@@ -355,13 +381,33 @@
           }
         }
 
+        /** Encodes binary buffers without inflating large assets into JS number arrays. */
+        function encodeBytes(bytes) {
+          if (bytes.byteLength <= BINARY_CHUNK_THRESHOLD) {
+            return { __bytes: Array.from(bytes) };
+          }
+          const chunks = [];
+          for (let offset = 0; offset < bytes.byteLength; offset += BINARY_CHUNK_SIZE) {
+            chunks.push(
+              bytes.slice(offset, Math.min(bytes.byteLength, offset + BINARY_CHUNK_SIZE)),
+            );
+          }
+          return { __bytesChunks: chunks };
+        }
+
         /** Converts callbacks and byte arrays into bridge-safe values. */
         function encode(value) {
           if (typeof value === "function") {
             return { __callback: registerCallback(value) };
           }
           if (value instanceof Uint8Array) {
-            return { __bytes: Array.from(value) };
+            return encodeBytes(value);
+          }
+          if (value instanceof ArrayBuffer) {
+            return encodeBytes(new Uint8Array(value));
+          }
+          if (ArrayBuffer.isView(value)) {
+            return encodeBytes(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
           }
           if (Array.isArray(value)) {
             return value.map(encode);
@@ -374,6 +420,23 @@
             return encoded;
           }
           return value;
+        }
+
+        /** Reassembles chunked binary payloads into one contiguous Uint8Array. */
+        function decodeByteChunks(chunks) {
+          let total = 0;
+          const views = chunks.map((chunk) => {
+            const view = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+            total += view.byteLength;
+            return view;
+          });
+          const combined = new Uint8Array(total);
+          let offset = 0;
+          for (const view of views) {
+            combined.set(view, offset);
+            offset += view.byteLength;
+          }
+          return combined;
         }
 
         /** Returns an idempotent disposer that releases one host handle. */
@@ -400,17 +463,38 @@
           });
         }
 
-        /** Restores byte arrays, value handles, and disposers from bridge values. */
+        /** Builds the asynchronous proxy for one host LibraryProjectHandle. */
+        function makeLibraryProjectHandle(bridgeId, id) {
+          const proxy = { id: typeof id === "string" ? id : "" };
+          for (const name of LIBRARY_PROJECT_METHODS) {
+            proxy[name] = (...args) => rpc("libraryProject.call", [bridgeId, name, args]);
+          }
+          return Object.freeze(proxy);
+        }
+
+        /** Restores byte arrays, handles, and disposers from bridge values. */
         function decode(value) {
+          if (value instanceof Uint8Array) {
+            return value;
+          }
           if (Array.isArray(value)) {
             return value.map(decode);
           }
           if (value && typeof value === "object") {
+            if (value.__bytes instanceof Uint8Array) {
+              return new Uint8Array(value.__bytes);
+            }
             if (Array.isArray(value.__bytes)) {
               return new Uint8Array(value.__bytes);
             }
+            if (Array.isArray(value.__bytesChunks)) {
+              return decodeByteChunks(value.__bytesChunks);
+            }
             if (typeof value.__valueHandle === "string") {
               return makeValueHandle(value.__valueHandle, value.id);
+            }
+            if (typeof value.__libraryProjectHandle === "string") {
+              return makeLibraryProjectHandle(value.__libraryProjectHandle, value.id);
             }
             if (typeof value.__disposer === "string") {
               return makeDisposer(value.__disposer);
@@ -490,10 +574,24 @@
           const read = makeApi(["chart", "read"]);
           const items = [];
           const limit = options.limit ?? 100;
+          const filterFields = {};
+          for (const key of [
+            "lineId",
+            "lineIndex",
+            "fromBeat",
+            "toBeat",
+            "eventType",
+            "layer",
+            "noteType",
+          ]) {
+            if (options[key] !== undefined) {
+              filterFields[key] = options[key];
+            }
+          }
           let cursor = null;
           for (;;) {
             const request = {
-              ...(cursor ? { cursor } : { offset: 0 }),
+              ...(cursor ? { cursor } : { offset: 0, ...filterFields }),
               limit,
               ...(options.chartFingerprint === undefined
                 ? {}
@@ -536,6 +634,12 @@
           return new Proxy(target, {
             get(_target, property) {
               if (typeof property !== "string") {
+                return undefined;
+              }
+              if (Object.prototype.hasOwnProperty.call(target, property)) {
+                return target[property];
+              }
+              if (path.length === 0 && (property === "api" || property === "context")) {
                 return undefined;
               }
               if (path.length === 0 && property === "version") {
@@ -661,19 +765,30 @@
             notice(message, options) {
               notify("ui.notice", [message, options]);
             },
+            playSound(request) {
+              notify("ui.playSound", [request]);
+            },
             confirm: (message) => rpc("ui.confirm", [message]),
             input: (options) => rpc("ui.input", [options]),
             select: (options) => rpc("ui.select", [options]),
             guide: (options) => rpc("ui.guide", [options]),
             progress(title, totalSteps) {
-              const registration = rpc("ui.progress", [title, totalSteps]);
+              const controller = new AbortController();
+              const cancelId = registerCallback(() => {
+                dropCallback(cancelId);
+                controller.abort();
+              });
+              const registration = rpc("ui.progress", [title, totalSteps, cancelId]);
+              void registration.catch(() => dropCallback(cancelId));
               return {
+                signal: controller.signal,
                 update(message, options) {
                   void registration
                     .then((id) => rpc("ui.progress.update", [id, message, options]))
                     .catch((error) => fail(error, "ui.progress.update"));
                 },
                 close() {
+                  dropCallback(cancelId);
                   void registration
                     .then((id) => rpc("ui.progress.close", [id]))
                     .catch((error) => fail(error, "ui.progress.close"));
@@ -930,7 +1045,7 @@
           const denyTimer = () => {
             throw new Error(
               granted
-                ? "Global timers are not available inside the Extension sandbox; use context.timers"
+                ? "Global timers are not available inside the Extension sandbox; use redux.timers"
                 : "Extension capability denied: timers",
             );
           };
@@ -1026,7 +1141,7 @@
           }
         }
 
-        /** Builds the context for an Extension activation. */
+        /** Builds the single unified Redux facade for an Extension activation. */
         function makeContext(message) {
           const ui = makeUi();
           const api = makeApi([]);
@@ -1034,14 +1149,13 @@
           const timers = makeTimers(message);
           const assets = {
             names: () => Object.freeze(Object.keys(message.manifest.assets ?? {})),
-            read: (name) => rpc("assets.read", [String(name)]),
-            url: (name) => rpc("assets.url", [String(name)]),
-            info: (name) => rpc("assets.info", [String(name)]),
+            read: (name) => rpc("extension.assets.read", [String(name)]),
+            url: (name) => rpc("extension.assets.url", [String(name)]),
+            info: (name) => rpc("extension.assets.info", [String(name)]),
           };
-          const context = {
+          const modules = {
             manifest: message.manifest,
             signal: controller.signal,
-            api,
             i18n,
             ui,
             assets,
@@ -1072,24 +1186,36 @@
                 return rpc("hooks.invoke", [name, payload, options ?? {}]);
               },
             },
-            scripts: {
+            expressions: {
               register(definition) {
-                const localId = `script:${nextId++}`;
-                const runId =
-                  typeof definition.run === "function" ? registerCallback(definition.run) : null;
-                void rpc("scripts.register", [
+                const localId = `expression:${nextId++}`;
+                const methodIds = {};
+                for (const method of definition.methods ?? []) {
+                  if (typeof method.evaluate !== "function") {
+                    throw new Error(`Expression method evaluator is not callable: ${method.id}`);
+                  }
+                  methodIds[method.id] = registerCallback(method.evaluate);
+                }
+                const inlineVariableIds = {};
+                for (const variable of definition.inlineVariables ?? []) {
+                  if (typeof variable.evaluate !== "function") {
+                    throw new Error(
+                      `Expression inline variable evaluator is not callable: ${variable.id}`,
+                    );
+                  }
+                  inlineVariableIds[variable.id] = registerCallback(variable.evaluate);
+                }
+                void rpc("expressions.register", [
                   localId,
                   {
-                    id: definition.id,
-                    label: definition.label,
-                    description: definition.description,
-                    icon: definition.icon,
-                    defaultShortcuts: definition.defaultShortcuts,
-                    parameters: definition.parameters,
-                    steps: definition.steps,
-                    runId,
+                    fields: definition.fields,
+                    methods: (definition.methods ?? []).map(({ evaluate, ...method }) => method),
+                    inlineVariables: (definition.inlineVariables ?? []).map(
+                      ({ evaluate, ...variable }) => variable,
+                    ),
                   },
-                ]).catch((error) => fail(error, "scripts.register"));
+                  { methods: methodIds, inlineVariables: inlineVariableIds },
+                ]).catch((error) => fail(error, "expressions.register"));
                 return makeDisposer(localId);
               },
             },
@@ -1168,12 +1294,18 @@
               return () => cleanups.delete(cleanup);
             },
           };
-          Object.defineProperty(context, "listeners", {
+          const settingsApi = api.settings;
+          Object.assign(settingsApi, modules.settings);
+          Object.assign(api, {
+            ...modules,
+            settings: settingsApi,
+          });
+          Object.defineProperty(api, "listeners", {
             get() {
               throw new Error("Extension DOM listeners are not available in the sandbox");
             },
           });
-          return context;
+          return api;
         }
 
         /** Clamps the host-provided cell budget to the sandbox contract. */
@@ -1186,6 +1318,13 @@
 
         /** Maps worker callback markers onto iframe callbacks that post back to the worker. */
         function remapCellCallbacks(value) {
+          if (
+            value instanceof Uint8Array ||
+            value instanceof ArrayBuffer ||
+            ArrayBuffer.isView(value)
+          ) {
+            return value;
+          }
           if (Array.isArray(value)) {
             return value.map(remapCellCallbacks);
           }
@@ -1201,7 +1340,11 @@
               }
               return { __callback: hostId };
             }
-            if (Array.isArray(value.__bytes)) {
+            if (
+              ArrayBuffer.isView(value.__bytes) ||
+              Array.isArray(value.__bytes) ||
+              Array.isArray(value.__bytesChunks)
+            ) {
               return value;
             }
             const remapped = {};
@@ -1223,7 +1366,7 @@
               type: "cell-rpc-result",
               id,
               ok: false,
-              error: { message: messageOf(error) },
+              error: errorOf(error),
             });
           } catch {
             // A terminated worker has nobody left to answer.
@@ -1494,8 +1637,8 @@
             if (!definition || typeof definition.activate !== "function") {
               throw new Error("Extension entry must export a default definition with activate");
             }
-            const context = makeContext(message);
-            await definition.activate(context);
+            const api = makeContext(message);
+            await definition.activate(api);
             send({ type: "loaded", ok: true });
           } catch (error) {
             send({ type: "loaded", ok: false, error: messageOf(error) });
@@ -1621,42 +1764,6 @@
                   send({
                     type: "hook-result",
                     requestId,
-                    ok: false,
-                    error: messageOf(error),
-                  }),
-              );
-            return;
-          }
-          if (message.type === "script-run") {
-            const run = callbacks.get(message.runId);
-            const context = makeContext(payload);
-            const scriptContext = {
-              manifest: payload.manifest,
-              signal: controller.signal,
-              api: context.api,
-              i18n: context.i18n,
-              params: message.params ?? {},
-              ui: context.ui,
-              assets: context.assets,
-            };
-            Promise.resolve()
-              .then(() => {
-                if (!run) {
-                  throw new Error("Extension script is no longer registered");
-                }
-                return run(scriptContext);
-              })
-              .then(
-                () =>
-                  send({
-                    type: "script-result",
-                    requestId: message.requestId,
-                    ok: true,
-                  }),
-                (error) =>
-                  send({
-                    type: "script-result",
-                    requestId: message.requestId,
                     ok: false,
                     error: messageOf(error),
                   }),

@@ -20,7 +20,7 @@ test("hash routes parse independently of the deployment base", () => {
   assert.deepEqual(parseHashRoute("#/chart/a%20b?settings=general"), {
     kind: "chart",
     projectId: "a b",
-    settings: "general",
+    settings: "",
   });
   assert.equal(parseHashRoute("/chart/abc"), null);
 });
@@ -66,11 +66,11 @@ test("the settings query opens the same destination", () => {
   assert.deepEqual(parseRoute("/chart/abc", "?settings=general", "/"), {
     kind: "chart",
     projectId: "abc",
-    settings: "general",
+    settings: "",
   });
   assert.deepEqual(parseRoute("/", "?settings=appearance.skin", "/"), {
     kind: "home",
-    settings: "appearance.skin",
+    settings: "",
   });
   assert.deepEqual(parseRoute("/", "?settings", "/"), { kind: "home", settings: "" });
   assert.deepEqual(parseRoute("/", "?other=1", "/"), { kind: "home", settings: null });
@@ -84,7 +84,7 @@ test("route URLs keep the base, encode ids, and rewrite only settings", () => {
   );
   assert.equal(
     routeUrl({ kind: "chart", projectId: "abc", settings: "appearance.skin" }, "/"),
-    "/#/chart/abc?settings=appearance.skin",
+    "/#/chart/abc?settings=",
   );
   const carry = new URLSearchParams("window=debug&settings=old");
   assert.equal(

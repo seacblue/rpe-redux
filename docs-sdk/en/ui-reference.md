@@ -177,7 +177,7 @@ function tree() {
   };
 }
 
-panel = context.ui.registerPanel({
+panel = redux.ui.registerPanel({
   id: "example.panel",
   tree: tree(),
   onEvent(event) {
@@ -233,7 +233,7 @@ const tree = {
 The same tree model drives three lifecycles. `registerSurface` keeps a surface mounted until `close()` or `dispose()`; it supports `setPlacement`, `setVisible`, `draggable`, and `clickThrough`. A desktop pet is one example, not a separate API.
 
 ```js
-const surface = context.ui.registerSurface({
+const surface = redux.ui.registerSurface({
   id: "hud",
   width: 220,
   height: 220,
@@ -251,7 +251,7 @@ const surface = context.ui.registerSurface({
 `openModalSurface` blocks the shell and resolves when a first-class `button` is clicked or the surface is dismissed. Every first-class button closes the modal with its id as `result.action`; use an `element` with `tag: "button"` if a button must stay inside the surface. `chrome: "none"` makes the tree the whole visual; `chrome: "host"` adds the standard frame and title. `openAnchoredSurface` is non-modal, stays next to a pointer, point, node, or surface, and returns the same live handle. Use `anchor: { kind: "pointer" }` for a bubble that follows the pointer.
 
 ```js
-const result = await context.ui.openModalSurface({
+const result = await redux.ui.openModalSurface({
   id: "confirm",
   chrome: "none",
   width: 360,
@@ -286,11 +286,11 @@ if (result.action === "yes") {
 `pickFile` returns copied bytes and display names, never filesystem paths. `saveFile` opens the host save dialog and returns only the chosen display name. Both are bounded and require `ui.dialog`; `pickImage` remains the image-specific convenience.
 
 ```js
-const files = await context.ui.pickFile({ accept: ["image/*"], multiple: true });
+const files = await redux.ui.pickFile({ accept: ["image/*"], multiple: true });
 if (files) {
   for (const file of files) upload(file.name, file.type, file.bytes);
 }
-await context.ui.saveFile({
+await redux.ui.saveFile({
   suggestedName: "notes.txt",
   mimeType: "text/plain",
   bytes: new TextEncoder().encode("hello"),
@@ -299,7 +299,7 @@ await context.ui.saveFile({
 
 ### Packaged assets
 
-Media files ship with the package instead of being picked at runtime. Declare each file under `assets` in the manifest and read it through `context.assets`; the host returns bytes or a data URL, never a filesystem path.
+Media files ship with the package instead of being picked at runtime. Declare each file under `assets` in the manifest and read it through `redux.extension.assets`; the host returns bytes or a data URL, never a filesystem path.
 
 ```json
 {
@@ -311,13 +311,13 @@ Media files ship with the package instead of being picked at runtime. Declare ea
 ```
 
 ```js
-const idle = await context.assets.url("idle");
-const wave = await context.assets.url("wave");
-const bytes = await context.assets.read("idle");
-const info = await context.assets.info("idle"); // { name, type, bytes, width, height, atlas }
-const names = context.assets.names();
+const idle = await redux.extension.assets.url("idle");
+const wave = await redux.extension.assets.url("wave");
+const bytes = await redux.extension.assets.read("idle");
+const info = await redux.extension.assets.info("idle"); // { name, type, bytes, width, height, atlas }
+const names = redux.extension.assets.names();
 
-const pet = context.ui.registerSurface({
+const pet = redux.ui.registerSurface({
   id: "pet",
   width: 160,
   height: 160,
@@ -346,7 +346,7 @@ Declare atlas geometry in the manifest when one image contains a frame grid:
 }
 ```
 
-`context.assets.info("sheet")` returns `width`, `height`, and the same `atlas` object. Intrinsic dimensions are read from the media header; a header that cannot be parsed returns `null` rather than guessing.
+`redux.extension.assets.info("sheet")` returns `width`, `height`, and the same `atlas` object. Intrinsic dimensions are read from the media header; a header that cannot be parsed returns `null` rather than guessing.
 
 ## Permissions and limits
 

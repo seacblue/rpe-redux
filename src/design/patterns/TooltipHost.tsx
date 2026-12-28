@@ -24,6 +24,9 @@ export type ShortcutLookup = (actionId: string, shortcutId?: string) => readonly
 
 let lookupShortcut: ShortcutLookup = () => [];
 
+/** Semantic colour role for a tooltip surface. */
+export type TooltipTone = "default" | "danger";
+
 /** Register the lookup that supplies live shortcut chips to tooltips. */
 export function setShortcutLookup(lookup: ShortcutLookup): void {
   lookupShortcut = lookup;
@@ -37,6 +40,10 @@ export interface TransientTip {
   anchor: HTMLElement;
   /** Viewport point for a pointer-placed tip. */
   pointer?: { x: number; y: number };
+  /** Visual emphasis for the tooltip surface. */
+  tone?: TooltipTone;
+  /** Placement chosen by the caller instead of pointer tracking. */
+  placement?: "left" | "pointer" | "edge" | "below";
 }
 
 let showTransient: ((tip: TransientTip | null) => void) | null = null;
@@ -59,8 +66,9 @@ interface Tip {
   strokes: readonly KbdStroke[];
   anchor: HTMLElement;
   pointer?: { x: number; y: number };
+  tone: TooltipTone;
   /** An imperative caller may choose the placement instead of the markup. */
-  placement?: "left" | "pointer" | "edge";
+  placement?: "left" | "pointer" | "edge" | "below";
 }
 
 /** Which edge of the tip carries the arrow, and where along that edge it sits. */
@@ -169,6 +177,7 @@ export function useTooltipHost() {
           title: tooltipTitle(next.dataset.tipTitle),
           description: next.dataset.tipDesc ?? "",
           video: next.dataset.tipVideo ?? "",
+          tone: next.dataset.tipTone === "danger" ? "danger" : "default",
           strokes:
             keys.length > 0
               ? keys
@@ -248,7 +257,8 @@ export function useTooltipHost() {
         return;
       }
       window.clearTimeout(timer.current);
-      target.current = null;
+      const placement = next.placement ?? "pointer";
+      target.current = placement === "pointer" ? null : next.anchor;
       setTip({
         anchor: next.anchor,
         title: tooltipTitle(next.title),
@@ -256,7 +266,8 @@ export function useTooltipHost() {
         video: "",
         strokes: [],
         pointer: next.pointer,
-        placement: "pointer",
+        tone: next.tone ?? "default",
+        placement,
       });
     };
     return () => {
@@ -307,8 +318,8 @@ export function useTooltipHost() {
     const height = node.offsetHeight;
     const edge = (extent: number) => Math.max(8, Math.min(14, extent / 2));
     if (placement === "left") {
-      const left = clamp(rect.left - width - gap, 8, innerWidth - width - 8);
-      const top = clamp(rect.top + (rect.height - height) / 2, 8, innerHeight - height - 8);
+      const left = clamp(rect.left - width - gap, 8, window.innerWidth - width - 8);
+      const top = clamp(rect.top + (rect.height - height) / 2, 8, window.innerHeight - height - 8);
       setPosition({
         left,
         top,
@@ -319,20 +330,35 @@ export function useTooltipHost() {
           Math.max(edge(height), height - edge(height)),
         ),
       });
+    } else if (placement === "below") {
+      const below = rect.bottom + gap;
+      const fits = below + height <= window.innerHeight - 8;
+      const top = clamp(fits ? below : rect.top - height - gap, 8, window.innerHeight - height - 8);
+      const left = clamp(rect.left + (rect.width - width) / 2, 8, window.innerWidth - width - 8);
+      setPosition({
+        left,
+        top,
+        arrow: fits ? "top" : "bottom",
+        offset: clamp(
+          rect.left + rect.width / 2 - left,
+          edge(width),
+          Math.max(edge(width), width - edge(width)),
+        ),
+      });
     } else if (placement === "pointer") {
       const point = tip.pointer ?? { x: rect.left, y: rect.bottom };
       setPosition({
-        left: clamp(point.x + 14, 8, innerWidth - width - 8),
-        top: clamp(point.y + 16, 8, innerHeight - height - 8),
+        left: clamp(point.x + 14, 8, window.innerWidth - width - 8),
+        top: clamp(point.y + 16, 8, window.innerHeight - height - 8),
         // A pointer tip is not attached to an edge, so there is nothing to point at.
         arrow: "none",
         offset: 0,
       });
     } else {
       const below = rect.bottom + gap;
-      const fits = below + height <= innerHeight - 8;
-      const top = clamp(fits ? below : rect.top - height - gap, 8, innerHeight - height - 8);
-      const left = clamp(rect.left + (rect.width - width) / 2, 8, innerWidth - width - 8);
+      const fits = below + height <= window.innerHeight - 8;
+      const top = clamp(fits ? below : rect.top - height - gap, 8, window.innerHeight - height - 8);
+      const left = clamp(rect.left + (rect.width - width) / 2, 8, window.innerWidth - width - 8);
       // The arrow tracks the control, not the tip: a tip pushed back inside the
       // window is no longer centred on its button, and an arrow left at the
       // midpoint would point at the wrong thing.
@@ -368,6 +394,7 @@ export function useTooltipHost() {
         popover="manual"
         data-attached={tip?.anchor.classList.contains("redux-action") ? "true" : "false"}
         data-placement={placement === "left" || placement === "pointer" ? placement : "edge"}
+        data-tone={tip?.tone ?? "default"}
         data-arrow={position.arrow}
         style={
           {

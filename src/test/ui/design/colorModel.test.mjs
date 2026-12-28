@@ -33,6 +33,7 @@ test("alpha colours keep RGB compatibility and format their readout", () => {
   assert.equal(normalizeColor("#12345680"), "#123456");
   assert.equal(formatHexColor("#123456", 0.5), "#12345680");
   assert.equal(formatHexColor("#123456", 1), "#123456");
+  assert.equal(displayHexColor("#FFFFFFFF"), "#FFFFFF");
   assert.equal(displayHexColor("#12345680"), "#123456 50%");
   assert.equal(displayHexColor("#123456"), "#123456");
 });

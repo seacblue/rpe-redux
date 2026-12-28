@@ -62,6 +62,26 @@ export interface EasingPreviewValueDomain {
   maximum: number;
 }
 
+/** The vertical value window used to keep a preview's complete curve visible. */
+export interface EasingValueWindow {
+  minimum: number;
+  maximum: number;
+}
+
+/** Resolve a vertical window that always contains the normalized unit range. */
+export function easingValueWindow(values: readonly number[]): EasingValueWindow {
+  let minimum = 0;
+  let maximum = 1;
+  for (const value of values) {
+    if (!Number.isFinite(value)) {
+      continue;
+    }
+    minimum = Math.min(minimum, value);
+    maximum = Math.max(maximum, value);
+  }
+  return { minimum, maximum };
+}
+
 /**
  * Resolve the horizontal value domain for a preview.
  *
@@ -210,19 +230,19 @@ export function easingCanvasPalette(canvas: HTMLCanvasElement): EasingCanvasPale
 /**
  * Alpha of the unit markers a preview draws inside the frame.
  *
- * These name the `-1` and `+1` limits a Bézier control point is read against,
- * and they only appear once a handle actually leaves that range: while the draft
- * is inside it the frame already says where the limits are.
+ * These name the `0` and `1` limits a curve is read against, and they only appear
+ * once a curve actually leaves that range: while the curve is inside it the frame
+ * already says where the limits are.
  */
 export const EASING_UNIT_ALPHA = 0.3;
 
 /**
- * Draw the `y = +1` and `y = -1` limit lines, but only where one is needed.
+ * Draw the `y = 1` and `y = 0` limit lines, but only where one is needed.
  *
- * A control point may overshoot so far that the axis refits to fit it; the lines
- * then show how the plot compares to the limits the curve is meant to respect.
- * When the draft stays inside both limits no line is drawn, because the frame
- * edges already are those limits.
+ * A curve may overshoot so far that the axis refits to fit it; the lines then show
+ * how the plot compares to the normalized limits the curve is meant to respect.
+ * When the curve stays inside both limits no line is drawn, because the frame edges
+ * already are those limits.
  */
 export function drawEasingUnitLines(
   surface: EasingCanvasSurface,
@@ -231,7 +251,7 @@ export function drawEasingUnitLines(
 ): void {
   const { context, palette, plot } = surface;
   const beyondHigh = overshoot.some((value) => value > 1);
-  const beyondLow = overshoot.some((value) => value < -1);
+  const beyondLow = overshoot.some((value) => value < 0);
   if (!beyondHigh && !beyondLow) {
     return;
   }
@@ -242,7 +262,7 @@ export function drawEasingUnitLines(
   context.setLineDash([2, 4]);
   for (const [needed, value] of [
     [beyondHigh, 1],
-    [beyondLow, -1],
+    [beyondLow, 0],
   ] as const) {
     if (!needed) {
       continue;
@@ -272,12 +292,17 @@ export function easingProgressX(progress: number, plot: EasingPlot = EASING_PLOT
 /**
  * Map one normalized easing output onto a plot's vertical axis.
  *
- * Output `0` sits on the frame's bottom edge and `1` on its top, so the identity
- * curve runs corner to corner. A curve that overshoots continues past the frame
- * instead of being squashed into it.
+ * Output `0` sits on the frame's bottom edge and `1` on its top when the default
+ * unit window is used. Overshooting curves use a wider window so their actual
+ * extrema remain inside the frame and the unit limits can be marked inside it.
  */
-export function easingOutputY(output: number, plot: EasingPlot = EASING_PLOT): number {
-  return plot.bottom - output * (plot.bottom - plot.top);
+export function easingOutputY(
+  output: number,
+  plot: EasingPlot = EASING_PLOT,
+  window: EasingValueWindow = { minimum: 0, maximum: 1 },
+): number {
+  const span = Math.max(Number.EPSILON, window.maximum - window.minimum);
+  return plot.bottom - ((output - window.minimum) / span) * (plot.bottom - plot.top);
 }
 
 /**

@@ -519,6 +519,8 @@ export interface ModalProps {
   label?: string;
   /** Inline content rendered after the title text, inside the heading. */
   titleMeta?: ReactNode;
+  /** Caller-owned controls shown in the title row immediately before Close. */
+  headerActions?: ReactNode;
   /** Draws the top-right close button. Independent of `label`. */
   closeButton?: boolean;
   /** `id` of the caller's own heading, used by the layout that has no `label`. */
@@ -565,6 +567,7 @@ export function Modal({
   priority = 0,
   label,
   titleMeta,
+  headerActions,
   closeButton = true,
   labelledBy,
   description,
@@ -656,12 +659,17 @@ export function Modal({
               {label}
               {titleMeta}
             </h2>
-            {closeButton && (
-              <IconButton
-                icon="close"
-                label={t("common.action.close")}
-                onClick={requestSurfaceClose}
-              />
+            {(closeButton || headerActions) && (
+              <div className="modal-heading-actions">
+                {headerActions}
+                {closeButton && (
+                  <IconButton
+                    icon="close"
+                    label={t("common.action.close")}
+                    onClick={requestSurfaceClose}
+                  />
+                )}
+              </div>
             )}
           </div>
         )}

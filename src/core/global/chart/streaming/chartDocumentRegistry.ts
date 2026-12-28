@@ -3,7 +3,7 @@
  * canonical fingerprint and materializer without importing the streaming layer.
  */
 import type { Chart } from "../chart.ts";
-import type { ChartIndex } from "./chartStreamTypes.ts";
+import type { ChartIndex, ChartLineSummary } from "./chartStreamTypes.ts";
 
 /** The document operations a chart facade exposes to shared readers. */
 export interface RegisteredChartDocument {
@@ -15,6 +15,8 @@ export interface RegisteredChartDocument {
   serialize?(sink: (chunk: string) => Promise<void> | void): Promise<void>;
   /** Refresh persisted header fields after a save-time metadata update. */
   updateHeaderFromChart?(chart: Chart): void;
+  /** Read one line's live summary without materializing unloaded lines. */
+  summary?(index: number): ChartLineSummary;
   /** Monotonic paged content revision; absent on an eager chart snapshot. */
   readonly contentRevision?: number;
   /** Line summaries for a paged source; absent when the source has no index. */

@@ -10,8 +10,11 @@
  * folder instead, the properties face describes that folder and its bulk
  * purpose edit.
  */
-import { useId, useRef, useState, type RefObject } from "react";
+import { useId, useRef, useState } from "react";
+import { Button } from "../../../../../design/components/button/Button.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
+import { Icon } from "../../../../../design/components/icon/Icon.tsx";
+import { AsyncImage } from "../../../../../design/components/image/AsyncImage.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
@@ -40,7 +43,6 @@ import { LineFolderPanel } from "./LineFolderPanel.tsx";
 import { LineTree } from "./LineTree.tsx";
 import { LineTypeSection } from "./LineTypeSection.tsx";
 import { lineTreeKey } from "./lineTreeModel.ts";
-import { TextureBrowser, TextureField } from "./TexturePicker.tsx";
 import type { GlobalView } from "../../globalView.ts";
 import { lineNoiseConflicts } from "../../../../../core/global/chart/noise/lineNoiseConflicts.ts";
 import { InspectorPageSplit } from "../../../../chrome/inspectorPage/InspectorPageSplit.tsx";
@@ -91,9 +93,6 @@ export interface LinePanelViewProps extends LinePanelProps {
   lineView: LineInspectorView;
   onLineViewChange(view: LineInspectorView): void;
   treeLayout: GlobalView;
-  textureBrowserOpen: boolean;
-  textureTriggerRef: RefObject<HTMLButtonElement | null>;
-  onTextureBrowserOpen(open: boolean): void;
   /** The drawer renders the tree without its editor title. */
   showTitle?: boolean;
   /** Stack the tree above the properties, or list both faces in one column. */
@@ -144,8 +143,6 @@ export function LinePanelView({
   lineView,
   onLineViewChange,
   treeLayout,
-  textureBrowserOpen,
-  textureTriggerRef,
   onSelectLine,
   onCommit,
   onApplyField,
@@ -155,7 +152,6 @@ export function LinePanelView({
   onApplyLinePurpose,
   onApplySelectionPurpose,
   onAddTexture,
-  onTextureBrowserOpen,
   snapshotRevision,
   showTitle = true,
   variant = "all",
@@ -163,7 +159,6 @@ export function LinePanelView({
 }: LinePanelViewProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const textureId = useId();
-  const textureBrowserId = `${textureId}-browser`;
   const [batchPurpose, setBatchPurpose] = useState<LinePurposeTarget>("standard");
   const chart = session.chart;
   const lines = chart.judgeLineList ?? [];
@@ -246,6 +241,19 @@ export function LinePanelView({
     (traits.isTexture || lineAnchorEnabled || selectedLines.some(lineHasCustomAnchor));
   const showMask = showExtendedLineFields && traits.allowsMask && hasNotes;
   const showTexture = traits.allowsTexture;
+  const selectedTexture =
+    sharedTexture === null ? undefined : textures.find((texture) => texture.name === sharedTexture);
+  const textureLeading = selectedTexture?.url ? (
+    <AsyncImage
+      src={selectedTexture.url}
+      className="redux-select-leading-image"
+      loading="lazy"
+      decoding="async"
+      fallback={<Icon name="image" size={16} />}
+    />
+  ) : (
+    <Icon name="image" size={16} />
+  );
   const showZOrder = showExtendedLineFields && traits.allowsZOrder;
   const selection = multi ? fallbackSelection : undefined;
   /** Apply just the field that blurred; mixed numeric blanks are ignored. */
@@ -482,15 +490,48 @@ export function LinePanelView({
             label={t("editorPanels.linePanel.texture")}
             reset={resets.texture(sharedTexture !== "line.png")}
             control={
-              <TextureField
+              <Select
                 id={textureId}
-                textures={textures}
-                value={sharedTexture ?? ""}
-                mixed={sharedTexture === null}
-                open={textureBrowserOpen}
-                triggerRef={textureTriggerRef}
-                onToggle={() => onTextureBrowserOpen(!textureBrowserOpen)}
-              />
+                value={sharedTexture ?? MIXED_VALUE}
+                leading={textureLeading}
+                popupFooter={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      void onAddTexture().then((added) => {
+                        if (added.length) {
+                          commitTexture(added[0]);
+                        }
+                      });
+                    }}
+                  >
+                    <Icon name="plus" size={16} />
+                    {t("editorPanels.linePanel.addTexture")}
+                  </Button>
+                }
+                onChange={(event) => {
+                  const texture = event.currentTarget.value;
+                  if (texture !== MIXED_VALUE) {
+                    commitTexture(texture);
+                  }
+                }}
+              >
+                {sharedTexture === null && (
+                  <option value={MIXED_VALUE} disabled>
+                    {t("editorPanels.linePanel.mixed")}
+                  </option>
+                )}
+                {textures.map((texture) => (
+                  <option
+                    key={texture.name}
+                    value={texture.name}
+                    data-preview={texture.url || undefined}
+                  >
+                    {texture.name}
+                  </option>
+                ))}
+              </Select>
             }
           />
         )}
@@ -680,17 +721,6 @@ export function LinePanelView({
           {renderLineProperties()}
         </section>
         {renderCombination()}
-        {textureBrowserOpen && showTexture && (
-          <TextureBrowser
-            id={textureBrowserId}
-            textures={textures}
-            value={sharedTexture ?? ""}
-            onChange={commitTexture}
-            onAddTexture={onAddTexture}
-            onClose={() => onTextureBrowserOpen(false)}
-            triggerRef={textureTriggerRef}
-          />
-        )}
       </>
     )
   ) : null;

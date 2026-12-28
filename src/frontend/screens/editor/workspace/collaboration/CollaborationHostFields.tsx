@@ -4,6 +4,7 @@
  * The browser host supplies its endpoint directly, while the desktop host
  * chooses between the managed tunnel and the local LAN bridge here.
  */
+import type { RefObject } from "react";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
@@ -17,11 +18,13 @@ export function CollaborationHostFields({
   lanPort,
   onHostModeChange,
   onLanPortChange,
+  lanPortInputRef,
 }: {
   hostMode: CollaborationHostMode;
   lanPort: string;
   onHostModeChange(next: CollaborationHostMode): void;
   onLanPortChange(next: string): void;
+  lanPortInputRef?: RefObject<HTMLInputElement | null>;
 }) {
   const { t } = useTranslation();
   return (
@@ -55,6 +58,7 @@ export function CollaborationHostFields({
           label={t("workspace.collaboration.lanPort")}
           control={(id) => (
             <Input
+              ref={lanPortInputRef}
               id={id}
               type="number"
               min="1024"

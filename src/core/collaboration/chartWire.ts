@@ -6,7 +6,7 @@
  * encoding tag travels beside the payload so the client and both server
  * implementations decode the same bytes.
  */
-import { base64ToBytes, bytesToBase64 } from "./digest.ts";
+import { base64ToBytes, bytesToBase64 } from "../utils/base64.ts";
 
 /** Wire encodings accepted for a chart payload. */
 export type ChartWireEncoding = "gzip";

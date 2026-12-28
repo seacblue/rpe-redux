@@ -72,7 +72,7 @@ test("library stream installs before audio and completes with every line", async
       installed = next;
       order.push("replace");
     },
-    setLibraryProject: noop,
+    setDocumentRecord: noop,
     currentChart: () => installed,
     currentAssets: () => new Map(),
     currentChartName: () => "large-streamed-chart",
@@ -144,7 +144,7 @@ test("document load waits for the music track before the first render", async ()
     replaceChart(next) {
       installed = next;
     },
-    setLibraryProject: noop,
+    setDocumentRecord: noop,
     currentChart: () => installed,
     currentAssets: () => assets,
     currentChartName: () => "chart.json",

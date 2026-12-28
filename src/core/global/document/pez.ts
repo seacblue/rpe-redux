@@ -8,6 +8,7 @@ import { ChartLoadError } from "../chart/diagnostics.ts";
 import { readZip, type ZipLimits } from "../../utils/zip.ts";
 import { decodeChartText } from "../../utils/text.ts";
 import { mergeInfoIntoMeta, parseInfo } from "./info.ts";
+import { reportOpenTiming } from "./openTiming.ts";
 import type { AssetMap, OpenCandidate } from "./types.ts";
 import type { ChartDocument } from "../chart/streaming/chartDocument.ts";
 import { t } from "../../../i18n/index.ts";
@@ -39,16 +40,6 @@ const PEZ_LIMITS = {
   maxEntryBytes: 256 * 1024 ** 2,
   maxTotalBytes: 1024 * 1024 ** 2,
 };
-
-/** Report one archive-open stage to the optional browser benchmark probe. */
-function reportOpenTiming(stage: string, durationMs: number): void {
-  const probe = (
-    globalThis as typeof globalThis & {
-      __reduxDocumentLoadTimingProbe?: (sample: { stage: string; durationMs: number }) => void;
-    }
-  ).__reduxDocumentLoadTimingProbe;
-  probe?.({ stage, durationMs });
-}
 
 /**
  * Select archive entries that can actually be charts.
@@ -136,7 +127,9 @@ export async function readPez(
               if (!bytes) {
                 throw new Error(`Chart entry is missing: ${name}`);
               }
-              return createChartDocument(bytes, name, { transferBytes: Boolean(assets.read) });
+              return createChartDocument(bytes, name, {
+                transferBytes: Boolean(assets.read),
+              });
             })();
         reportOpenTiming(`chart.stream:${name}`, performance.now() - chartStarted);
         candidates.push({

@@ -4,6 +4,8 @@
  * another package invokes it with a JSON object. The registry owns ordering,
  * cancellation, timeout handling, result merging, and lifecycle disposal.
  */
+import { isPlainJsonValue } from "./plainJsonValue.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 
 /** A JSON object accepted as a public hook payload or handler patch. */
 export type ExtensionHookObject = Readonly<Record<string, unknown>>;
@@ -55,13 +57,13 @@ export type PublicHookErrorCode =
   | "hookResultInvalid";
 
 /** Error with a stable code that callers can branch on across the bridge. */
-export class PublicHookError extends Error {
+export class PublicHookError extends ApiProtocolError {
   readonly code: PublicHookErrorCode;
   readonly hookName: string;
 
   /** Build one public hook failure. */
   constructor(code: PublicHookErrorCode, hookName: string, message: string) {
-    super(message);
+    super(code, message, { details: { hookName } });
     this.name = "PublicHookError";
     this.code = code;
     this.hookName = hookName;
@@ -134,39 +136,6 @@ function awaitHookHandler(
   });
 }
 
-/** Whether a value is a plain JSON-compatible value. */
-function isJsonValue(value: unknown, ancestors: Set<object>, depth: number): boolean {
-  if (depth > 32) {
-    return false;
-  }
-  if (value === null || typeof value === "string" || typeof value === "boolean") {
-    return true;
-  }
-  if (typeof value === "number") {
-    return Number.isFinite(value);
-  }
-  if (typeof value !== "object" || ancestors.has(value)) {
-    return false;
-  }
-  if (Array.isArray(value)) {
-    ancestors.add(value);
-    try {
-      return value.every((entry) => isJsonValue(entry, ancestors, depth + 1));
-    } finally {
-      ancestors.delete(value);
-    }
-  }
-  if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
-    return false;
-  }
-  ancestors.add(value);
-  try {
-    return Object.values(value).every((entry) => isJsonValue(entry, ancestors, depth + 1));
-  } finally {
-    ancestors.delete(value);
-  }
-}
-
 /** Validate one public hook name and return its trimmed form. */
 export function normalizePublicHookName(name: unknown, owner?: string): string {
   if (typeof name !== "string") {
@@ -204,7 +173,7 @@ function assertHookObject(
     typeof value !== "object" ||
     Array.isArray(value) ||
     (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
-    !isJsonValue(value, new Set(), 0)
+    !isPlainJsonValue(value)
   ) {
     throw new PublicHookError(
       code,
@@ -432,7 +401,11 @@ export class PublicHookRegistry {
         break;
       }
     }
-    return Object.freeze({ payload: Object.freeze(current), cancelled, handled: true });
+    return Object.freeze({
+      payload: Object.freeze(current),
+      cancelled,
+      handled: true,
+    });
   }
 
   /** Remove every registration owned by one Extension. */

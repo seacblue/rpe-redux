@@ -149,7 +149,9 @@ export function affectedObjectIds(
     if (!isChartObjectId(id)) {
       continue;
     }
-    const moved = sourceLineIndex(session, change.before) !== change.lineIndex;
+    const moved =
+      sourceLineIndex(session, change.before) !== change.lineIndex ||
+      (change.eventLayer !== undefined && change.eventLayer !== session.eventLayer);
     if (change.copy || moved || !sameBatchItem(change.before, change.after)) {
       ids.add(id);
     }

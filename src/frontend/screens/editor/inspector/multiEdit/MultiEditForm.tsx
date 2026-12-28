@@ -5,9 +5,17 @@
  * element is created outside this component's tree. Field state and validation
  * messages stay local to the form.
  */
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 import { Button } from "../../../../../design/components/button/Button.tsx";
+import { MultiSelect } from "../../../../../design/components/select/MultiSelect.tsx";
 import { InlineAlert } from "../../../../../design/components/alert/InlineAlert.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
@@ -16,39 +24,51 @@ import { SchemaControl } from "../../../../../design/components/field/SchemaCont
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { EasingField } from "../../../../../design/components/easing/EasingField.tsx";
+import { BezierEditor } from "../../../../../design/components/easing/BezierEditor.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { t, type MessageKey } from "../../../../../i18n/index.ts";
 import { formatBeat, parseBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
-import { EVENT_TRACKS } from "../../../../../core/global/chart/chartVocabulary.ts";
-import { NOISE_ACTIVE_EVENTS } from "../../../../../core/edit/events/eventTracks.ts";
 import {
   BATCH_OPERATIONS,
-  NOTE_BATCH_FIELDS,
-  EVENT_BATCH_FIELDS,
+  batchFieldDefinition,
+  batchFieldIsSingle,
+  batchFieldUsesBeat,
+  batchFieldsWithSelected,
+  eventBatchFieldsFor,
+  noteBatchFieldsFor,
+  normalizeBatchField,
 } from "../../../../../core/edit/multiEdit/planVocabulary.ts";
+import { extendFields } from "../../../../../core/global/chart/extendFields.ts";
+import { MAX_BASE_EVENT_LAYERS } from "../../../../../core/global/chart/chartVocabulary.ts";
 import {
   defaultBatchParameters,
+  type BatchEditRecipe,
   type BatchParameters,
   type MultiEditKind,
 } from "../../../../../core/edit/multiEdit/parameters.ts";
+import {
+  canSelectEventType,
+  defaultEventFieldForFamily,
+  eventFamilyForTypes,
+  eventTypesForSelection,
+  isEventFieldAllowed,
+  supportsEventLayer,
+} from "../../../../../core/edit/multiEdit/eventTargets.ts";
 import { useEditingFeature } from "../../../settings/editingCapabilities.ts";
 import { BeatField } from "../beat/BeatField.tsx";
+import { eventTypeLabel } from "../events/eventTypeLabel.ts";
+import { ExtensionFieldLabel } from "../ExtensionFieldLabel.tsx";
+import { loadHistoryIndex } from "./historyNavigation.ts";
+import { MultiEditToolDock, type MultiEditToolAction } from "./MultiEditToolDock.tsx";
 
 type Option = readonly [string | number, string];
 
-/** Stable event-track order used by the multi-edit type selector. */
-const MULTI_EDIT_EVENT_TYPES: readonly string[] = [...EVENT_TRACKS, NOISE_ACTIVE_EVENTS];
-
-export type MultiEditFormValues = BatchParameters & {
-  /** Discriminates the original form batch from the event clone draft. */
-  mode: "edit";
-  eventApplicationMode: string;
-  eventType: string;
-};
+export type MultiEditFormValues = BatchEditRecipe;
 
 export interface MultiEditFormHandle {
   read(): MultiEditFormValues;
   load(value: Partial<MultiEditFormValues>, options?: { preserveCurrent?: boolean }): void;
-  setEventTypes(eventTypes: readonly string[]): void;
+  setAvailableEventTypes(eventTypes: readonly string[]): void;
   selectHistory(value: string): void;
   setResult(message: string, error: boolean): void;
   isPreviewEnabled(): boolean;
@@ -58,12 +78,13 @@ interface MultiEditFormProps {
   kind: MultiEditKind;
   multiEventEdit: boolean;
   noiseActivation: boolean;
-  eventTypes: readonly string[];
+  availableEventTypes: readonly string[];
   history: BatchParameters[];
   onReady(handle: MultiEditFormHandle): void;
   onChange(value: MultiEditFormValues): void;
   onHistory(index: number): void;
-  onApply(): void;
+  onApply(): string | null;
+  onToolAction(action: MultiEditToolAction): void;
 }
 
 /**
@@ -72,34 +93,6 @@ interface MultiEditFormProps {
  */
 function shortLabel(label: string): string {
   return label.split(/[·,，、]/u)[0]?.trim() || label;
-}
-
-const EVENT_TYPE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
-  rotateEvents: "editorPanels.timeline.track.rotation",
-  alphaEvents: "editorPanels.timeline.track.opacity",
-  speedEvents: "editorPanels.timeline.track.speed",
-  scaleXEvents: "editor.display.editorDisplay.trackScaleX",
-  scaleYEvents: "editor.display.editorDisplay.trackScaleY",
-  colorEvents: "editor.display.editorDisplay.trackColor",
-  paintEvents: "editor.display.editorDisplay.trackShader",
-  textEvents: "editor.display.editorDisplay.trackText",
-  inclineEvents: "editorPanels.issues.trackIncline",
-  gifEvents: "editorPanels.issues.trackGif",
-};
-
-/** Resolves a chart event track to the compact label used by the inspector. */
-function eventTypeLabel(type: string): string {
-  if (type === "moveXEvents") {
-    return "X";
-  }
-  if (type === "moveYEvents") {
-    return "Y";
-  }
-  if (type === NOISE_ACTIVE_EVENTS) {
-    return t("editorPanels.linePanel.noiseActive");
-  }
-  const key = EVENT_TYPE_LABEL_KEYS[type];
-  return key ? t(key) : type;
 }
 
 /** Converts a persisted batch bound to a BeatField value, falling back to zero. */
@@ -111,34 +104,65 @@ function batchBeat(value: string | number): Beat {
   }
 }
 
+/** Whether one bound text names an event layer the chart can store. */
+function isEventLayerText(value: string | number): boolean {
+  const layer = Number(value);
+  return Number.isInteger(layer) && layer >= 0 && layer < MAX_BASE_EVENT_LAYERS;
+}
+
+/**
+ * Whether the current event field cannot edit the current event types.
+ *
+ * A value-family mismatch and a layer destination on a track that has no layer
+ * both fall back to a compatible field instead of reaching the planner.
+ */
+function eventFieldUnavailable(values: Pick<MultiEditFormValues, "eventTypes" | "field">): boolean {
+  if (values.eventTypes.length === 0) {
+    return false;
+  }
+  const family = eventFamilyForTypes(values.eventTypes);
+  if (!isEventFieldAllowed(values.field, family)) {
+    return true;
+  }
+  return values.field === "layer" && !values.eventTypes.every((type) => supportsEventLayer(type));
+}
+
 /** Renders one labeled input or select for a batch parameter. */
 function Field({
   title,
+  label,
   value,
   options,
   type = "text",
   beat,
+  dataControl,
   onChange,
 }: {
   title: string;
+  label?: ReactNode;
   value: string | number;
   options?: readonly Option[];
   type?: string;
   beat?: Beat;
+  dataControl?: string;
   onChange(value: string): void;
 }) {
   return (
     <FieldRow
       layout="inline"
       density="compact"
-      label={title}
+      label={label ?? title}
+      data-control={dataControl}
       control={(id) =>
         options ? (
           <SchemaControl
             id={id}
             kind="select"
             value={String(value)}
-            options={options.map(([key, label]) => ({ value: String(key), label }))}
+            options={options.map(([key, label]) => ({
+              value: String(key),
+              label,
+            }))}
             onChange={(next) => onChange(String(next))}
           />
         ) : beat ? (
@@ -170,14 +194,22 @@ export function MultiEditForm({
   kind,
   multiEventEdit,
   noiseActivation,
-  eventTypes,
+  availableEventTypes,
   history,
   onReady,
   onChange,
   onHistory,
   onApply,
+  onToolAction,
 }: MultiEditFormProps) {
+  const noteFieldRevision = useSyncExternalStore(
+    extendFields.subscribe.bind(extendFields),
+    extendFields.getRevision.bind(extendFields),
+    extendFields.getRevision.bind(extendFields),
+  );
   const linkgroupEnabled = useEditingFeature("linkgroup");
+  const bezierEnabled = useEditingFeature("bezier");
+  const eventLayersEnabled = useEditingFeature("eventLayers");
   const noteSpeedEnabled = useEditingFeature("noteSpeed");
   const noteSizeEnabled = useEditingFeature("noteSize");
   const noteAlphaEnabled = useEditingFeature("noteAlpha");
@@ -190,15 +222,20 @@ export function MultiEditForm({
     ...defaultBatchParameters(kind),
     ...(noiseActivation ? { field: "t1" } : {}),
     eventApplicationMode: "per-line",
-    eventType: eventTypes[0] ?? "",
+    eventTypes: eventTypesForSelection(availableEventTypes).slice(0, 1),
   }));
   const [historySelection, setHistorySelection] = useState("");
   const [previewEnabled, setPreviewEnabled] = useState(false);
   const [resultMessage, setResultMessage] = useState("");
   const [resultError, setResultError] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const currentValues = useRef(values);
   const update = (next: Partial<MultiEditFormValues>) => {
     const value = { ...values, ...next } as MultiEditFormValues;
+    if (kind === "events" && eventFieldUnavailable(value)) {
+      const family = eventFamilyForTypes(value.eventTypes);
+      value.field = defaultEventFieldForFamily(family) ?? "t1";
+    }
     setValues(value);
     currentValues.current = value;
     // A field change diverges from the loaded history entry, so its marker clears.
@@ -213,11 +250,32 @@ export function MultiEditForm({
           mode: "edit" as const,
           ...defaultBatchParameters(kind),
           eventApplicationMode: "per-line",
-          eventType: eventTypes[0] ?? "",
           ...next,
+          eventTypes: Array.isArray((next as Partial<MultiEditFormValues>).eventTypes)
+            ? eventTypesForSelection((next as Partial<MultiEditFormValues>).eventTypes ?? [])
+            : eventTypesForSelection(availableEventTypes).slice(0, 1),
         } as MultiEditFormValues;
-        if (kind === "events" && !EVENT_BATCH_FIELDS.some(([key]) => key === value.field)) {
+        // A saved draft or history entry may still name an older note channel.
+        value.field = normalizeBatchField(kind, String(value.field));
+        if (kind === "events" && batchFieldDefinition(kind, value.field) === null) {
           value.field = "both";
+        }
+        if (kind === "events" && eventFieldUnavailable(value)) {
+          const loadedFamily = eventFamilyForTypes(value.eventTypes);
+          value.field = defaultEventFieldForFamily(loadedFamily) ?? "t1";
+        }
+        const loadedExtendField = kind === "notes" ? extendFields.findByField(value.field) : null;
+        if (loadedExtendField) {
+          if (
+            loadedExtendField.kind === "select" &&
+            !loadedExtendField.options?.some(([option]) => option === value.lower)
+          ) {
+            value.lower = "";
+          }
+        }
+        const loadedFieldStrategy = batchFieldDefinition(kind, value.field)?.value;
+        if (loadedFieldStrategy?.operations?.length === 1) {
+          value.operation = loadedFieldStrategy.operations[0];
         }
         if (noiseActivation && !["t1", "t2"].includes(value.field)) {
           value.field = "t1";
@@ -227,13 +285,26 @@ export function MultiEditForm({
           currentValues.current = value;
         }
       },
-      setEventTypes: (nextTypes) => {
-        const uniqueTypes = [...new Set(nextTypes)];
-        const eventType = uniqueTypes[0] ?? "";
-        if (values.eventType === eventType) {
+      setAvailableEventTypes: (nextTypes) => {
+        const available = eventTypesForSelection(nextTypes);
+        const availableSet = new Set(available);
+        const retained = values.eventTypes.filter((type) => availableSet.has(type));
+        const nextEventTypes = retained.length ? retained : available.slice(0, 1);
+        const value = {
+          ...values,
+          eventTypes: nextEventTypes,
+        } as MultiEditFormValues;
+        if (kind === "events" && eventFieldUnavailable(value)) {
+          const family = eventFamilyForTypes(nextEventTypes);
+          value.field = defaultEventFieldForFamily(family) ?? "t1";
+        }
+        if (
+          nextEventTypes.length === values.eventTypes.length &&
+          nextEventTypes.every((type, index) => type === values.eventTypes[index]) &&
+          value.field === values.field
+        ) {
           return;
         }
-        const value = { ...values, eventType } as MultiEditFormValues;
         setValues(value);
         currentValues.current = value;
         setHistorySelection("");
@@ -246,11 +317,11 @@ export function MultiEditForm({
       },
       isPreviewEnabled: () => previewEnabled,
     }),
-    [values, previewEnabled, kind, noiseActivation, eventTypes, onChange],
+    [values, previewEnabled, kind, noiseActivation, availableEventTypes, onChange],
   );
   useLayoutEffect(() => onReady(handle), [handle, onReady]);
 
-  const noteFieldsEnabled: Record<string, boolean> = {
+  const extendFieldsEnabled: Record<string, boolean> = {
     speed: noteSpeedEnabled,
     size: noteSizeEnabled,
     alpha: noteAlphaEnabled,
@@ -261,19 +332,120 @@ export function MultiEditForm({
     blue: noteColorEnabled,
     hitSound: noteHitSoundEnabled,
   };
-  const fields: readonly Option[] = (
+  const contributedFields = useMemo(
+    () =>
+      noteFieldRevision >= 0
+        ? new Set(extendFields.list().map((field) => field.field))
+        : new Set<string>(),
+    [noteFieldRevision],
+  );
+  const selectedEventFamily = kind === "events" ? eventFamilyForTypes(values.eventTypes) : null;
+  const eventSwitches: Record<string, boolean> = {
+    layer: eventLayersEnabled,
+    linkgroup: linkgroupEnabled,
+    bezier: bezierEnabled,
+  };
+  const offeredFields =
     kind === "notes"
-      ? NOTE_BATCH_FIELDS.filter(([key]) => noteFieldsEnabled[key] ?? true)
-      : EVENT_BATCH_FIELDS.filter(([key]) =>
-          noiseActivation ? ["t1", "t2"].includes(key) : key !== "linkgroup" || linkgroupEnabled,
-        )
+      ? noteBatchFieldsFor(extendFieldsEnabled)
+      : eventBatchFieldsFor(eventSwitches).filter(({ key }) => {
+          const familyAllowsField =
+            values.eventTypes.length === 0 || isEventFieldAllowed(key, selectedEventFamily);
+          const noiseAllowsField = noiseActivation ? ["t1", "t2"].includes(key) : true;
+          const layerAllowsField =
+            key !== "layer" || values.eventTypes.every((type) => supportsEventLayer(type));
+          return familyAllowsField && noiseAllowsField && layerAllowsField;
+        });
+  // A switch turned off after the value was chosen hides the channel from new
+  // picks; the chosen one stays so a history entry cannot lose its field.
+  const fields: readonly Option[] = batchFieldsWithSelected(kind, offeredFields, values.field).map(
+    ({ key, label }) =>
+      [key, shortLabel(contributedFields.has(key) ? label : t(label as MessageKey))] as const,
+  );
+  const eventFieldInvalid =
+    kind === "events" &&
+    (eventFieldUnavailable(values) || (!noiseActivation && values.eventTypes.length === 0));
+  const selectedExtendField = kind === "notes" ? extendFields.findByField(values.field) : null;
+  const selectedFieldStrategy = batchFieldDefinition(kind, values.field)?.value;
+  const curveField = selectedFieldStrategy?.input === "bezier";
+  const singleValueField = batchFieldIsSingle(values.field);
+  const layerField = kind === "events" && values.field === "layer";
+  const layerOptions: readonly Option[] = Array.from(
+    { length: MAX_BASE_EVENT_LAYERS },
+    (unused, layer) => [String(layer), String(layer)] as const,
+  );
+  const curvePoints = selectedFieldStrategy?.parse?.(values.lower);
+  const operations = (
+    selectedFieldStrategy?.operations
+      ? BATCH_OPERATIONS.filter(([key]) => selectedFieldStrategy.operations?.includes(key))
+      : BATCH_OPERATIONS
   ).map(([key, label]) => [key, shortLabel(t(label))] as const);
-  const eventTypeOptions: readonly Option[] = MULTI_EDIT_EVENT_TYPES.map((type) => [
-    type,
-    eventTypeLabel(type),
-  ]);
-  const operations = BATCH_OPERATIONS.map(([key, label]) => [key, shortLabel(t(label))] as const);
-  const beatBounds = kind === "events" && (values.field === "t1" || values.field === "t2");
+  const contributedField = selectedExtendField !== null;
+  const beatBounds = batchFieldUsesBeat(kind, values.field);
+  const suffixInput = (suffix: string) =>
+    formRef.current?.querySelector<HTMLElement>(
+      `[data-control="${suffix}"] :is(input, select, textarea, button)`,
+    ) ?? null;
+  const controlForResult = (message: string): HTMLElement | null => {
+    if (
+      eventFieldInvalid ||
+      message === t("editor.commands.multiEdit.error.eventTypesIncompatible")
+    ) {
+      return formRef.current?.querySelector<HTMLElement>(".redux-multi-select-trigger") ?? null;
+    }
+    if (
+      message === t("editor.commands.multiEdit.error.eventFieldUnsupported") ||
+      message === t("editor.commands.multiEdit.error.unsupportedField")
+    ) {
+      return suffixInput("eventField");
+    }
+    if (
+      message === t("editor.commands.multiEdit.error.eventLayerUnsupported") ||
+      message === t("editor.commands.multiEdit.error.eventLayerRange")
+    ) {
+      return suffixInput("lower");
+    }
+    if (message === t("editor.commands.multiEdit.error.unknownOperation")) {
+      return suffixInput("operation");
+    }
+    if (
+      message === t("editor.commands.multiEdit.error.easingRange") ||
+      message === t("editor.commands.multiEdit.error.easingResult")
+    ) {
+      return formRef.current?.querySelector<HTMLElement>(".easing-field-id") ?? null;
+    }
+    const lowerMessage = message.toLocaleLowerCase();
+    for (const key of ["lower", "upper", "cycle", "disturbance"]) {
+      if (lowerMessage.includes(key)) {
+        return suffixInput(key);
+      }
+    }
+    const valueErrors = new Set([
+      t("editor.commands.multiEdit.error.noteType"),
+      t("editor.commands.multiEdit.error.aboveIsFake"),
+      t("editor.commands.multiEdit.error.inst"),
+      t("editor.commands.multiEdit.error.hitSoundOperation"),
+      t("editor.commands.multiEdit.error.noteFieldValue"),
+      t("editor.commands.multiEdit.error.valueOnly"),
+    ]);
+    return valueErrors.has(message) ? suffixInput("lower") : null;
+  };
+  const reportApplyFailure = (anchor: HTMLElement): boolean => {
+    const message = eventFieldInvalid
+      ? t("editorPanels.multiEdit.eventTypeRequired")
+      : resultError
+        ? resultMessage
+        : "";
+    if (!message) {
+      return false;
+    }
+    return reportValidationIssues(anchor, [
+      {
+        control: controlForResult(message),
+        message,
+      },
+    ]);
+  };
   const historyIndex = Number(historySelection);
   const selectedHistoryIndex =
     Number.isInteger(historyIndex) && historyIndex >= 0 && historyIndex < history.length
@@ -284,72 +456,148 @@ export function MultiEditForm({
   const historyPosition = activeIndex + 1;
   const canLoadPrevious = activeIndex > 0;
   const canLoadNext = activeIndex < currentIndex;
-  const loadHistory = (index: number) => {
-    if (index < 0 || index > currentIndex) {
-      return;
-    }
-    if (index === currentIndex) {
-      const value = currentValues.current;
-      setValues(value);
-      setHistorySelection("");
-      onChange(value);
-      return;
-    }
-    setHistorySelection(String(index));
-    onHistory(index);
-  };
+  const loadHistory = (index: number) =>
+    loadHistoryIndex({
+      index,
+      currentIndex,
+      readCurrent: () => currentValues.current,
+      applyCurrent: (value) => {
+        setValues(value);
+        setHistorySelection("");
+        onChange(value);
+      },
+      selectStoredEntry: (entryIndex) => {
+        setHistorySelection(String(entryIndex));
+        onHistory(entryIndex);
+      },
+    });
   return (
-    <div className="multi-edit-form">
+    <div ref={formRef} className="multi-edit-form">
       {noiseActivation && <p className="hint">{t("editorPanels.linePanel.noiseActiveHint")}</p>}
       <FieldRows>
-        {kind === "events" && (
-          <Field
-            title={t("editorPanels.multiEdit.eventType")}
-            value={values.eventType}
-            options={eventTypeOptions}
-            onChange={(eventType) => update({ eventType })}
+        {kind === "events" && !noiseActivation && (
+          <FieldRow
+            layout="inline"
+            density="compact"
+            label={t("editorPanels.multiEdit.eventType")}
+            data-control="eventTypes"
+            control={(id) => (
+              <MultiSelect
+                id={id}
+                value={values.eventTypes}
+                options={availableEventTypes.map((type) => {
+                  const checked = values.eventTypes.includes(type);
+                  return {
+                    value: type,
+                    label: eventTypeLabel(type),
+                    disabled: !checked && !canSelectEventType(values.eventTypes, type),
+                  };
+                })}
+                placeholder={`(${t("editorPanels.multiEdit.eventType.none")})`}
+                onChange={(eventTypes) => update({ eventTypes })}
+              />
+            )}
           />
         )}
         <Field
           title={t("editorPanels.multiEdit.field")}
           value={values.field}
           options={fields}
-          onChange={(field) => update({ field })}
+          dataControl="eventField"
+          onChange={(field) => {
+            const fieldStrategy = batchFieldDefinition(kind, field)?.value;
+            const defaultOperation =
+              fieldStrategy?.operations?.length === 1 ? fieldStrategy.operations[0] : undefined;
+            // A single-value field (the event layer) cannot reuse a bound typed
+            // for another channel, so it starts from a legal destination.
+            const keepLower = !batchFieldIsSingle(field) || isEventLayerText(values.lower);
+            update({
+              field,
+              ...(keepLower ? {} : { lower: "0" }),
+              ...(defaultOperation ? { operation: defaultOperation } : {}),
+            });
+          }}
         />
         <Field
           title={t("editorPanels.multiEdit.operation")}
           value={values.operation}
           options={operations}
+          dataControl="operation"
           onChange={(operation) => update({ operation })}
         />
-        <Field
-          title={t("editorPanels.multiEdit.distribution.lower")}
-          value={values.lower}
-          beat={beatBounds ? batchBeat(values.lower) : undefined}
-          onChange={(lower) => update({ lower })}
-        />
-        <Field
-          title={t("editorPanels.multiEdit.distribution.upper")}
-          value={values.upper}
-          beat={beatBounds ? batchBeat(values.upper) : undefined}
-          onChange={(upper) => update({ upper })}
-        />
-        <EasingField
-          label={t("editorPanels.multiEdit.distribution.easingType")}
-          value={Number(values.easingType) || 1}
-          onChange={(easingType) => update({ easingType })}
-        />
-        <Field
-          title={t("editorPanels.multiEdit.distribution.cycle")}
-          value={values.cycle}
-          onChange={(cycle) => update({ cycle })}
-        />
-        <Field
-          title={t("editorPanels.multiEdit.distribution.disturbance")}
-          value={values.disturbance}
-          onChange={(disturbance) => update({ disturbance })}
-        />
-        {multiEventEdit && (
+        {curveField && (
+          <BezierEditor
+            points={Array.isArray(curvePoints) ? curvePoints : []}
+            commit={(points) => {
+              const lower = selectedFieldStrategy?.format?.(points);
+              if (lower !== undefined) {
+                update({ lower });
+              }
+            }}
+            label={t("editorPanels.inspector.event.bezierPoints")}
+          />
+        )}
+        {!curveField && (
+          <Field
+            title={
+              layerField
+                ? t("editorPanels.multiEdit.targetLayer")
+                : contributedField
+                  ? (selectedExtendField?.label ?? t("editorPanels.multiEdit.distribution.lower"))
+                  : t("editorPanels.multiEdit.distribution.lower")
+            }
+            label={
+              contributedField ? (
+                <ExtensionFieldLabel
+                  label={
+                    selectedExtendField?.label ?? t("editorPanels.multiEdit.distribution.lower")
+                  }
+                  owner={selectedExtendField?.owner}
+                />
+              ) : undefined
+            }
+            value={values.lower}
+            options={
+              layerField
+                ? layerOptions
+                : selectedExtendField?.kind === "select"
+                  ? selectedExtendField.options
+                  : undefined
+            }
+            beat={beatBounds ? batchBeat(values.lower) : undefined}
+            dataControl="lower"
+            onChange={(lower) => update({ lower })}
+          />
+        )}
+        {!contributedField && !curveField && !singleValueField && (
+          <>
+            <Field
+              title={t("editorPanels.multiEdit.distribution.upper")}
+              value={values.upper}
+              beat={beatBounds ? batchBeat(values.upper) : undefined}
+              dataControl="upper"
+              onChange={(upper) => update({ upper })}
+            />
+            <EasingField
+              label={t("editorPanels.multiEdit.distribution.easingType")}
+              value={Number(values.easingType) || 1}
+              onChange={(easingType) => update({ easingType })}
+            />
+            <Field
+              title={t("editorPanels.multiEdit.distribution.cycle")}
+              value={values.cycle}
+              dataControl="cycle"
+              onChange={(cycle) => update({ cycle })}
+            />
+            <Field
+              title={t("editorPanels.multiEdit.distribution.disturbance")}
+              value={values.disturbance}
+              dataControl="disturbance"
+              onChange={(disturbance) => update({ disturbance })}
+            />
+          </>
+        )}
+        {multiEventEdit && !curveField && !singleValueField && (
           <Field
             title={t("editorPanels.multiEdit.applicationMode")}
             value={values.eventApplicationMode ?? "per-line"}
@@ -357,6 +605,7 @@ export function MultiEditForm({
               ["per-line", t("editorPanels.multiEdit.applicationMode.perLine")],
               ["global", t("editorPanels.multiEdit.applicationMode.global")],
             ]}
+            dataControl="applicationMode"
             onChange={(eventApplicationMode) => update({ eventApplicationMode })}
           />
         )}
@@ -392,42 +641,59 @@ export function MultiEditForm({
         />
       </FieldRows>
       {/* The row mounts only with a message, so no empty hint reserves space. */}
-      {resultMessage !== "" && (
-        <InlineAlert
-          tone={resultError ? "danger" : "success"}
-          role="status"
-          className="batch-error"
-        >
+      {resultMessage !== "" && !resultError && (
+        <InlineAlert tone="success" role="status" className="batch-error">
           {resultMessage}
         </InlineAlert>
       )}
-      <div className="batch-dock">
-        <div className="batch-history" aria-label={t("editorPanels.multiEdit.history")}>
-          <IconButton
-            icon="chevronLeft"
-            size="small"
-            className="batch-history-button"
-            label={t("editorPanels.multiEdit.historyPrevious")}
-            disabled={!canLoadPrevious}
-            onClick={() => loadHistory(activeIndex - 1)}
-          />
-          <span className="batch-history-position" aria-live="polite">
-            {`${historyPosition}/${currentIndex + 1}`}
-          </span>
-          <IconButton
-            icon="chevronRight"
-            size="small"
-            className="batch-history-button"
-            label={t("editorPanels.multiEdit.historyNext")}
-            disabled={!canLoadNext}
-            onClick={() => loadHistory(activeIndex + 1)}
-          />
-        </div>
-        <div className="batch-apply redux-footer-bar">
-          <div className="redux-footer-actions">
-            <Button type="button" variant="solid" onClick={onApply}>
-              {t("editorPanels.multiEdit.apply")}
-            </Button>
+      <div className="multi-edit-footer">
+        <MultiEditToolDock onAction={onToolAction} />
+        <div className="batch-dock">
+          <div className="batch-history" aria-label={t("editorPanels.multiEdit.history")}>
+            <IconButton
+              icon="chevronLeft"
+              size="small"
+              className="batch-history-button"
+              label={t("editorPanels.multiEdit.historyPrevious")}
+              disabled={!canLoadPrevious}
+              onClick={() => loadHistory(activeIndex - 1)}
+            />
+            <span className="batch-history-position" aria-live="polite">
+              {`${historyPosition}/${currentIndex + 1}`}
+            </span>
+            <IconButton
+              icon="chevronRight"
+              size="small"
+              className="batch-history-button"
+              label={t("editorPanels.multiEdit.historyNext")}
+              disabled={!canLoadNext}
+              onClick={() => loadHistory(activeIndex + 1)}
+            />
+          </div>
+          <div className="batch-apply redux-footer-bar">
+            <div className="redux-footer-actions">
+              <Button
+                type="button"
+                variant="solid"
+                data-validation-state={eventFieldInvalid || resultError ? "incomplete" : undefined}
+                onClick={(event) => {
+                  if (reportApplyFailure(event.currentTarget)) {
+                    return;
+                  }
+                  const error = onApply();
+                  if (error) {
+                    reportValidationIssues(event.currentTarget, [
+                      {
+                        control: controlForResult(error),
+                        message: error,
+                      },
+                    ]);
+                  }
+                }}
+              >
+                {t("editorPanels.multiEdit.apply")}
+              </Button>
+            </div>
           </div>
         </div>
       </div>

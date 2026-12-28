@@ -8,6 +8,7 @@
  * adapts the bridge registrations to the host UI.
  */
 import { createLateBound } from "../utils/lateBound.ts";
+import { ApiProtocolError } from "../contracts/result.ts";
 import type { ExtensionDisposer } from "./registry.ts";
 import type { ExtensionDesignCatalog, ExtensionDesignPanelDefinition } from "./designComponents.ts";
 
@@ -114,7 +115,7 @@ export interface ExtensionUiHost {
 }
 
 /** Raised when the host UI seam is missing or does not support a surface. */
-export class ExtensionUiError extends Error {
+export class ExtensionUiError extends ApiProtocolError {
   readonly code: "unavailable" | "unsupported";
   readonly capability: ExtensionUiCapability;
 
@@ -124,7 +125,7 @@ export class ExtensionUiError extends Error {
     capability: ExtensionUiCapability,
     message: string,
   ) {
-    super(message);
+    super(code, message, { details: { capability } });
     this.name = "ExtensionUiError";
     this.code = code;
     this.capability = capability;

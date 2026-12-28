@@ -12,5 +12,5 @@ export function MultiEditInspector() {
     (runtime) => runtime.ui.multiEdit,
     null as MultiEditPanelSnapshot | null,
   );
-  return <div>{multiEditPanel?.view}</div>;
+  return multiEditPanel?.view ?? null;
 }

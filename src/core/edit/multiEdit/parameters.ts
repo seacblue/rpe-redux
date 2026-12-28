@@ -7,6 +7,7 @@
  */
 import { t } from "../../../i18n/index.ts";
 import { values } from "../../state/values.ts";
+import { normalizeBatchField } from "./planVocabulary.ts";
 
 /** How many applied parameter sets the panel keeps, newest last. */
 export const MULTI_EDIT_HISTORY_LIMIT_KEY = "multi-edit-history-limit";
@@ -29,10 +30,6 @@ const kinds: readonly MultiEditKind[] = ["notes", "events"];
 const isEasingType = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 29;
 
-/** True for an unsigned 32-bit integer seed. */
-const isSeed = (value: unknown): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
-
 /** Which object kind a batch parameter set applies to. */
 export type MultiEditKind = "notes" | "events";
 
@@ -51,9 +48,15 @@ export type BatchParameters = {
   easingType: number;
   cycle: string;
   disturbance: string;
-  seed: number;
   /** Event batch ordering mode; notes leave this absent. */
   eventApplicationMode?: string;
+};
+
+/** Complete authored edit recipe stored by batch history and batch Steps. */
+export type BatchEditRecipe = BatchParameters & {
+  mode: "edit";
+  eventApplicationMode: string;
+  eventTypes: string[];
 };
 
 /** The event tracks a clone can offset once per target sequence entry. */
@@ -96,8 +99,12 @@ export interface CloneParameters {
   increment: string;
   /** Keep the source events after cloning. */
   retainSource: boolean;
-  seed: number;
   channels: Record<CloneChannelType, CloneChannelParameters>;
+}
+
+/** Execution context for one authored clone recipe; random seeds stay transient. */
+export interface CloneRecipeContext {
+  readonly division: number;
 }
 
 /**
@@ -122,14 +129,13 @@ const memoryStorage = (): DraftStorage => {
 /** Returns the default parameter set for one object kind. */
 export function defaultBatchParameters(kind: MultiEditKind): BatchParameters {
   return {
-    field: kind === "notes" ? "x" : "both",
+    field: kind === "notes" ? "positionX" : "both",
     operation: "By",
     lower: "0",
     upper: "0",
     easingType: 1,
     cycle: "1",
     disturbance: "0",
-    seed: 1,
     ...(kind === "events" ? { eventApplicationMode: "per-line" } : {}),
   };
 }
@@ -146,7 +152,6 @@ export function defaultCloneParameters(targets = ""): CloneParameters {
     targets,
     increment: "0",
     retainSource: false,
-    seed: 1,
     channels: {
       moveXEvents: defaultCloneChannelParameters(),
       moveYEvents: defaultCloneChannelParameters(),
@@ -177,14 +182,13 @@ function parameters(kind: MultiEditKind, value: unknown): BatchParameters {
       if (isEasingType(stored[key])) {
         result.easingType = stored[key];
       }
-    } else if (key === "seed") {
-      if (isSeed(stored[key])) {
-        result.seed = stored[key];
-      }
     } else if (typeof stored[key] === "string" || typeof stored[key] === "number") {
       result[key] = stored[key];
     }
   }
+  // A draft or history entry saved before the note channels adopted the chart's
+  // property names still names its field with the old key.
+  result.field = normalizeBatchField(kind, String(result.field));
   return result as BatchParameters;
 }
 
@@ -239,7 +243,6 @@ function cloneParameters(value: unknown): CloneParameters {
         : defaults.increment,
     retainSource:
       typeof stored.retainSource === "boolean" ? stored.retainSource : defaults.retainSource,
-    seed: isSeed(stored.seed) ? stored.seed : defaults.seed,
     channels: {
       moveXEvents: cloneChannel(storedChannels.moveXEvents),
       moveYEvents: cloneChannel(storedChannels.moveYEvents),

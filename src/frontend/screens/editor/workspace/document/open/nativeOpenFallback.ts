@@ -41,7 +41,7 @@ export function isMissingRpeChartError(error: unknown): boolean {
  * Open one native chart path, converting an external package when the native
  * reader finds no RPE chart in it.
  *
- * A successful conversion opens the imported library project and resolves. When
+ * A successful conversion opens the imported Project document and resolves. When
  * the archive is not an external format the failed load card is restored and the
  * original native failure is rethrown so callers keep reporting it, and a
  * conversion failure is rethrown because it is the useful diagnosis. The card is

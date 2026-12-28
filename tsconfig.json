@@ -1,8 +1,8 @@
 {
-  "//": "Strict checking covers the React shell, editor logic, platform adapters, and project configuration. ES2023 matches Node 22.18+ and WebView2.",
+  "//": "Strict checking covers the React shell, editor logic, platform adapters, and project configuration. ES2022 is the shared runtime baseline for Tauri WebKitGTK, WebView2, and Node; newer APIs are guarded by ESLint.",
   "compilerOptions": {
-    "target": "ES2023",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",

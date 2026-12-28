@@ -13,10 +13,11 @@ import {
   selectNotesAlongSegment,
   shouldSuppressTimelineContextMenu,
   timelineSweepMoved,
+  type EventSelectionGeometry,
   type SelectionGestureResult,
   type SelectionSweep,
 } from "../../../../../../core/edit/timeline/selection.ts";
-import { eventList } from "../../../../../../core/edit/events/eventTracks.ts";
+import { eventList, eventListAt } from "../../../../../../core/edit/events/eventTracks.ts";
 import type {
   TimelineArea,
   TimelinePoint,
@@ -25,8 +26,8 @@ import type {
 } from "../../../../../../core/edit/timeline/types.ts";
 import type { TimelineSelectionReceiver } from "../drawing/timelineReceiver.ts";
 import { noteOverlapRotation } from "../notes/noteRotation.ts";
-import { pointerTimingEnd, pointerTimingStart } from "../interaction/timelineGestures.ts";
 import { clearEventSelectionAnchor } from "../../../../../../core/edit/selection/eventSelectionAnchor.ts";
+import { isShiftLeftPointer } from "./selectionGestureCompletion.ts";
 
 /** Returns whether the requested timeline area still contains a selection. */
 function hasAreaSelection(
@@ -94,13 +95,54 @@ export function rectangleSelection(this: TimelineSelectionReceiver): {
   canvas: HTMLCanvasElement;
   area: TimelineArea;
 } | null {
-  if (this.gestures.drag?.kind === "rectangle") {
-    return { drag: this.gestures.drag, canvas: this.notesCanvas, area: "notes" };
-  }
-  if (this.gestures.eventInteraction.drag?.kind === "rectangle") {
-    return { drag: this.gestures.eventInteraction.drag, canvas: this.eventsCanvas, area: "events" };
-  }
-  return null;
+  return this.workspaceSelection.rectangle();
+}
+
+/** Begin a rectangle at the workspace owner before a child canvas can capture it. */
+export function beginRectangleSelection(
+  this: TimelineSelectionReceiver,
+  event: PointerEvent,
+  area: TimelineArea,
+  remove: boolean,
+): boolean {
+  const session = this.getSession();
+  const canvas = area === "events" ? this.eventsCanvas : this.notesCanvas;
+  const point = this.viewport.point(event, canvas);
+  const lineIndex = this.viewport.lineIndexAt(point.x, canvas.clientWidth, area);
+  const multiMode = session.multiLineActive && session.multiLineMode === area;
+  const startWorldX = multiMode
+    ? point.x + this.viewport.multiLineViewportOffset(canvas.clientWidth, area)
+    : undefined;
+  const startFactor =
+    area === "events"
+      ? this.viewport.factorForLine(lineIndex)
+      : this.viewport.noteFactorForLine(lineIndex);
+  const startSeconds =
+    this.viewport.tempo.seconds(this.viewport.origin) +
+    (this.viewport.viewHeight() - this.viewport.judgementOffset - point.y) /
+      this.viewport.scaleForArea(area);
+  const baseline =
+    area === "events" ? captureEventBaseline(session, true) : captureNoteBaseline(session, true);
+  const drag: RectangleDrag = {
+    kind: "rectangle",
+    area,
+    pointerId: event.pointerId,
+    start: point,
+    startWorldX,
+    startFactor,
+    startSeconds,
+    current: point,
+    currentWorldX: startWorldX,
+    append: true,
+    remove,
+    historyKey: marqueeHistoryKey(session),
+    ...baseline,
+  };
+  session.focus = area;
+  session.selectionRevision += 1;
+  this.gestures.beginSelectionHistory(session);
+  this.workspaceSelection.begin({ drag, canvas, area });
+  return true;
 }
 
 /** The active freehand selection and its canvas, if any. */
@@ -109,13 +151,7 @@ export function sweepSelection(this: TimelineSelectionReceiver): {
   canvas: HTMLCanvasElement;
   area: TimelineArea;
 } | null {
-  if (this.gestures.drag?.kind === "sweep") {
-    return { drag: this.gestures.drag, canvas: this.notesCanvas, area: "notes" };
-  }
-  if (this.gestures.eventInteraction.drag?.kind === "sweep") {
-    return { drag: this.gestures.eventInteraction.drag, canvas: this.eventsCanvas, area: "events" };
-  }
-  return null;
+  return this.workspaceSelection.sweep();
 }
 
 /** Start corner in the canvas's current scrolled coordinates. */
@@ -180,9 +216,9 @@ export function rectangleTimes(
   );
 }
 
-/** Return only the judge lines represented by the visible multi-line panels. */
-function visibleSelectionLines(
-  receiver: TimelineSelectionReceiver,
+/** Return the judge lines represented by the visible multi-line marquee area. */
+export function visibleSelectionLines(
+  receiver: Pick<EventMarqueeSurface, "getSession" | "viewport">,
   area: TimelineArea,
   width: number,
 ): readonly number[] | undefined {
@@ -190,8 +226,101 @@ function visibleSelectionLines(
   if (!session.multiLineActive) {
     return undefined;
   }
+  if (area === "notes" && session.notesMode === "multi_merged") {
+    return session.targetLineIndices;
+  }
   const [firstPanel, lastPanel] = receiver.viewport.visiblePanelRange(width, area);
   return session.targetLineIndices.slice(firstPanel, lastPanel + 1);
+}
+
+/**
+ * The timeline pieces an event marquee queries.
+ *
+ * It is narrower than the selection receiver so the event pointer interaction,
+ * which owns no marquee driver, can describe the same panels.
+ */
+export interface EventMarqueeSurface {
+  getSession(): ReturnType<TimelineSelectionReceiver["getSession"]>;
+  readonly eventTypes: readonly string[];
+  readonly cache: Pick<TimelineSelectionReceiver["cache"], "eventEntries">;
+  readonly gestures: Pick<TimelineSelectionReceiver["gestures"], "eventRects">;
+  readonly viewport: Pick<
+    TimelineSelectionReceiver["viewport"],
+    | "eventBarWidth"
+    | "eventColumnBounds"
+    | "eventInset"
+    | "eventTypesForLine"
+    | "gridCount"
+    | "multiLineViewportOffset"
+    | "panelIndex"
+    | "panelStride"
+    | "panelWidth"
+    | "visiblePanelRange"
+  >;
+}
+
+/**
+ * The event geometry one marquee queries.
+ *
+ * Multi-line panels are described one by one so the marquee asks each panel's
+ * own interval index for the whole beat range. The painted rectangles only
+ * cover the last frame, so a drag that reaches past the viewport would lose the
+ * events outside it.
+ */
+export function eventSelectionGeometry(
+  receiver: EventMarqueeSurface,
+  width: number,
+): EventSelectionGeometry {
+  const session = receiver.getSession();
+  const scroll = receiver.viewport.multiLineViewportOffset(width, "events");
+  const multi = session.multiLineActive && session.multiLineMode === "events";
+  const lines = multi
+    ? (visibleSelectionLines(receiver, "events", width) ?? []).map((lineIndex) => {
+        const eventTypes = receiver.viewport.eventTypesForLine(lineIndex);
+        const panelWidth = receiver.viewport.panelWidth(width, "events");
+        const inset = receiver.viewport.eventInset(panelWidth);
+        const contentWidth = Math.max(1, panelWidth - inset * 2);
+        const origin =
+          receiver.viewport.panelIndex(lineIndex, "events") *
+            receiver.viewport.panelStride(width, "events") -
+          scroll +
+          inset;
+        const channelWidth = eventTypes.length ? contentWidth / eventTypes.length : 0;
+        const barWidth =
+          channelWidth * Math.max(0.35, Math.min(1, receiver.viewport.eventBarWidth ?? 0.82));
+        return {
+          lineIndex,
+          eventTypes,
+          columnBounds: (channel: number) => ({
+            x: origin + channel * channelWidth,
+            width: barWidth,
+          }),
+          eventsInRange: (type: string, start: number, end: number) =>
+            receiver.cache.eventEntries(
+              session.chart,
+              eventListAt(session, lineIndex, type),
+              start,
+              end,
+              receiver.viewport.gridCount,
+            ),
+        };
+      })
+    : undefined;
+  return {
+    rectangles: receiver.gestures.eventRects,
+    scroll,
+    eventTypes: receiver.eventTypes,
+    columnBounds: (channel) => receiver.viewport.eventColumnBounds(channel, width),
+    eventsInRange: (type, start, end) =>
+      receiver.cache.eventEntries(
+        session.chart,
+        eventList(session, type),
+        start,
+        end,
+        receiver.viewport.gridCount,
+      ),
+    ...(lines ? { lines } : {}),
+  };
 }
 
 /** Advance the active marquee to the pointer and redraw. */
@@ -203,14 +332,26 @@ export function updateRectangle(this: TimelineSelectionReceiver, event: PointerE
   if (selection.drag.pointerId !== undefined && selection.drag.pointerId !== event.pointerId) {
     return;
   }
-  selection.drag.current = this.viewport.point(event, selection.canvas);
-  selection.drag.currentWorldX =
-    selection.drag.current.x +
-    this.viewport.multiLineViewportOffset(selection.canvas.clientWidth, selection.area);
+  const current = this.viewport.point(event, selection.canvas);
+  const currentWorldX =
+    current.x + this.viewport.multiLineViewportOffset(selection.canvas.clientWidth, selection.area);
+  if (
+    current.x === selection.drag.current.x &&
+    current.y === selection.drag.current.y &&
+    currentWorldX === selection.drag.currentWorldX
+  ) {
+    return;
+  }
+  selection.drag.current = current;
+  selection.drag.currentWorldX = currentWorldX;
+  if (selection.drag.awaitingEndpoint && event.type !== "pointerdown") {
+    this.changed();
+    return;
+  }
   if (selection.drag.startFactor !== undefined) {
     updateRectangleSeconds(this, selection.drag);
   }
-  this.changedSelectionOverlay();
+  this.changed();
 }
 
 /** Advance the active freehand gesture and apply only the newly swept segment. */
@@ -311,6 +452,7 @@ export function updateSweep(this: TimelineSelectionReceiver, event: PointerEvent
     result = selectEventsAlongSegment(session, sweep, {
       rectangles: this.gestures.eventRects,
       scroll: this.viewport.multiLineViewportOffset(this.eventsCanvas.clientWidth, "events"),
+      rectanglesForSweep: (segment, scroll) => this.gestures.eventRectsForSweep(segment, scroll),
     });
   }
   if (result.changed || result.matched) {
@@ -391,7 +533,6 @@ export function refreshRectangleSelection(this: TimelineSelectionReceiver): void
     session.selectionRevision += 1;
   }
   let result: SelectionGestureResult;
-  const queryStarted = pointerTimingStart();
   if (selection.area === "notes") {
     result = selectNotesInRectangle(
       this.getSession(),
@@ -435,25 +576,9 @@ export function refreshRectangleSelection(this: TimelineSelectionReceiver): void
         baseNotes: selection.drag.baselineNotes,
         baseEvents: selection.drag.baselineEvents,
       },
-      {
-        rectangles: this.gestures.eventRects,
-        scroll: this.viewport.multiLineViewportOffset(width, "events"),
-        eventTypes: this.eventTypes,
-        columnBounds: (channel) => this.viewport.eventColumnBounds(channel, width),
-        eventsInRange: (type, start, end) => {
-          const session = this.getSession();
-          return this.cache.eventEntries(
-            session.chart,
-            eventList(session, type),
-            start,
-            end,
-            this.viewport.gridCount,
-          );
-        },
-      },
+      eventSelectionGeometry(this, width),
     );
   }
-  pointerTimingEnd(queryStarted, "marqueeQuery");
   if (result.changed || result.matched) {
     modeChanged = publishAreaSelectionMode(session, selection.area);
   }
@@ -482,6 +607,9 @@ export function finishRectangle(this: TimelineSelectionReceiver, event: PointerE
     ) {
       return false;
     }
+    if (event.type === "pointerdown" && !isShiftLeftPointer(event)) {
+      return false;
+    }
     this.updateSweep(event);
     const moved = timelineSweepMoved(sweep.drag.start, sweep.drag.current);
     if (!moved && event.type === "pointerup" && !sweep.drag.remove) {
@@ -495,7 +623,7 @@ export function finishRectangle(this: TimelineSelectionReceiver, event: PointerE
         clearEventSelectionAnchor(session);
       }
       session.selectionMode = "none";
-      session.notify();
+      session.notifySelection();
     }
     sweep.drag.finished = true;
     if (sweep.area === "notes") {
@@ -503,6 +631,8 @@ export function finishRectangle(this: TimelineSelectionReceiver, event: PointerE
     } else {
       this.gestures.eventInteraction.up(event);
     }
+    this.workspaceSelection.clear();
+    this.changed();
     return true;
   }
   if (
@@ -512,22 +642,27 @@ export function finishRectangle(this: TimelineSelectionReceiver, event: PointerE
   ) {
     return false;
   }
-  // A Shift/Ctrl press that has not moved is the first corner of a two-click
-  // marquee. Keep it alive across pointerup; the next press is the end point.
-  const moved =
-    Math.hypot(
-      selection.drag.current.x - selection.drag.start.x,
-      selection.drag.current.y - selection.drag.start.y,
-    ) > 3;
-  if (event.type === "pointerup" && selection.drag.append && !moved) {
+  if (event.type === "pointerdown" && !isShiftLeftPointer(event)) {
+    return false;
+  }
+  if (selection.drag.awaitingEndpoint) {
+    selection.drag.awaitingEndpoint = false;
+  }
+  if (event.type === "pointerdown") {
+    // The second Shift click is the endpoint itself; no pointermove is
+    // guaranteed between the two clicks, so sample its coordinates directly.
+    updateRectangle.call(this, event);
+  }
+  if (event.type === "pointerup") {
+    // A marquee is a two-Shift-click gesture: releasing the first press only
+    // freezes its current corner. The next Shift+left pointerdown commits it.
+    selection.drag.awaitingEndpoint = true;
     return false;
   }
   refreshRectangleSelection.call(this);
+  selection.drag.selectionApplied = true;
   selection.drag.finished = true;
-  if (selection.area === "notes") {
-    this.up(event);
-  } else {
-    this.gestures.eventInteraction.up(event);
-  }
+  this.workspaceSelection.clear();
+  this.changed();
   return true;
 }

@@ -1,9 +1,10 @@
 /**
  * Snap and wheel maths for the note editor's grid.
  *
- * Vertical positions snap to a fixed column count, times snap to exact rational
- * beats through the `TempoGrid` seam, and wheel deltas convert to chart seconds.
- * Only arithmetic lives here; the editor owns gesture state.
+ * Vertical positions snap to the equal grid lines the user configures, times
+ * snap to exact rational beats through the `TempoGrid` seam, and wheel deltas
+ * convert to chart seconds. Only arithmetic lives here; the editor owns gesture
+ * state.
  */
 import { beatFromFraction, fromNumber, type Beat } from "../timing/beat.ts";
 
@@ -14,36 +15,62 @@ interface VerticalGrid {
   lineCount: number;
 }
 
+/** The note X range; chart maths stays host-independent, so it is repeated here. */
+const NOTE_X_MIN = -675;
+const NOTE_X_MAX = 675;
+const NOTE_X_SPAN = NOTE_X_MAX - NOTE_X_MIN;
+const GRID_LINES_MIN = 1;
+const GRID_LINES_MAX = 100;
+
 /**
  * The vertical snap grid.
  *
- * `count` is the number of rendered and selectable lines across the complete
- * chart width from -675 through +675. The first and last lines are therefore
- * part of the grid rather than being supplied by the canvas frame.
+ * `count` is the number of vertical grid lines the chart width from -675
+ * through +675 is divided into; it may be fractional. Lines are centred on
+ * x = 0 and evenly spaced, so `spacing = 1350 / (count - 1)` and a whole count
+ * spans the chart edge to edge. The centre line is the middle line and therefore
+ * exists exactly when `floor(count)` is odd; an even count has no line at x = 0.
  *
- * The setting is normally an integer. Invalid or fractional values are kept
- * safe by using the positive integer portion, while the centred layout remains
- * compatible with both odd and even line counts.
+ * A fractional count changes the spacing but keeps `floor(count)` lines, so the
+ * outermost lines move inside the chart. `first` is the index of the leftmost
+ * line, and a single line collapses to x = 0.
  */
 export function verticalGrid(count = 11): VerticalGrid {
   const value = Number(count);
-  const numeric = Number.isFinite(value) && value > 0 ? value : 1;
-  const lineCount = Math.max(1, Math.floor(numeric));
+  const requested = Number.isFinite(value) && value > 0 ? value : GRID_LINES_MIN;
+  const clamped = Math.min(GRID_LINES_MAX, Math.max(GRID_LINES_MIN, requested));
+  const lines = Math.max(GRID_LINES_MIN, Math.floor(clamped));
   return {
-    spacing: 1350 / Math.max(1, lineCount - 1),
-    first: lineCount === 1 ? 0 : -(lineCount - 1) / 2,
-    lineCount,
+    spacing: NOTE_X_SPAN / Math.max(1, clamped - 1),
+    first: lines === 1 ? 0 : -(lines - 1) / 2,
+    lineCount: lines,
   };
 }
 
-/** Snap `value` to the nearest vertical grid line, or return it unchanged when disabled. */
+/**
+ * Snap `value` to the nearest vertical grid line, or return it unchanged when
+ * disabled.
+ *
+ * The nearest line wins; both chart edges are also candidates because a
+ * fractional count keeps the outermost lines inside the chart, and notes must
+ * remain placeable at exactly -675 and 675.
+ */
 export function snapPosition(value: number, count: number, enabled = true): number {
   if (!enabled) {
     return value;
   }
   const { spacing, first, lineCount } = verticalGrid(count);
-  const index = Math.round(value / spacing - first);
-  return (Math.min(lineCount - 1, Math.max(0, index)) + first) * spacing;
+  const index = Math.min(lineCount - 1, Math.max(0, Math.round(value / spacing - first)));
+  let snapped = (index + first) * spacing;
+  let bestDistance = Math.abs(value - snapped);
+  for (const edge of [NOTE_X_MIN, NOTE_X_MAX]) {
+    const distance = Math.abs(value - edge);
+    if (distance < bestDistance) {
+      snapped = edge;
+      bestDistance = distance;
+    }
+  }
+  return snapped;
 }
 
 /** The `TempoMap` surface the snap helpers need. */

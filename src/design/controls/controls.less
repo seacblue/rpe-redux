@@ -53,9 +53,9 @@
   -webkit-appearance: none;
   font: inherit;
   font-size: var(--type-body);
-  color: var(--foreground);
-  background: var(--input-surface);
-  border: 1px solid var(--edge-control);
+  color: var(--field-ink);
+  background: var(--field-surface);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-control, 6px);
   padding: 0 var(--space-2);
   // A field that draws something inside its right edge asks for the room by
@@ -125,7 +125,7 @@
   ):hover:not(:disabled),
 .redux-app-root select:hover:not(:disabled),
 .redux-app-root textarea:hover:not(:disabled) {
-  border-color: var(--input-border-hover);
+  border-color: var(--field-border-hover);
 }
 
 // The focus answer is one ring plus one edge colour. The ring is shared with
@@ -148,12 +148,12 @@
   ):focus-visible,
 .redux-app-root select:focus-visible,
 .redux-app-root textarea:focus-visible {
-  border-color: var(--input-border-focus);
+  border-color: var(--field-border-focus);
 }
 
 .redux-app-root input::placeholder,
 .redux-app-root textarea::placeholder {
-  color: var(--placeholder-text);
+  color: var(--field-placeholder);
 }
 
 .redux-app-root :is(.redux-slider-value, .redux-slider-value-clip > span) {
@@ -177,18 +177,50 @@
   ):disabled,
 .redux-app-root select:disabled,
 .redux-app-root textarea:disabled {
-  background: var(--input-surface-disabled);
-  border-color: var(--edge-divider);
-  color: var(--foreground-muted);
+  background: var(--field-surface-disabled);
+  border-color: var(--field-border-disabled);
+  color: var(--field-ink-disabled);
 }
 
-// A field whose owner refused the text it holds. `aria-invalid` is the state;
-// the surface is asked for through the same variable the resting rule reads, so
-// this does not have to repeat the base rule's `:not()` guards to win. The text
-// itself is never rewritten: a rejecting field keeps what was typed so the user
-// can correct it, and only the owner's value stays untouched.
-.redux-app-root :is(input, select, textarea)[aria-invalid="true"] {
-  --input-surface: var(--input-surface-invalid);
+// A rejected value keeps its neutral resting surface. Submit-time validation
+// briefly flashes the control and then lets the neutral edge return; the reason
+// lives in the action tooltip instead of leaving a permanent red field behind.
+@keyframes redux-validation-flash {
+  0%,
+  18% {
+    border-color: var(--danger);
+    background-color: var(--field-surface-invalid);
+    box-shadow: 0 0 0 calc(2px * var(--ui-scale, 1))
+      color-mix(in srgb, var(--danger) 24%, transparent);
+  }
+
+  100% {
+    border-color: var(--field-border);
+    background-color: var(--field-surface);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.redux-app-root :is(input, select, textarea)[data-validation-flash="true"] {
+  animation: redux-validation-flash calc(var(--design-dur-overlay) * 3) var(--design-ease-move);
+}
+
+@keyframes redux-validation-button-flash {
+  0%,
+  18% {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 calc(2px * var(--ui-scale, 1))
+      color-mix(in srgb, var(--danger) 24%, transparent);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.redux-app-root button[data-validation-flash="true"] {
+  animation: redux-validation-button-flash calc(var(--design-dur-overlay) * 3)
+    var(--design-ease-move);
 }
 
 // The browser's number spinners are OS chrome and cannot follow the theme; the
@@ -335,38 +367,79 @@
 // direct interaction; the compatibility listener handles associated-label
 // activation, so the native element remains the value and accessibility anchor.
 
+.redux-app-root .redux-select-shell {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.redux-app-root .redux-select-shell > .redux-select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.redux-app-root .redux-select-shell.has-leading > .redux-select {
+  padding-left: calc(var(--space-2) + calc(18px * var(--ui-scale, 1)) + var(--space-1));
+}
+
+.redux-app-root .redux-select-leading {
+  position: absolute;
+  inset-inline-start: var(--space-2);
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(18px * var(--ui-scale, 1));
+  height: calc(18px * var(--ui-scale, 1));
+  overflow: hidden;
+  border-radius: var(--design-radius-micro);
+  color: var(--field-ink);
+  --icon-color: var(--field-ink);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.redux-app-root .redux-select-leading img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.redux-app-root .redux-select-shell:has(> .redux-select:disabled) .redux-select-leading {
+  color: var(--field-placeholder);
+  --icon-color: var(--field-placeholder);
+}
+
 .redux-app-root select {
   cursor: var(--app-cursor-pointer);
   padding-right: var(--space-6);
-  color: var(--foreground);
-  // The chevron is two gradients rather than an image so it can be tinted by a
-  // token; a data-URI SVG could not read `--foreground-muted`.
-  background-image:
-    linear-gradient(
-      45deg,
-      transparent 46%,
-      var(--foreground-muted) 46%,
-      var(--foreground-muted) 60%,
-      transparent 60%
-    ),
-    linear-gradient(
-      135deg,
-      transparent 46%,
-      var(--foreground-muted) 46%,
-      var(--foreground-muted) 60%,
-      transparent 60%
-    );
-  background-size:
-    5px 5px,
-    5px 5px;
-  background-position:
-    right 13px center,
-    right 9px center;
-  background-repeat: no-repeat;
+  color: var(--field-ink);
+}
+
+.redux-app-root .redux-select-chevron {
+  position: absolute;
+  inset-inline-end: var(--space-2);
+  top: 50%;
+  width: calc(14px * var(--ui-scale, 1));
+  height: calc(14px * var(--ui-scale, 1));
+  color: var(--field-ink);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.redux-app-root .redux-select-chevron.redux-icon {
+  --icon-color: var(--field-ink);
+}
+
+.redux-app-root select:disabled + .redux-select-chevron {
+  --icon-color: var(--field-placeholder);
 }
 
 .redux-app-root select[aria-expanded="true"] {
-  border-color: var(--input-border-hover);
+  border-color: var(--field-border-hover);
 }
 
 // --------------------------------------------------------------- checkbox
@@ -379,8 +452,8 @@
   display: inline-block;
   vertical-align: middle;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: calc(20px * var(--ui-scale, 1));
+  height: calc(20px * var(--ui-scale, 1));
   aspect-ratio: 1;
   min-height: 0;
   margin: 0;
@@ -458,8 +531,8 @@
   position: absolute;
   inset: 0;
   margin: auto;
-  inline-size: 10px;
-  block-size: 2px;
+  inline-size: calc(10px * var(--ui-scale, 1));
+  block-size: calc(2px * var(--ui-scale, 1));
   border-radius: var(--design-radius-micro);
   background: var(--on-accent);
   pointer-events: none;
@@ -492,10 +565,10 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
 .redux-app-root input[type="color"] {
   appearance: none;
   -webkit-appearance: none;
-  width: 28px;
-  height: 28px;
+  width: calc(28px * var(--ui-scale, 1));
+  height: calc(28px * var(--ui-scale, 1));
   min-height: 0;
-  padding: 2px;
+  padding: calc(2px * var(--ui-scale, 1));
   border: 1px solid var(--edge-control);
   border-radius: var(--radius-control, 6px);
   background: var(--redux-swatch, var(--input-surface));
@@ -614,9 +687,9 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
 .redux-app-root input[type="range"][data-redux-slider="range"]::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: 12px;
-  height: 12px;
-  margin-top: 7px;
+  width: calc(12px * var(--ui-scale, 1));
+  height: calc(12px * var(--ui-scale, 1));
+  margin-top: calc(7px * var(--ui-scale, 1));
   border: 1px solid var(--input-border-focus);
   border-radius: var(--design-radius-micro);
   background: var(--foreground);
@@ -635,8 +708,8 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
 }
 
 .redux-app-root input[type="range"][data-redux-slider="range"]::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: calc(12px * var(--ui-scale, 1));
+  height: calc(12px * var(--ui-scale, 1));
   border: 1px solid var(--input-border-focus);
   border-radius: var(--design-radius-micro);
   background: var(--foreground);
@@ -855,7 +928,35 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   background: var(--surface-raised);
 }
 
+.redux-floating-panel-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--space-4);
+  height: var(--space-4);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.redux-floating-panel-resize-handle::after {
+  position: absolute;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  width: var(--space-2);
+  height: var(--space-2);
+  border-right: 2px solid var(--foreground-muted);
+  border-bottom: 2px solid var(--foreground-muted);
+  content: "";
+  opacity: 0.7;
+}
+
+.redux-floating-panel-resize-handle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .redux-control-popup {
+  --redux-control-scale: 1;
   position: fixed;
   // Control popups may be opened from a modal. They must sit above the modal
   // scrim and dialog while still remaining below toasts and diagnostics.
@@ -866,33 +967,147 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   border: 1px solid var(--edge-emphasis);
   border-radius: var(--radius-panel);
   box-shadow: 0 16px 44px var(--shadow-color);
+  transform: scale(var(--redux-control-scale));
   transform-origin: var(--control-origin-x, 50%) var(--control-origin-y, 0%);
   animation: redux-control-in var(--design-dur-overlay) var(--design-ease-enter);
+}
+
+.redux-control-popup:not(.redux-multi-select-options)[data-state="closing"],
+.redux-floating-panel[data-state="closing"] {
+  pointer-events: none;
+  animation: redux-control-out var(--design-dur-overlay) var(--design-ease-exit) both;
+}
+
+.redux-control-popup-host {
+  position: fixed;
+  z-index: var(--z-control-popup);
+  inset: 0;
+  pointer-events: none;
+}
+
+.redux-control-popup-host > .redux-control-popup {
+  pointer-events: auto;
+}
+
+// An escaping popup may opt into the sub-layer below the navigation rail. The
+// clipping policy is independent: this only changes which surface paints over
+// the popup when both surfaces occupy the same viewport area.
+.redux-control-popup.is-below-sidebar {
+  z-index: var(--z-under-nav);
 }
 
 @keyframes redux-control-in {
   from {
     opacity: 0;
-    transform: translateY(-2px) scale(0.97);
+    transform: translateY(-2px) scale(calc(var(--redux-control-scale) * 0.97));
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0) scale(var(--redux-control-scale));
+  }
+}
+
+@keyframes redux-control-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(var(--redux-control-scale, 1));
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-2px) scale(calc(var(--redux-control-scale, 1) * 0.97));
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .redux-control-popup {
+  .redux-control-popup,
+  .redux-control-popup:not(.redux-multi-select-options)[data-state="closing"],
+  .redux-floating-panel[data-state="closing"] {
     animation: none;
+  }
+
+  .redux-app-root :is(input, select, textarea)[data-validation-flash="true"] {
+    animation: none;
+    border-color: var(--danger);
+    background-color: var(--field-surface-invalid);
+  }
+
+  .redux-app-root button[data-validation-flash="true"] {
+    animation: none;
+    border-color: var(--danger);
+    box-shadow: 0 0 0 calc(2px * var(--ui-scale, 1))
+      color-mix(in srgb, var(--danger) 24%, transparent);
   }
 }
 
 .redux-select-popup {
+  .content-scale();
+
   box-sizing: border-box;
+  z-index: var(--z-control-popup);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  max-height: calc(280px * var(--ui-scale, 1));
+  overflow: hidden;
+}
+
+.redux-select-popup-list {
+  min-height: 0;
   padding: 1px 0;
-  max-height: 280px;
   overflow-x: hidden;
   overflow-y: auto;
+}
+
+.redux-select-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  width: max-content;
+  height: 0;
+  flex-direction: column;
+  overflow: visible;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.redux-select-measure-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: max-content;
+  padding-inline: var(--space-3);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+  white-space: nowrap;
+}
+
+.redux-select-measure-item.is-group {
+  font-weight: 500;
+}
+
+.redux-select-measure-preview {
+  flex: none;
+  width: calc(104px * var(--ui-scale, 1));
+  height: 0;
+}
+
+.redux-select-popup-footer {
+  flex: none;
+  padding: var(--space-2);
+  border-top: 1px solid var(--edge-divider);
+}
+
+.redux-select-popup-footer > .redux-button {
+  width: 100%;
+  min-height: var(--control-height);
+  justify-content: flex-start;
+  gap: var(--space-2);
+  color: var(--foreground-muted);
+}
+
+.redux-select-popup-footer > .redux-button:hover {
+  color: var(--foreground);
 }
 
 .redux-select-option {
@@ -908,6 +1123,28 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   transition:
     background-color var(--design-dur-tint) ease,
     color var(--design-dur-tint) ease;
+}
+
+.redux-select-option[data-has-preview="true"] {
+  gap: var(--space-3);
+  min-height: calc(76px * var(--ui-scale, 1));
+  padding-block: var(--space-1);
+  white-space: normal;
+}
+
+.redux-select-option-preview {
+  flex: none;
+  width: calc(104px * var(--ui-scale, 1));
+  height: calc(65px * var(--ui-scale, 1));
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--design-radius-micro);
+  background: var(--surface-sunken);
+  object-fit: cover;
+}
+
+.redux-select-option-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .redux-select-group {
@@ -938,6 +1175,14 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
 
 .redux-select option[data-select-tone="muted"] {
   color: var(--foreground-muted);
+}
+
+.redux-select[data-select-tone="muted"] {
+  color: var(--foreground-muted);
+}
+
+.redux-select[data-select-tone="danger"] {
+  border-color: var(--danger);
 }
 
 .redux-select-empty {

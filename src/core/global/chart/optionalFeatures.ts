@@ -108,8 +108,12 @@ export function noteHasHitSound(note: JudgeLineNote | undefined): boolean {
   );
 }
 
-/** Fake notes are a per-note property, not a chart-wide flag. */
-export function noteIsFake(note: JudgeLineNote | undefined): boolean {
+/**
+ * True when a note is marked fake (`Number(note.isFake) === 1`).
+ *
+ * Fake notes are a per-note property, not a chart-wide flag.
+ */
+export function noteIsFake(note: { readonly isFake?: unknown } | undefined): boolean {
   return Boolean(note && Number(note.isFake) === 1);
 }
 

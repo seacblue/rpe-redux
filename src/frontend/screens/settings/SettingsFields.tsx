@@ -23,21 +23,86 @@ type ControlFor = (
   field: SettingDefinition,
   describedBy: string | undefined,
   enabled: boolean,
+  ariaLabel?: string,
+  controlRef?: (node: HTMLInputElement | null) => void,
 ) => ReactNode;
 
 /** One settings row; the gate decides its disabled state once for the row. */
+const STEPPER_GROUP = "settings.group.stepper";
+
+/** Remove the slot suffix from a stepper label so a paired row has one name. */
+function compactStepperLabel(label: string): string {
+  return label.replace(/(?:\s+(?:inner|outer) step|(?:内层|外层)步进)$/iu, "");
+}
+
+/** Render the inner and outer values in one compact settings row. */
+function PairedSettingRow({
+  inner,
+  outer,
+  shown,
+  controlFor,
+  onResetValue,
+}: {
+  inner: SettingDefinition;
+  outer: SettingDefinition;
+  shown(field: SettingDefinition): boolean;
+  controlFor: ControlFor;
+  onResetValue(field: SettingDefinition): void;
+}) {
+  const innerMatch = useSettingMatch(inner.enabledWhen);
+  const outerMatch = useSettingMatch(outer.enabledWhen);
+  const innerDisabledMatch = useSettingMatch(inner.disabledWhen);
+  const outerDisabledMatch = useSettingMatch(outer.disabledWhen);
+  const innerEnabled = (!inner.enabledWhen || innerMatch) && !innerDisabledMatch;
+  const outerEnabled = (!outer.enabledWhen || outerMatch) && !outerDisabledMatch;
+  const innerControl = controlFor(inner, undefined, innerEnabled, settingText(inner.label));
+  const outerControl = controlFor(outer, undefined, outerEnabled, settingText(outer.label));
+  return (
+    <FieldRow
+      className="redux-setting redux-setting-pair"
+      data-setting={`${inner.key},${outer.key}`}
+      data-control="number-pair"
+      hidden={!shown(inner) && !shown(outer)}
+      partialDisabled={innerEnabled !== outerEnabled}
+      hoverable
+      layout="split"
+      align="center"
+      htmlFor={inner.key}
+      label={compactStepperLabel(settingText(inner.label))}
+      control={
+        <div className="redux-setting-pair-fields">
+          <div className="redux-setting-pair-field" data-slot="inner">
+            <div className="redux-setting-pair-input">
+              {innerControl}
+              <SettingReset field={inner} onReset={onResetValue} disabled={!innerEnabled} />
+            </div>
+          </div>
+          <div className="redux-setting-pair-field" data-slot="outer">
+            <div className="redux-setting-pair-input">
+              {outerControl}
+              <SettingReset field={outer} onReset={onResetValue} disabled={!outerEnabled} />
+            </div>
+          </div>
+        </div>
+      }
+    />
+  );
+}
+
 function SettingRow({
   field,
   shown,
   controlFor,
   onCommitValue,
   onResetValue,
+  registerControl,
 }: {
   field: SettingDefinition;
   shown(field: SettingDefinition): boolean;
   controlFor: ControlFor;
   onCommitValue(field: SettingDefinition, value: SettingValue): void;
   onResetValue(field: SettingDefinition): void;
+  registerControl?: (key: string, node: HTMLElement | null) => void;
 }) {
   const { t } = useTranslation();
   // Visibility and usability are independent declarations. Built-in rows stay
@@ -48,6 +113,8 @@ function SettingRow({
   const pendingSnapshot = useCallback(() => runtimePortPending(field.key), [field.key]);
   const pending = useSyncExternalStore(subscribeRuntimePorts, pendingSnapshot, pendingSnapshot);
   const fullWidth = field.control === "custom" && field.fullWidth === true;
+  const interactiveWhenDisabled =
+    field.control === "custom" && field.interactiveWhenDisabled === true;
   return (
     <FieldRow
       className="redux-setting"
@@ -55,7 +122,8 @@ function SettingRow({
       data-control={field.control}
       hidden={!shown(field)}
       disabled={!enabled}
-      hoverable
+      interactiveWhenDisabled={interactiveWhenDisabled}
+      hoverable={!interactiveWhenDisabled}
       layout={fullWidth ? "block" : "split"}
       align={fullWidth ? "start" : "center"}
       htmlFor={field.control === "action" ? undefined : field.key}
@@ -79,7 +147,15 @@ function SettingRow({
           <SettingReset field={field} onReset={onResetValue} disabled={!enabled} />
         )
       }
-      control={(_, describedBy) => controlFor(field, describedBy, enabled)}
+      control={(_, describedBy) =>
+        controlFor(
+          field,
+          describedBy,
+          enabled,
+          undefined,
+          registerControl ? (node) => registerControl(field.key, node) : undefined,
+        )
+      }
     />
   );
 }
@@ -114,6 +190,7 @@ export function SettingsFields({
   onCommitValue,
   onResetValue,
   onOpenCategory,
+  registerControl,
   searching = false,
   pageTitle,
   active = false,
@@ -123,12 +200,14 @@ export function SettingsFields({
   onCommitValue(field: SettingDefinition, value: SettingValue): void;
   onResetValue(field: SettingDefinition): void;
   onOpenCategory(category: string): void;
+  registerControl?: (key: string, node: HTMLElement | null) => void;
   searching?: boolean;
   /** The page title shown above these rows; a matching group heading is omitted. */
   pageTitle?: string;
   /** Whether this page section is currently on screen. */
   active?: boolean;
 }) {
+  const { t } = useTranslation();
   // Descriptions are intentionally ordinary flow content rather than tooltips:
   // users can read them without hovering, and controls can reference them from
   // the accessibility tree when a definition provides one.
@@ -138,7 +217,7 @@ export function SettingsFields({
     path?: readonly SettingsSearchPathEntry[];
     entries: SettingDefinition[];
   }> = searching ? searchGroups(fields) : groupedSettings(fields);
-  const controlFor: ControlFor = (field, describedBy, enabled) => {
+  const controlFor: ControlFor = (field, describedBy, enabled, ariaLabel, controlRef) => {
     const Custom = settingControlFor(field.key);
     if (Custom) {
       return <Custom field={field} active={active} />;
@@ -150,6 +229,8 @@ export function SettingsFields({
         onCommitValue={onCommitValue}
         onOpenCategory={onOpenCategory}
         describedBy={describedBy}
+        ariaLabel={ariaLabel}
+        controlRef={controlRef}
       />
     );
   };
@@ -180,17 +261,44 @@ export function SettingsFields({
                 {Columns && <Columns />}
               </>
             )}
+            {!searching && group.title === STEPPER_GROUP && group.entries.some(shown) && (
+              <div className="redux-setting-pair-headings" aria-hidden="true">
+                <div className="redux-setting-pair-heading-columns">
+                  <span>{t("settings.field.stepper.inner")}</span>
+                  <span>{t("settings.field.stepper.outer")}</span>
+                </div>
+              </div>
+            )}
             <FieldRows gap="none" className="redux-setting-rows">
-              {group.entries.map((field) => (
-                <SettingRow
-                  key={field.key}
-                  field={field}
-                  shown={shown}
-                  controlFor={controlFor}
-                  onCommitValue={onCommitValue}
-                  onResetValue={onResetValue}
-                />
-              ))}
+              {group.entries.map((field, index) => {
+                if (group.title === STEPPER_GROUP) {
+                  if (index % 2 !== 0) {
+                    return null;
+                  }
+                  const outer = group.entries[index + 1];
+                  return outer ? (
+                    <PairedSettingRow
+                      key={`${field.key}-pair`}
+                      inner={field}
+                      outer={outer}
+                      shown={shown}
+                      controlFor={controlFor}
+                      onResetValue={onResetValue}
+                    />
+                  ) : null;
+                }
+                return (
+                  <SettingRow
+                    key={field.key}
+                    field={field}
+                    shown={shown}
+                    controlFor={controlFor}
+                    onCommitValue={onCommitValue}
+                    onResetValue={onResetValue}
+                    registerControl={registerControl}
+                  />
+                );
+              })}
             </FieldRows>
           </div>
         );

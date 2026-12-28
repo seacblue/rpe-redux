@@ -28,9 +28,90 @@ interface AnchorEntry {
   box: DOMRectReadOnly | null;
 }
 
+const SCALE_EPSILON = 1e-4;
+const BUTTON_SCALE_MIN = 0.5;
+const BUTTON_SCALE_MAX = 1.5;
+
 const anchors = new Map<Element, AnchorEntry>();
 let frame = 0;
 let listening = false;
+
+/** Build a complete DOMRect-like snapshot without assuming a browser constructor exists. */
+function anchorBox(left: number, top: number, width: number, height: number): DOMRectReadOnly {
+  return {
+    x: left,
+    y: top,
+    left,
+    top,
+    right: left + width,
+    bottom: top + height,
+    width,
+    height,
+    toJSON() {
+      return {
+        x: left,
+        y: top,
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+        width,
+        height,
+      };
+    },
+  };
+}
+
+/**
+ * Return the uniform visual scale from a transform matrix.
+ *
+ * Button press feedback and completion pulses use a centered scale with no
+ * translation, skew, or rotation. Other transforms remain part of the measured
+ * geometry because they may change the anchor's actual location.
+ */
+function uniformButtonScale(transform: string): number | null {
+  const match = /^matrix\(([^)]+)\)$/u.exec(transform);
+  if (!match) {
+    return null;
+  }
+  const values = match[1].split(",").map(Number);
+  if (values.length !== 6 || values.some((value) => !Number.isFinite(value))) {
+    return null;
+  }
+  const [a, b, c, d, e, f] = values;
+  if (
+    Math.abs(a - d) > SCALE_EPSILON ||
+    Math.abs(b) > SCALE_EPSILON ||
+    Math.abs(c) > SCALE_EPSILON ||
+    Math.abs(e) > SCALE_EPSILON ||
+    Math.abs(f) > SCALE_EPSILON ||
+    a < BUTTON_SCALE_MIN ||
+    a > BUTTON_SCALE_MAX ||
+    Math.abs(a - 1) <= SCALE_EPSILON
+  ) {
+    return null;
+  }
+  return a;
+}
+
+/**
+ * Remove a button's visual-only scale from an anchor measurement.
+ *
+ * A pressed button scales around its center while its layout geometry stays
+ * fixed. Anchored surfaces must follow that resting geometry; otherwise their
+ * fixed coordinates chase the transient transform and visibly jitter.
+ */
+export function stableButtonAnchorRect(rect: DOMRectReadOnly, transform: string): DOMRectReadOnly {
+  const scale = uniformButtonScale(transform);
+  if (scale === null) {
+    return rect;
+  }
+  const width = rect.width / scale;
+  const height = rect.height / scale;
+  const left = rect.left - (width - rect.width) / 2;
+  const top = rect.top - (height - rect.height) / 2;
+  return anchorBox(left, top, width, height);
+}
 
 /** Measure one element as a floating anchor, or `null` when it cannot anchor. */
 function measure(element: Element): DOMRectReadOnly | null {
@@ -40,7 +121,13 @@ function measure(element: Element): DOMRectReadOnly | null {
   if (element.checkVisibility?.({ checkVisibilityCSS: true }) === false) {
     return null;
   }
-  return element.getBoundingClientRect();
+  const box = element.getBoundingClientRect();
+  if (element.tagName !== "BUTTON") {
+    return box;
+  }
+  const view = element.ownerDocument.defaultView;
+  const style = view?.getComputedStyle(element);
+  return style ? stableButtonAnchorRect(box, style.transform) : box;
 }
 
 /** Whether two measurements describe the same box within layout rounding. */

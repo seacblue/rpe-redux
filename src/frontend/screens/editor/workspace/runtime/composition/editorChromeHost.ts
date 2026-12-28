@@ -50,8 +50,8 @@ export function connectEditorChromeHost(): () => void {
       commitTimelineScale,
     },
     navigation: {
-      openLibrary: () => navigation.openLibrary(),
-      closeLibrary: () => navigation.closeLibrary(),
+      openProjectList: () => navigation.openProjectList(),
+      closeProjectList: () => navigation.closeProjectList(),
     },
     inspector: {
       openPane: (id) => openPane(id),

@@ -20,6 +20,47 @@ export const TIMELINE_GRID_COLORS = [
 /** Denominators with a dedicated grid colour, plus the fallback entry. */
 export type TimelineGridDenominator = (typeof TIMELINE_GRID_COLORS)[number][0];
 
+/** Named timeline beat-grid color presets, independent of the interface theme. */
+export const TIMELINE_GRID_COLOR_PRESETS = ["classic", "rpe-classic"] as const;
+export type TimelineGridColorPreset = (typeof TIMELINE_GRID_COLOR_PRESETS)[number];
+
+/** RPE Classic preset: red whole beats, uniform green elsewhere. */
+export const RPE_CLASSIC_TIMELINE_GRID_COLORS: Readonly<Record<TimelineGridDenominator, string>> =
+  Object.freeze({
+    "1": "#c80000",
+    "2": "#00c800",
+    "3": "#00c800",
+    "4": "#00c800",
+    "6": "#00c800",
+    "8": "#00c800",
+    "12": "#00c800",
+    "16": "#00c800",
+    default: "#00c800",
+  });
+
+/** Read a persisted preset value, falling back to the classic multicolor set. */
+export function normalizeTimelineGridColorPreset(value: unknown): TimelineGridColorPreset {
+  return value === "rpe-classic" ? "rpe-classic" : "classic";
+}
+
+/** One preset's color for a subdivision row. */
+export function timelineGridPresetColor(
+  preset: TimelineGridColorPreset,
+  denominator: TimelineGridDenominator,
+): string {
+  if (preset === "rpe-classic") {
+    return RPE_CLASSIC_TIMELINE_GRID_COLORS[denominator];
+  }
+  return TIMELINE_GRID_COLORS.find(([entry]) => entry === denominator)?.[1] ?? "#6aa7ff";
+}
+
+/** RPE Classic paints every non-whole-beat line with one identical green alpha. */
+export function timelineGridPresetUsesUniformSubdivisionAlpha(
+  preset: TimelineGridColorPreset,
+): boolean {
+  return preset === "rpe-classic";
+}
+
 /** Preference key holding the colour for one subdivision denominator. */
 export function timelineGridColorKey(denominator: TimelineGridDenominator): string {
   return `timeline-grid-color-${denominator}`;

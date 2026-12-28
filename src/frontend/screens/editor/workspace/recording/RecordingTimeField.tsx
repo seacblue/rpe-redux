@@ -17,6 +17,8 @@ export interface RecordingTimeFieldProps {
   /** The largest value the owner will accept; larger values stay invalid. */
   max: number;
   disabled?: boolean;
+  /** Receives the native input so a final action can flash this field. */
+  inputRef?: (node: HTMLInputElement | null) => void;
   /** Apply a time. Return false when the owner refused it. */
   onCommit(seconds: number): boolean | void;
 }
@@ -27,6 +29,7 @@ export function RecordingTimeField({
   value,
   max,
   disabled = false,
+  inputRef,
   onCommit,
 }: RecordingTimeFieldProps) {
   const [draft, setDraft] = useState(() => formatRecordingTime(value));
@@ -73,6 +76,7 @@ export function RecordingTimeField({
   return (
     <Input
       id={id}
+      ref={inputRef}
       type="text"
       inputMode="decimal"
       spellCheck={false}

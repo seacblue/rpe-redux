@@ -6,6 +6,7 @@
  * through `eventEdits.ts`, so a tool run stays a single undo entry.
  */
 import { t } from "../../../i18n/index.ts";
+import { createChartObjectId } from "../../global/chart/identity.ts";
 import {
   addBeatFraction,
   beatCopy,
@@ -26,12 +27,13 @@ import {
 import type { JudgeLineEvent } from "../../global/chart/chart.ts";
 import { snapTime } from "../../global/chart/editing/editGrid.ts";
 import type { TempoGrid } from "../../global/chart/editing/editGrid.ts";
-import { eventList, eventKey } from "./eventTracks.ts";
-import { selectedEvents, commitEventLists } from "./eventEdits.ts";
+import { eventKey, eventListAt, parseEventKey } from "./eventTracks.ts";
+import { commitEventListsByLine } from "./eventEdits.ts";
 import type { EditorSession } from "../session/session.ts";
 import { commitSelectionEdit, editCapturedSelection } from "../selection/edits.ts";
 import { captureSelection } from "../selection/snapshot.ts";
 import { selectedEventAnchor } from "../selection/eventSelectionAnchor.ts";
+import { selectedEventKeysByLine } from "../selection/selectedEventsByLine.ts";
 
 const cutTypes = new Set<string>([...EVENT_TYPES, "scaleXEvents", "scaleYEvents", "colorEvents"]);
 
@@ -116,6 +118,10 @@ export function cutEventParts(
     const next = cuts[index + 1];
     const part: JudgeLineEvent = {
       ...structuredClone(event),
+      // One event becomes several, so every part is a new chart object with its
+      // own id; a shared id would make id lookups (selection remap, transactions,
+      // collaboration) resolve every part to the same event.
+      id: createChartObjectId(),
       startTime: point,
       endTime: next,
       start: sample(beatValue(point)),
@@ -134,48 +140,77 @@ export function cutEventParts(
   });
 }
 
-/** Cuts every selected event and returns how many changed, were generated, or were skipped. */
+/** The event types a key set names. */
+function selectedTypes(keys: ReadonlySet<string>): Set<string> {
+  const types = new Set<string>();
+  for (const key of keys) {
+    const parsed = parseEventKey(key);
+    if (parsed) {
+      types.add(parsed.type);
+    }
+  }
+  return types;
+}
+
+/**
+ * Cuts every selected event on every selected line.
+ *
+ * The selection may live on lines other than the active one, so the cut follows
+ * the keys the gesture wrote and folds every touched track into one undo entry.
+ */
 export function cutSelectedEvents(
   session: EditorSession,
   options: CutOptions = {},
 ): { changed: number; generated: number; skipped: number } {
-  const updates = new Map<string, JudgeLineEvent[]>();
-  const selection = new Set<string>();
+  const keysByLine = selectedEventKeysByLine(session);
+  const updatesByLine = new Map<number, Map<string, JudgeLineEvent[]>>();
+  const selectionByLine = new Map<number, Set<string>>();
   let changed = 0;
   let generated = 0;
   let skipped = 0;
-  for (const type of new Set(selectedEvents(session).map((entry) => entry.type))) {
-    const events: { item: JudgeLineEvent; selected: boolean }[] = [];
-    eventList(session, type).forEach((event, index) => {
-      const selected = session.eventSelection.has(eventKey(type, index));
-      const parts = selected ? cutEventParts(type, event, options) : null;
-      if (selected && !parts) {
-        skipped++;
+  for (const [lineIndex, keys] of keysByLine) {
+    const updates = new Map<string, JudgeLineEvent[]>();
+    const selection = new Set<string>();
+    for (const type of selectedTypes(keys)) {
+      const events: { item: JudgeLineEvent; selected: boolean }[] = [];
+      for (const [index, event] of eventListAt(session, lineIndex, type).entries()) {
+        const selected = keys.has(eventKey(type, index));
+        const parts = selected ? cutEventParts(type, event, options) : null;
+        if (selected && !parts) {
+          skipped++;
+        }
+        if (parts) {
+          changed++;
+          generated += parts.length;
+        }
+        if (generated > 100000) {
+          throw new Error(t("editor.commands.eventTools.error.tooManyParts"));
+        }
+        for (const item of parts ?? [event]) {
+          events.push({ item, selected });
+        }
       }
-      if (parts) {
-        changed++;
-        generated += parts.length;
-      }
-      if (generated > 100000) {
-        throw new Error(t("editor.commands.eventTools.error.tooManyParts"));
-      }
-      for (const item of parts ?? [event]) {
-        events.push({ item, selected });
-      }
-    });
-    events.sort((left, right) => compareBeats(left.item.startTime, right.item.startTime));
-    events.forEach((entry, index) => {
-      if (entry.selected) {
-        selection.add(eventKey(type, index));
-      }
-    });
-    updates.set(
-      type,
-      events.map((entry) => entry.item),
-    );
+      events.sort((left, right) => compareBeats(left.item.startTime, right.item.startTime));
+      events.forEach((entry, index) => {
+        if (entry.selected) {
+          selection.add(eventKey(type, index));
+        }
+      });
+      updates.set(
+        type,
+        events.map((entry) => entry.item),
+      );
+    }
+    updatesByLine.set(lineIndex, updates);
+    selectionByLine.set(lineIndex, selection);
   }
   if (changed) {
-    commitEventLists(session, t("editor.commands.eventTools.commitCut"), updates, selection);
+    commitEventListsByLine(
+      session,
+      t("editor.commands.eventTools.commitCut"),
+      updatesByLine,
+      selectionByLine,
+    );
   }
   return { changed, generated, skipped };
 }
@@ -191,68 +226,78 @@ export type EventStickDirection = "next" | "previous";
  * value into its start. A hooked event carries one value, so both anchors
  * receive it. A track without a neighbour in that direction is skipped, and so
  * is a shader track, whose value pair is shader parameters rather than an
- * interpolated number.
+ * interpolated number. A multi-line selection sticks on every selected line.
  */
 export function stickSelectedEvents(
   session: EditorSession,
   direction: EventStickDirection,
 ): { changed: number; skipped: number } {
-  const updates = new Map<string, JudgeLineEvent[]>();
-  const selected = selectedEvents(session);
+  const keysByLine = selectedEventKeysByLine(session);
+  const updatesByLine = new Map<number, Map<string, JudgeLineEvent[]>>();
   let changed = 0;
   let skipped = 0;
-  for (const type of new Set(selected.map((entry) => entry.type))) {
-    if (type === "paintEvents") {
-      skipped += selected.filter((entry) => entry.type === type).length;
-      continue;
+  for (const [lineIndex, keys] of keysByLine) {
+    const updates = new Map<string, JudgeLineEvent[]>();
+    for (const type of selectedTypes(keys)) {
+      const selectedCount = [...keys].filter((key) => parseEventKey(key)?.type === type).length;
+      if (type === "paintEvents") {
+        skipped += selectedCount;
+        continue;
+      }
+      const events = [...eventListAt(session, lineIndex, type)];
+      const order = events
+        .map((event, index) => ({ event, index }))
+        .sort(
+          (left, right) =>
+            compareBeats(left.event.startTime, right.event.startTime) || left.index - right.index,
+        );
+      const step = direction === "next" ? 1 : -1;
+      for (let position = 0; position < order.length; position++) {
+        const entry = order[position];
+        if (!keys.has(eventKey(type, entry.index))) {
+          continue;
+        }
+        const neighbour = order[position + step];
+        if (!neighbour) {
+          skipped++;
+          continue;
+        }
+        // Read the neighbour as it stands now, so a run of selected events
+        // chains through the value the previous iteration already wrote.
+        const source = events[neighbour.index];
+        const value = structuredClone(direction === "next" ? source.start : source.end);
+        const current = events[entry.index];
+        const next: JudgeLineEvent = {
+          ...current,
+          ...(direction === "next" ? { end: value } : { start: value }),
+          ...(current.inst
+            ? direction === "next"
+              ? { start: structuredClone(value) }
+              : { end: structuredClone(value) }
+            : {}),
+        };
+        // An event already touching its neighbour is not a change; reporting it
+        // would make a second stick look like a new edit.
+        if (
+          JSON.stringify(next.start) === JSON.stringify(current.start) &&
+          JSON.stringify(next.end) === JSON.stringify(current.end)
+        ) {
+          continue;
+        }
+        events[entry.index] = next;
+        changed++;
+      }
+      updates.set(type, events);
     }
-    const events = [...eventList(session, type)];
-    const order = events
-      .map((event, index) => ({ event, index }))
-      .sort(
-        (left, right) =>
-          compareBeats(left.event.startTime, right.event.startTime) || left.index - right.index,
-      );
-    const step = direction === "next" ? 1 : -1;
-    for (let position = 0; position < order.length; position++) {
-      const entry = order[position];
-      if (!session.eventSelection.has(eventKey(type, entry.index))) {
-        continue;
-      }
-      const neighbour = order[position + step];
-      if (!neighbour) {
-        skipped++;
-        continue;
-      }
-      // Read the neighbour as it stands now, so a run of selected events chains
-      // through the value the previous iteration already wrote.
-      const source = events[neighbour.index];
-      const value = structuredClone(direction === "next" ? source.start : source.end);
-      const current = events[entry.index];
-      const next: JudgeLineEvent = {
-        ...current,
-        ...(direction === "next" ? { end: value } : { start: value }),
-        ...(current.inst
-          ? direction === "next"
-            ? { start: structuredClone(value) }
-            : { end: structuredClone(value) }
-          : {}),
-      };
-      // An event already touching its neighbour is not a change; reporting it
-      // would make a second stick look like a new edit.
-      if (
-        JSON.stringify(next.start) === JSON.stringify(current.start) &&
-        JSON.stringify(next.end) === JSON.stringify(current.end)
-      ) {
-        continue;
-      }
-      events[entry.index] = next;
-      changed++;
-    }
-    updates.set(type, events);
+    updatesByLine.set(lineIndex, updates);
   }
   if (changed) {
-    commitEventLists(session, t("editor.commands.eventTools.commitStick"), updates);
+    commitEventListsByLine(
+      session,
+      t("editor.commands.eventTools.commitStick"),
+      updatesByLine,
+      keysByLine,
+    );
   }
   return { changed, skipped };
 }

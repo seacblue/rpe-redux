@@ -52,10 +52,10 @@ function useAssetLibraryBinding() {
   }, [inspector, session]);
 }
 
-/** The compact page: the folder tree above the selected asset's details. */
+/** The asset page: one mounted surface that swaps between list and details. */
 function AssetsInspectorPage() {
   useAssetLibraryBinding();
-  return <AssetsPanel showTitle={false} variant="stacked" />;
+  return <AssetsPanel showTitle={false} />;
 }
 
 const mode: WorkspaceModeDefinition = {

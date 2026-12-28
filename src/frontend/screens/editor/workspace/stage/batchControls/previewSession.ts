@@ -4,7 +4,49 @@
  * readers a real session shape instead of a parallel model.
  */
 import { EditorSession } from "../../../../../../core/edit/session/session.ts";
+import type { NoteChangeHint } from "../../../../../../core/global/chart/runtime/noteChangeHints.ts";
+import { normalizeChartObjectIds } from "../../../../../../core/global/chart/chart.ts";
 import type { SelectionEditResult } from "../../../../../../core/edit/selection/edits.ts";
+
+/** Options that carry render-only information into a transient batch session. */
+export interface PreviewSessionOptions {
+  /** Note cache hints for the proposal's changed lines. */
+  readonly noteChangeHints?: readonly NoteChangeHint[];
+}
+
+/** Return the line slots whose copy-on-write objects changed in the proposal. */
+function changedPreviewLineIndexes(live: EditorSession, result: SelectionEditResult): number[] {
+  const before = live.chart.judgeLineList ?? [];
+  const after = result.chart.judgeLineList ?? [];
+  const changed: number[] = [];
+  const count = Math.max(before.length, after.length);
+  for (let index = 0; index < count; index += 1) {
+    if (before[index] !== after[index]) {
+      changed.push(index);
+    }
+  }
+  return changed;
+}
+
+/** Build visual-only hints for a horizontal note batch drag. */
+export function visualNoteChangeHints(
+  result: SelectionEditResult,
+  kind: string,
+  deltaBeatByLine: ReadonlyMap<number, number>,
+): readonly NoteChangeHint[] {
+  if (
+    kind !== "note-scale" &&
+    (kind !== "note-move" || [...deltaBeatByLine.values()].some((value) => value !== 0))
+  ) {
+    return [];
+  }
+  return [...(result.multiLineSelection ?? [])].map(([lineIndex, indices]) => ({
+    lineIndex,
+    noteIndexes: [...indices],
+    kind: "visual",
+    overlapChanged: false,
+  }));
+}
 
 /**
  * Builds the transient session that batch controls draw while a drag is still a proposal.
@@ -13,7 +55,20 @@ import type { SelectionEditResult } from "../../../../../../core/edit/selection/
  * not a timeline primitive. The returned session is real so timeline readers keep their
  * normal session contract without casts or a second lookalike model.
  */
-export function previewSession(live: EditorSession, result: SelectionEditResult): EditorSession {
+export function previewSession(
+  live: EditorSession,
+  result: SelectionEditResult,
+  options: PreviewSessionOptions = {},
+): EditorSession {
+  // `EditorSession` normally normalizes a whole chart on construction. A drag proposal is
+  // already a copy-on-write chart, so prove its changed line slots against the live chart and
+  // let the identity normalizer skip every untouched line/event track before the session wraps it.
+  normalizeChartObjectIds(
+    result.chart,
+    undefined,
+    live.chart,
+    changedPreviewLineIndexes(live, result),
+  );
   const preview = new EditorSession(result.chart);
 
   // What the proposal changes.
@@ -64,6 +119,7 @@ export function previewSession(live: EditorSession, result: SelectionEditResult)
   preview.liveEventEdit = live.liveEventEdit;
   preview.noteDraftActive = live.noteDraftActive;
   preview.visibleTimeUnit = live.visibleTimeUnit;
+  preview.lastNoteChangeHints = options.noteChangeHints ?? [];
 
   return preview;
 }

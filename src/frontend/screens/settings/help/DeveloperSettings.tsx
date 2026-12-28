@@ -31,6 +31,7 @@ import {
   performanceHudEnabled,
   togglePerformanceHud,
 } from "../../../overlays/performance/performanceHud.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 
 /** Subscribe to both gates that decide why the developer section is open. */
 function subscribeDeveloperSource(listener: () => void): () => void {
@@ -237,7 +238,7 @@ export function DeveloperSettings({ theme }: SettingsPageContext) {
     } catch (error) {
       showToast({
         message: t("settings.help.developer.exportBundleFailed", {
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         }),
         level: "error",
       });

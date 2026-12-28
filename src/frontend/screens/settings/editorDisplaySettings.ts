@@ -27,12 +27,18 @@ import {
   timelineGridHighlightColorKey,
   TIMELINE_VERTICAL_GRID_COLORS,
   timelineGridColorKey,
+  timelineGridPresetUsesUniformSubdivisionAlpha,
   timelineVerticalGridColorKey,
+  type TimelineGridColorPreset,
 } from "../../../core/settings/timelineGridColors.ts";
 import { PREFERENCE_SECTIONS } from "../../../core/state/preferences.ts";
 import { COVER_BACKGROUND_KEYS } from "../../../core/settings/features/coverBackground.ts";
 import { clampMultiLineWindowWidth } from "../../../core/edit/timeline/timelineCoordinates.ts";
 import { cssColor, parseHexColor } from "../../../core/utils/colors.ts";
+import {
+  storedTimelineGridColorPreset,
+  timelineGridPresetDefault,
+} from "./timelineGridColorPreset.ts";
 // A contributed setting declares its own value when its feature registers it, and the
 // reads below go straight to those values; importing the built-in catalog is what puts
 // them there before the first read.
@@ -129,7 +135,7 @@ export const displayValues = {
   multiLineEventShowAlpha: display("multi-line-event-show-alpha", true),
   /** Whether multi-line event editing paints speed events. */
   multiLineEventShowSpeed: display("multi-line-event-show-speed", true),
-  /** Selectable note X lines: one is centred; two are the left and right boundaries. */
+  /** Vertical note X grid lines; a fractional value changes the spacing. */
   gridCount: display("timeline-grid-count", "11"),
   /** Timeline zoom, in pixels per second at the current division. */
   scale: display("timeline-scale", "500"),
@@ -141,6 +147,8 @@ export const displayValues = {
   eventValueFontSize: display("event-value-size", "14"),
   /** Whether dragging a note snaps its X to the grid. */
   snapX: display("timeline-snap-x", true),
+  /** Whether placing and dragging objects snaps their time to the beat grid. */
+  snapY: display("timeline-snap-y", true),
   /** Preview background opacity, 0..1; the declared default is 80/255. */
   backgroundAlpha: display("background-alpha", String(80 / 255)),
   /** Preview and timeline content cadence; ordinary overlays remain at 60 Hz. */
@@ -183,12 +191,9 @@ const contributedFlag = (key: string): boolean => {
   }
   return settingsRegistry.definition(key)?.default === true;
 };
-/** A contributed string, falling back to the schema default and then empty text. */
-const contributedString = (key: string): string => stored(key) ?? schemaDefault(key) ?? "";
-
-/** Map a stored pitch value to the playback policy it selects. */
-function pitchStrategy(raw: string): "preserve" | "resample" {
-  return raw === "false" || raw === "resample" ? "resample" : "preserve";
+/** Map the persisted pitch toggle to the playback policy it selects. */
+function pitchStrategy(enabled: boolean): "preserve" | "resample" {
+  return enabled ? "preserve" : "resample";
 }
 
 /** Parse a stored hexadecimal colour into RGB(A) channels, or null when malformed. */
@@ -211,6 +216,14 @@ const contributedHex = (key: string): string => {
   const value = stored(key) ?? schemaDefault(key) ?? "";
   return cssColor(value);
 };
+/** Read a timeline grid colour; unmodified rows follow the independent presets. */
+const contributedTimelineGridColor = (key: string, preset: TimelineGridColorPreset): string => {
+  const raw = stored(key);
+  if (values.byId.isModified(key) && raw !== undefined && raw.trim() !== "") {
+    return cssColor(raw);
+  }
+  return cssColor(timelineGridPresetDefault(key, preset) ?? schemaDefault(key) ?? "");
+};
 
 /** Decode the camera, zoom, GameUI, and aspect-ratio values shared by preview and timeline. */
 function readEditorViewSettings() {
@@ -230,6 +243,7 @@ export function readEditorDisplaySettings() {
     numberOf(displayValues.multiLineWindowWidth),
   );
   const highlight = contributedFlag("highlight-notes");
+  const gridColorPreset = storedTimelineGridColorPreset();
   const view = readEditorViewSettings();
   const sounds = Object.fromEntries(
     HIT_SOUND_KINDS.map((kind) => [kind, contributedNumber(`hitsound-${kind}`)]),
@@ -237,7 +251,7 @@ export function readEditorDisplaySettings() {
   return {
     refreshRate: readEditorRefreshRate(),
     volume: contributedNumber("volume"),
-    pitchStrategy: pitchStrategy(contributedString("preserve-pitch")),
+    pitchStrategy: pitchStrategy(contributedFlag("preserve-pitch")),
     sounds,
     analysis: {
       // These three are contributed schema rows in the audio category; they are
@@ -289,6 +303,7 @@ export function readEditorDisplaySettings() {
       scale: numberOf(displayValues.scale),
       division: numberOf(displayValues.division),
       snapX: flagOf(displayValues.snapX),
+      snapY: flagOf(displayValues.snapY),
       multiLineWindowWidth,
       multiLineMergeNotes: displayValues.multiLineMergeNotes.get(),
       multiLineNoteLineNumbers: displayValues.multiLineNoteLineNumbers.get(),
@@ -313,8 +328,9 @@ export function readEditorDisplaySettings() {
       eventOpacity: contributedNumber("event-opacity"),
       eventBarWidth: contributedNumber("event-bar-width"),
       subdivisionColors: TIMELINE_GRID_COLORS.map(([denominator]) =>
-        contributedHex(timelineGridColorKey(denominator)),
+        contributedTimelineGridColor(timelineGridColorKey(denominator), gridColorPreset),
       ),
+      uniformSubdivisionAlpha: timelineGridPresetUsesUniformSubdivisionAlpha(gridColorPreset),
       verticalGridColor: contributedHex(
         timelineVerticalGridColorKey(TIMELINE_VERTICAL_GRID_COLORS[0][0]),
       ),
@@ -335,6 +351,7 @@ export interface EditorSettingsPersistenceSource {
     scale: number;
     division: number;
     snapX: boolean;
+    snapY: boolean;
     cameraX?: number;
   };
   realtimePreview: {
@@ -361,6 +378,7 @@ export function persistEditorSettings({
     "timeline-scale": String(timeline.scale),
     "timeline-division": String(timeline.division),
     "timeline-snap-x": timeline.snapX,
+    "timeline-snap-y": timeline.snapY,
     "preview-camera-x": String(timeline.cameraX),
     "preview-view-divisor": String(realtimePreview.viewDivisor),
     "preview-show-game-ui": realtimePreview.showGameUI ?? displayValues.showGameUI.get(),

@@ -10,6 +10,7 @@ import {
   detectAutoTimingFromSamples,
   type BeatDetectionResult,
 } from "../../../../../core/media/beatDetection.ts";
+import { errorMessage } from "../../../../../core/utils/errors.ts";
 
 /** A request to analyze one already-mixed mono signal. */
 export interface TimingDetectionRequest {
@@ -42,7 +43,7 @@ export function analyzeTimingRequest(data: TimingDetectionRequest): TimingDetect
     };
   } catch (error) {
     return {
-      reply: { type: "error", message: error instanceof Error ? error.message : String(error) },
+      reply: { type: "error", message: errorMessage(error) },
       transfer: [],
     };
   }

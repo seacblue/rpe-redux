@@ -2,17 +2,35 @@
 
 API pages use a small set of stable public types. These names describe cloned data at the sandbox boundary; they are not host object references.
 
-## Handles and context
+## Handles and facade
 
-An API **handle** is a grouped entry such as `context.api.chart`. `context` is the package runtime and also contains `scripts`, `ui`, `storage`, `events`, `hooks`, `timers`, and `styles`.
+A public Extension receives one flat, capability-gated `redux` facade. Handles such as `redux.chart` group related host operations; the package runtime helpers are namespaced as `redux.settings`, `redux.scripts`, `redux.events`, `redux.hooks`, `redux.timers`, and `redux.styles`. There is no public `redux.context` or `redux.api` wrapper.
 
 ## Results
 
 `ApiResult<T>` is either `{ ok: true, value: T }` or `{ ok: false, error }`. Test `ok` before reading `value`. A transaction returns `ApiResult<ChartTransactionResult>`; the domain status is inside `value.status`.
 
+## ApiError
+
+`ApiError` is the stable failure envelope:
+
+```ts
+interface ApiError {
+  code: string;
+  message: string;
+  details?: Readonly<Record<string, unknown>>;
+  issues?: readonly string[];
+  retryable?: boolean;
+}
+```
+
+Core codes include `invalid_request`, `unavailable`, `unsupported`, `conflict`, `stale_read`, `not_found`, `aborted`, `limit_exceeded`, `capabilityDenied`, `methodNotRegistered`, and `failed`. Feature-owned codes such as `scriptTimeout` remain stable strings and are not silently replaced by `failed`. `details` contains safe, read-only diagnostic data and is not a mutable host object. `retryable` is present when the host can tell the caller whether retrying is appropriate.
+
+Malformed arguments may be rejected with a structured exception at the call boundary. Host state, capability, conflict, and resource failures are returned as `ApiResult.error`; always branch on `ok` before using the value.
+
 ## ChartTransactionRequest
 
-`ChartTransactionRequest` is the request accepted by `transaction.preview` and `transaction.apply`.
+`ChartTransactionRequest` is the request accepted by `transaction.write.preview` and `transaction.write.apply`.
 
 - `ChartObjectId` is a stable string id read from the chart.
 - `Beat` is a reduced triple `[whole, numerator, denominator]`; `[0, 1, 2]` is beat `0.5`.
@@ -37,21 +55,21 @@ Deleting a line removes its notes and events, re-parents child lines to the root
 
 `ChartTransactionResult` carries `status`, `affectedObjectIds`, `issues`, `history`, and `conflict`. `TransactionIssue` names a validation problem with a `code` and optional `path`.
 
-## Read snapshots
+## Chart read results
 
-The `ChartRead*` types are immutable snapshots used for inspection and for id-addressed transaction planning.
+The `ChartRead*` types are immutable detached values used for inspection and id-addressed transaction planning.
 
-A page carries `items`, the applied `offset` and `limit`, the collection's `total`, `hasMore`, and an opaque `nextCursor`. Either pass `offset` and `limit` to address a page directly or pass `cursor` to continue; the two forms cannot be combined. A cursor pins the chart fingerprint and generation, so do not construct or reuse a cursor across chart fingerprints.
+`chart.read(collection, options?)` returns the complete collection. Filters and the optional `chartFingerprint` are accepted; cursor, offset, limit, total, and `hasMore` stay inside the host implementation.
 
-`invalid_request` reports one of `invalid_cursor`, `invalid_limit`, `invalid_offset`, or `conflicting_paging` in `reason`.
+`invalid_request` reports malformed filters or a stale chart revision through the returned `ApiResult.error`.
 
-## Whole-collection reads
+## Full collection reads
 
-`chart.readAll` returns `ApiResult<readonly ChartReadItem<Collection>[]>`. Its `ChartReadAllOptions` accepts `limit` (the internal page size) and `chartFingerprint` (pin one revision). Pages are drained by the host, so the result has no cursor, offset, or `hasMore` field.
+`chart.read` is the unified collection reader and always returns `ApiResult<readonly ChartReadItem<Collection>[]>`. The stable convenience methods `chart.metadata()`, `chart.lines()`, `chart.notes()`, and `chart.events()` remain available for the common collections. Use `chart.read("lines", { projection: "summary" })` for lightweight line summaries.
 
 ## Timing
 
-`chart.readAll("timing")` returns the ordered tempo map as `readonly ChartReadTiming[]`. Each item is a `BpmEntry` with `bpm` and `startTime`; pass the array to `transaction.timing.bpmList` to replace the map. `chart.read("timing")` pages it like any other collection.
+`chart.read("timing")` returns the ordered tempo map as `readonly ChartReadTiming[]`. Each item is a `BpmEntry` with `bpm` and `startTime`; pass the array to `transaction.timing.bpmList` to replace the map.
 
 ## Theme and settings
 

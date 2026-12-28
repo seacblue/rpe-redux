@@ -18,7 +18,7 @@ export type DiagnosticsValue =
 
 const REDACTED = "[redacted]";
 const sensitiveKey =
-  /(?:path|file|directory|folder|origin|url|token|secret|password|credential|authorization|cookie|resource|bytes|base64|chart|audio|image|texture|project|recent|library|email)/i;
+  /(?:path|file|directory|folder|origin|url|token|secret|password|credential|authorization|cookie|resource|bytes|base64|chart|audio|image|texture|project|recent|documentStore|email)/i;
 const absolutePath = /(?:[a-z]:[\\/]|\\\\|file:|https?:\/\/)[^\s"'<>]*/gi;
 const email = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const secretAssignment =

@@ -139,10 +139,7 @@ export class SmokeRunner {
     );
     await this.waitFor(
       "document runtime availability",
-      () =>
-        this.evaluate(
-          "globalThis.window?.redux?.document?.availability?.().status === 'available'",
-        ),
+      () => this.evaluate("typeof globalThis.window?.redux?.document?.state === 'function'"),
       deadline,
     );
     await this.waitFor(
@@ -158,7 +155,7 @@ export class SmokeRunner {
         "startup chart installation",
         () =>
           this.evaluate(
-            "globalThis.window?.redux?.document?.state?.().status === 'open' && Boolean(globalThis.window?.redux?.document?.state?.().path)",
+            "(() => { const state = globalThis.window?.redux?.document?.state?.(); return state?.status === 'open' && Boolean(state?.path || state?.name); })()",
           ),
         deadline,
       );
@@ -201,6 +198,25 @@ export class SmokeRunner {
       throw new Error("Smoke runner is not connected");
     }
     return this.client.command(method, params);
+  }
+
+  /** Refresh the mounted WebView and wait until the public editor surface returns. */
+  async reload() {
+    await this.command("Page.reload", { ignoreCache: false });
+    const deadline = Date.now() + this.timeoutMs;
+    await this.waitFor(
+      "window.redux after refresh",
+      () => this.evaluate("Boolean(globalThis.window?.redux)"),
+      deadline,
+    );
+    await this.waitFor(
+      "editor surface after refresh",
+      () =>
+        this.evaluate(
+          "Boolean(document.querySelector('.redux-app-shell #stage #realtime-preview') && document.querySelector('.redux-app-shell #notes') && document.querySelector('.redux-app-shell #events'))",
+        ),
+      deadline,
+    );
   }
 
   async callApi(expression) {

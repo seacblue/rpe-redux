@@ -65,11 +65,12 @@ func TestAssetAPIStagesCommitsAndServesRanges(t *testing.T) {
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Redux-Client", "1")
+	attachInternalWriteToken(t, request)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	project := decodeAPI[store.Project](t, response, "project")
+	project := decodeAPI[store.Project](t, response, "document")
 
 	payload := []byte("0123456789")
 	request, err = http.NewRequest(
@@ -82,6 +83,7 @@ func TestAssetAPIStagesCommitsAndServesRanges(t *testing.T) {
 	}
 	request.Header.Set("Content-Type", "application/octet-stream")
 	request.Header.Set("X-Redux-Client", "1")
+	attachInternalWriteToken(t, request)
 	response, err = http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -103,11 +105,12 @@ func TestAssetAPIStagesCommitsAndServesRanges(t *testing.T) {
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Redux-Client", "1")
+	attachInternalWriteToken(t, request)
 	response, err = http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	committed := decodeAPI[store.Project](t, response, "project")
+	committed := decodeAPI[store.Project](t, response, "document")
 	if committed.Revision != project.Revision+1 {
 		t.Fatalf("revision = %d, want %d", committed.Revision, project.Revision+1)
 	}
@@ -149,6 +152,7 @@ func TestAssetAPIStagesCommitsAndServesRanges(t *testing.T) {
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Redux-Client", "1")
+	attachInternalWriteToken(t, request)
 	response, err = http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)

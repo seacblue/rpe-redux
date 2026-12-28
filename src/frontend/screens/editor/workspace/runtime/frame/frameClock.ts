@@ -29,10 +29,12 @@ export interface FrameClockOptions {
   /**
    * Chart time to draw for the audible position of this frame.
    *
-   * The playback runtime owns the display lead and the position a pause holds, so
-   * every frame and every seek report share one basis.
+   * The playback runtime owns the audio-picture lead and paused picture hold, so every
+   * frame and pause report share one basis.
    */
-  drawnSeconds(audibleSeconds: number): number;
+  drawSeconds?: (audibleSeconds: number) => number;
+  /** @deprecated Use drawSeconds; retained for detached frame harnesses. */
+  drawnSeconds?: (audibleSeconds: number) => number;
   invalidate(): void;
 }
 
@@ -169,6 +171,10 @@ export function createVisualPlaybackClock(options: {
 /** Advance media/gesture clocks on every callback, even when painting is skipped. */
 export function createFrameClock(options: FrameClockOptions, visibility: FrameVisibility) {
   const runtime = options;
+  const drawSeconds = runtime.drawSeconds ?? runtime.drawnSeconds;
+  if (!drawSeconds) {
+    throw new TypeError("FrameClockOptions.drawSeconds is required");
+  }
   const visualClock = createVisualPlaybackClock({
     audio: runtime.audio,
     chartSeconds: runtime.chartSeconds,
@@ -222,9 +228,9 @@ export function createFrameClock(options: FrameClockOptions, visibility: FrameVi
      *
      * The visual clock reports the audible position, which is what the speakers
      * have already emitted. The playback runtime turns that into the picture
-     * position: it adds the display lead while the transport moves and holds the
-     * last drawn position while it is paused.
+     * position: it adds the audio-picture lead while moving and freezes the last drawn
+     * position when paused.
      */
-    seconds: (timestamp: number) => options.drawnSeconds(visualClock.read(timestamp)),
+    seconds: (timestamp: number) => drawSeconds(visualClock.read(timestamp)),
   };
 }

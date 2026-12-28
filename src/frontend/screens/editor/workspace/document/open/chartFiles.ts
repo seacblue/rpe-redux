@@ -22,8 +22,10 @@ interface ChartFileOpenOptions {
   reportError: (error: unknown) => void;
 }
 
-/** Chart file extensions the web picker offers; the desktop store filters natively. */
-export const CHART_FILE_ACCEPT = ".json,.pec,.pez,.zip";
+export {
+  CHART_BROWSER_FILE_ACCEPT,
+  CHART_FILE_ACCEPT,
+} from "../../../../../../core/global/document/chartFormats.ts";
 
 /**
  * Loads chart files chosen from the platform picker.

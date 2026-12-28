@@ -222,7 +222,7 @@ test("derives a minor release from the highest pending bump", () => {
   withFixture({}, (root) => {
     writeFileSync(
       join(root, ".changeset", "feature.md"),
-      '---\n"rpe-redux": minor\n---\n\n### 中文\n\n**新功能**\n\n- 新功能。\n\n### English\n\n**Features**\n\n- A feature.\n',
+      '---\n"rpe-redux": minor\n---\n\n### 中文\n\n**新增**\n\n- 新功能。\n\n### English\n\n**Added**\n\n- A feature.\n',
     );
     const plan = prepareRelease({ root });
     assert.equal(plan.bump, "minor");

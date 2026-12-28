@@ -4,7 +4,7 @@
   "id": "dark",
   "name": {
     "en": "Dark",
-    "zh": "暗色"
+    "zh": "经典"
   },
   "version": "1.0.0",
   "author": "RPE Redux",
@@ -149,6 +149,8 @@
     "bezier": "icons/bezier.png",
     "curve": "icons/pen.png",
     "route": "icons/easing.png",
+    "eventCut": "icons/event_cut.png",
+    "eventSwap": "icons/event_swap.png",
     "users": "icons/multi.png",
     "bpm": "icons/metronome.png",
     "sliders": "icons/config.png",
@@ -158,8 +160,10 @@
     "x": "icons/close.png",
     "check": "icons/complete.png",
     "chevronDown": "icons/chevron_down.png",
+    "chevronUp": "icons/chevron_up.png",
     "chevronRight": "icons/enter.png",
     "forward": "icons/forward.png",
+    "fx": "icons/fx.png",
     "plus": "icons/plus.png",
     "minus": "icons/minus.png",
     "monitor": "icons/monitor.png",
@@ -178,6 +182,8 @@
     "list": "icons/menu.png",
     "refresh": "icons/refresh.png",
     "star": "icons/star.png",
+    "stickNext": "icons/stick_next.png",
+    "stickPrevious": "icons/stick_previous.png",
     "undo": "icons/undo.png",
     "redo": "icons/redo.png",
     "grid": "icons/grid.png",

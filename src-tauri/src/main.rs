@@ -7,7 +7,6 @@
 
 mod app;
 mod assets;
-mod chart;
 mod diagnostics;
 mod documents;
 mod io;
@@ -18,11 +17,11 @@ mod update;
 use documents::{
     begin_recovery, begin_save_document, cancel_recovery, cancel_save_document, close_document,
     delete_recovery, document_disk_snapshot, finish_recovery, finish_save_document,
-    import_library_project, inspect_library, list_recovery, media_response, open_asset_external,
-    open_asset_external_bytes, open_document, open_document_stream, read_asset,
-    read_chart_line_chunk, read_chart_lines, read_dropped_asset_files, read_picked_file,
-    read_recovery, startup_files, write_export_bytes, write_export_text, write_recovery,
-    write_recovery_asset, write_recovery_chart, write_save_asset, write_save_chart, DocumentHost,
+    import_project_document, inspect_project, list_recovery, media_response, open_asset_external,
+    open_asset_external_bytes, open_document, read_asset, read_dropped_asset_files,
+    read_picked_file, read_recovery, startup_files, write_export_bytes, write_export_text,
+    write_recovery, write_recovery_asset, write_recovery_chart, write_save_asset, write_save_chart,
+    DocumentHost,
 };
 use tauri::Manager;
 
@@ -148,12 +147,8 @@ fn main() {
             io::recording::recording_frame,
             io::recording::recording_finish,
             io::recording::recording_cancel,
-            chart::rpe::scan_rpe_root,
             io::external::scan_external_chart,
             open_document,
-            open_document_stream,
-            read_chart_lines,
-            read_chart_line_chunk,
             open_asset_external,
             open_asset_external_bytes,
             read_asset,
@@ -179,8 +174,8 @@ fn main() {
             delete_recovery,
             storage::backup::export_app_backup,
             storage::backup::import_app_backup,
-            inspect_library,
-            import_library_project,
+            inspect_project,
+            import_project_document,
             startup_files,
             assets::extensions::list_extensions,
             assets::extensions::read_extension_entry,
@@ -190,6 +185,9 @@ fn main() {
             assets::extensions::remove_extension,
             assets::extensions::extension_watchdog_heartbeat,
             assets::extensions::extension_safe_mode,
+            assets::scripts::list_scripts,
+            assets::scripts::save_script,
+            assets::scripts::remove_script,
             assets::themes::list_theme_packages,
             assets::themes::install_theme_package,
             assets::themes::remove_theme_package,

@@ -12,14 +12,17 @@
   align-items: center;
   gap: var(--space-1-5);
   flex: none;
+
+  &:has(> .toolbar-field-icon-button) {
+    gap: var(--space-1-5);
+  }
 }
 
 .editor-grid label {
   flex: none;
   white-space: nowrap;
   font-size: var(--type-label);
-  // No gap of its own: the glyph's cell in `toolbarGrid.less` is the space
-  // between the glyph and the box, so a second gap would push the box out of the
-  // label's declared cells.
+  // Keep this cluster's spacing local, because the icon is a real button rather
+  // than a decorative glyph and needs a little breathing room before the value.
   gap: 0;
 }

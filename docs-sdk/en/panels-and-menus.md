@@ -10,29 +10,29 @@ Use panels for stateful tools, sidebar entries for persistent entry points, tool
 
 ```ts
 // Panel
-context.ui.registerPanel(definition: {
+redux.ui.registerPanel(definition: {
   id: string;
   tree: SandboxUiNode;
   onEvent?(event: SandboxUiEvent): void;
 }): { update(tree, options?): void; dispose(): void };
 
 // Sidebar
-context.ui.registerSidebar(definition:
+redux.ui.registerSidebar(definition:
   | { id: string; panelId: string; icon: { name: string; label: string; domId?: string }; order?: number }
   | { kind: "divider"; id: string; order?: number }
 ): () => void;
 
 // Toolbar
-context.api.toolbar.register(entry: ToolbarEntry): Promise<() => void>;
-context.api.toolbar.unregister(id: string): Promise<boolean>;
+redux.toolbar.register(entry: ToolbarEntry): Promise<() => void>;
+redux.toolbar.unregister(id: string): Promise<boolean>;
 
 // Context menu
-context.api.contextMenu.register(entry: ContextMenuItem): Promise<() => void>;
-context.api.contextMenu.update(entry: ContextMenuItem): Promise<boolean>;
-context.api.contextMenu.unregister(id: string): Promise<boolean>;
+redux.contextMenu.register(entry: ContextMenuItem): Promise<() => void>;
+redux.contextMenu.update(entry: ContextMenuItem): Promise<boolean>;
+redux.contextMenu.unregister(id: string): Promise<boolean>;
 
 // Overlay
-context.ui.registerOverlay(definition: {
+redux.ui.registerOverlay(definition: {
   id: string;
   tree: SandboxUiNode;
   scope?: "stage" | "window";
@@ -73,7 +73,7 @@ Context-menu row fields:
 Register a panel, a sidebar entry that opens it, and a toolbar action that opens the same entry:
 
 ```js
-const disposePanel = context.ui.registerPanel({
+const disposePanel = redux.ui.registerPanel({
   id: "example.panel",
   tree: {
     kind: "element",
@@ -85,14 +85,14 @@ const disposePanel = context.ui.registerPanel({
   },
 });
 
-const disposeSidebar = context.ui.registerSidebar({
+const disposeSidebar = redux.ui.registerSidebar({
   id: "open-example",
   panelId: "example.panel",
   icon: { name: "sliders", label: "Example" },
   order: 900,
 });
 
-const disposeToolbar = await context.api.toolbar.register({
+const disposeToolbar = await redux.toolbar.register({
   kind: "action",
   id: "example.open",
   row: 2,
@@ -101,7 +101,7 @@ const disposeToolbar = await context.api.toolbar.register({
   label: "Example",
   tooltip: "Open the example panel",
   icon: "sliders",
-  run: () => context.api.sidebar.open("open-example"),
+  run: () => redux.sidebar.open("open-example"),
 });
 ```
 
@@ -111,9 +111,11 @@ The package needs `ui.panel`, `ui.sidebar`, and `ui.toolbar` for these three reg
 
 Keep related contributions in one stable namespace and dispose them during package deactivation. A toolbar action may set explicit `cells`; omitted or `"auto"` measures its localized label once after layout. A context-menu action can read the projected target without receiving DOM nodes or host objects.
 
+`redux.layout` owns named shell arrangements separately from individual panel contributions. With `ui.layout`, register a preset from an optional `arrangement` (toolbar/rail `slots` of registered entry ids and `hidden` ids) and bounded `scales` for `toolbar`, `statusbar`, `inspector`, `sidebar`, and `progress`. Then `redux.layout.apply(id)` writes the same saved layout the interactive editor uses. `presets()` lists registered presets and `active()` reads the last applied id. A package preset id is qualified as `extension.<owner>.<id>`; `apply` accepts the caller's local id. A data-only theme may name the registered preset through its `layoutPreset` field. The `layout` API pages list every method, its capability, return value, and error handling.
+
 ## Permissions and limits
 
-Panels, sidebars, overlays, toolbar actions, and context menus require their corresponding `ui.*` capability. The host owns ordering, focus, and surface geometry; a package cannot move another package's contribution. A panel or overlay tree is bounded by the declarative UI limits.
+Panels, sidebars, overlays, toolbar actions, layout presets, and context menus require their corresponding `ui.*` capability. The host owns focus and surface geometry; layout ordering goes through `redux.layout` rather than a package's own styles. A panel or overlay tree is bounded by the declarative UI limits.
 
 ## Errors and recovery
 

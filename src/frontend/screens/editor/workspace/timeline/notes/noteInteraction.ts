@@ -6,10 +6,10 @@
  * not owned here.
  */
 import {
-  selectNotesInRectangle,
+  applyPointerSelection,
   commitNoteDrag,
+  collapseNotePointerSelection,
   timelineEmptyPanPress,
-  timelineSweepEnabled,
 } from "../../../../../../core/edit/timeline/selection.ts";
 import {
   moveTimelineNote,
@@ -22,27 +22,37 @@ import {
 } from "../../../../../../core/edit/timeline/overlapPress.ts";
 import {
   dragPrekeyHeld,
+  prekeyHoldDrag,
   selectedHoldTarget,
 } from "../../../../../../core/edit/timeline/dragPrekey.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import { compareBeats } from "../../../../../../core/global/chart/timing/beat.ts";
 import { t } from "../../../../../../i18n/index.ts";
+import { noteTypeLabel } from "../../noteTypeLabel.ts";
 import type {
   TimelineNote,
   TimelineNoteEntry,
 } from "../../../../../../core/edit/timeline/types.ts";
 import type { TimelineNoteInteractionReceiver } from "../drawing/timelineReceiver.ts";
-import { captureNoteBaseline, marqueeHistoryKey } from "../selection/rectangleSelection.ts";
 import { holdPart, hits } from "./noteHitTest.ts";
 import {
   openOverlapMenu,
   type OverlapMenuAction,
 } from "../../../../../overlays/overlap/overlapMenu.ts";
 import { selectOverlappingNote } from "./noteSelectionDrawing.ts";
-import { lockSweepArea, timelineSweepMode } from "../selection/sweepSelection.ts";
-import { pointerTimingEnd, pointerTimingStart } from "../interaction/timelineGestures.ts";
 import { SELECTION_SHORTCUT_IDS } from "../../../../../../core/edit/selection/control.ts";
 import { matchesSelectionShortcut } from "../selection/selectionShortcuts.ts";
+import { isShiftLeftPointer } from "../selection/selectionGestureCompletion.ts";
+import {
+  captureNoteDragGeometry,
+  noteDragPoint,
+  noteDragSeconds,
+  noteDragWidth,
+} from "./noteDragGeometry.ts";
+import {
+  pointerDragDisposition,
+  pointerInteractionChanged,
+} from "../interaction/timelinePointerState.ts";
 
 /** Publish the live edge of a prekey Hold drag for the inspector. */
 function syncNoteDragPreview(
@@ -78,16 +88,19 @@ function syncNoteDragPreviewChart(
 
 /** The note with the active drag applied, for drawing and commit. */
 export function movedNote(this: TimelineNoteInteractionReceiver, note: TimelineNote): TimelineNote {
-  const panelWidth = this.viewport.panelWidth(this.notesCanvas.clientWidth, "notes");
+  const geometry = this.gestures.drag?.geometry;
+  const panelWidth =
+    geometry?.panelWidth ?? this.viewport.panelWidth(this.notesCanvas.clientWidth, "notes");
   return moveTimelineNote(note, this.gestures.drag, this.getSession(), {
     tempo: this.viewport.tempo,
     origin: this.viewport.origin,
-    scale: this.viewport.scaleForArea("notes"),
+    scale: geometry?.scale ?? this.viewport.scaleForArea("notes"),
     division: this.viewport.division,
     panelWidth,
     inset: this.viewport.noteInset(panelWidth),
     gridCount: this.viewport.gridCount,
     snapX: this.viewport.snapX,
+    snapY: this.viewport.snapY,
     factor: this.viewport.noteFactorForLine(
       this.gestures.drag?.lineIndex ?? this.getSession().lineIndex,
     ),
@@ -96,12 +109,24 @@ export function movedNote(this: TimelineNoteInteractionReceiver, note: TimelineN
 
 /** Track the note cursor and advance the active note drag or pan. */
 export function move(this: TimelineNoteInteractionReceiver, event: PointerEvent): void {
-  this.gestures.cursor = this.viewport.point(event);
-  this.gestures.cursorLineIndex = this.viewport.lineIndexAt(
-    this.gestures.cursor.x,
-    this.notesCanvas.clientWidth,
-    "notes",
-  );
+  const eventDrag = this.gestures.eventInteraction.drag;
+  if (
+    eventDrag &&
+    (eventDrag.kind === "rectangle" || eventDrag.kind === "sweep") &&
+    (eventDrag.pointerId === undefined || eventDrag.pointerId === event.pointerId)
+  ) {
+    if (this.notesCanvas.style) {
+      this.notesCanvas.style.cursor = "move";
+    }
+    return;
+  }
+  const width = noteDragWidth(this.gestures.drag, this.notesCanvas.clientWidth);
+  const previousCursor = this.gestures.cursor;
+  const previousCursorLineIndex = this.gestures.cursorLineIndex;
+  const previousHoverArea = this.gestures.hoverArea;
+  const hadPreviewChart = this.gestures.previewChart !== null;
+  this.gestures.cursor = noteDragPoint(this, event, this.gestures.drag);
+  this.gestures.cursorLineIndex = this.viewport.lineIndexAt(this.gestures.cursor.x, width, "notes");
   this.gestures.clipboardPointer = this.gestures.cursor;
   this.gestures.hoverArea = "notes";
   if (!this.gestures.drag) {
@@ -123,18 +148,45 @@ export function move(this: TimelineNoteInteractionReceiver, event: PointerEvent)
     return;
   }
   if (this.gestures.drag) {
-    const previous = this.gestures.drag.current;
-    this.gestures.drag.current = this.gestures.cursor;
+    const drag = this.gestures.drag;
+    if (drag.pointerId !== undefined && drag.pointerId !== event.pointerId) {
+      return;
+    }
+    if (drag.kind === "move" || drag.kind === "startTime" || drag.kind === "endTime") {
+      const disposition = pointerDragDisposition({
+        ownerPointerId: drag.pointerId,
+        eventPointerId: event.pointerId,
+        buttons: event.buttons,
+        button: drag.button,
+        start: drag.start,
+        current: this.gestures.cursor,
+        armed: drag.armed,
+      });
+      if (disposition === "ignore") {
+        return;
+      }
+      if (disposition === "cancel") {
+        this.gestures.drag = null;
+        this.setPreviewChart(null);
+        if (setTimelineDragPreview(null)) {
+          this.getSession().notifySelection();
+        }
+        this.notesCanvas.releasePointerCapture?.(event.pointerId);
+        this.changed();
+        return;
+      }
+      if (disposition === "armed") {
+        this.changed();
+        return;
+      }
+      drag.armed = false;
+    }
+    const previous = drag.current;
+    drag.current = this.gestures.cursor;
     this.gestures.drag.currentWorldX =
-      this.gestures.cursor.x +
-      this.viewport.multiLineViewportOffset(this.notesCanvas.clientWidth, "notes");
-    if (this.gestures.drag.startFactor !== undefined) {
-      this.gestures.drag.currentSeconds =
-        this.viewport.tempo.seconds(this.viewport.origin) +
-        (this.viewport.viewHeight() -
-          this.viewport.judgementOffset -
-          this.gestures.drag.current.y) /
-          this.viewport.scaleForArea("notes");
+      this.gestures.cursor.x + this.viewport.multiLineViewportOffset(width, "notes");
+    if (drag.startFactor !== undefined) {
+      drag.currentSeconds = noteDragSeconds(this, drag);
     }
     const session = this.getSession();
     syncNoteDragPreviewChart(this, session);
@@ -149,7 +201,7 @@ export function move(this: TimelineNoteInteractionReceiver, event: PointerEvent)
         this.notesCanvas.style.cursor = "grabbing";
       }
       if (deltaX !== 0) {
-        this.viewport.panMultiLine(this.notesCanvas.clientWidth, deltaX, "notes");
+        this.viewport.panMultiLine(width, deltaX, "notes");
         this.changed();
       }
       return;
@@ -165,7 +217,17 @@ export function move(this: TimelineNoteInteractionReceiver, event: PointerEvent)
     }
   }
   const hover = !this.gestures.drag ? this.hit(this.gestures.cursor) : null;
-  this.changed();
+  const interactionChanged = pointerInteractionChanged(
+    previousCursor,
+    this.gestures.cursor,
+    previousCursorLineIndex,
+    this.gestures.cursorLineIndex,
+    previousHoverArea,
+    this.gestures.hoverArea,
+  );
+  if (this.gestures.drag || interactionChanged || hadPreviewChart) {
+    this.changed();
+  }
   if (this.notesCanvas.style) {
     // Notes are dragged rather than clicked; placement tools keep the
     // crosshair.
@@ -176,22 +238,6 @@ export function move(this: TimelineNoteInteractionReceiver, event: PointerEvent)
         : this.gestures.tool || this.gestures.pendingHold
           ? "crosshair"
           : "default";
-  }
-}
-
-/** Localized label for a note type. */
-function noteTypeLabel(type: unknown): string {
-  switch (type) {
-    case 1:
-      return t("editorPanels.inspector.noteType.tap");
-    case 2:
-      return t("editorPanels.inspector.noteType.hold");
-    case 3:
-      return t("editorPanels.inspector.noteType.flick");
-    case 4:
-      return t("editorPanels.inspector.noteType.drag");
-    default:
-      return String(type ?? "Note");
   }
 }
 
@@ -255,20 +301,30 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
   }
   event.preventDefault?.();
   this.setPreviewChart(null);
+  if (
+    (this.gestures.drag?.kind === "rectangle" || this.gestures.drag?.kind === "sweep") &&
+    !isShiftLeftPointer(event)
+  ) {
+    return;
+  }
   if (this.finishRectangle(event)) {
+    return;
+  }
+  if (this.gestures.drag?.kind === "rectangle" || this.gestures.drag?.kind === "sweep") {
     return;
   }
   if (document.activeElement !== this.notesCanvas) {
     this.notesCanvas.focus({ preventScroll: true });
   }
-  this.notesCanvas.setPointerCapture(event.pointerId);
-  const position = this.viewport.point(event);
+  try {
+    this.notesCanvas.setPointerCapture(event.pointerId);
+  } catch {
+    // Workspace capture remains authoritative when the browser rejected this canvas capture.
+  }
+  const geometry = captureNoteDragGeometry(this);
+  const position = this.viewport.point(event, this.notesCanvas, geometry);
   this.gestures.cursor = position;
-  this.gestures.cursorLineIndex = this.viewport.lineIndexAt(
-    position.x,
-    this.notesCanvas.clientWidth,
-    "notes",
-  );
+  this.gestures.cursorLineIndex = this.viewport.lineIndexAt(position.x, geometry.width, "notes");
   this.gestures.clipboardPointer = position;
   this.gestures.hoverArea = "notes";
   this.gestures.overlapPress = null;
@@ -343,26 +399,34 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
     tool: Boolean(this.gestures.tool),
     pending: Boolean(this.gestures.pendingHold),
   });
-  // RPE's drag prekey trims the single selected Hold from anywhere in the
-  // field. A press on a Hold without that selection still selects and trims it
-  // below, and Ctrl keeps its edge-only gesture.
-  const prekeyHold =
+  const hitHold = hit?.item.type === 2;
+  const hitPart = hitHold && hit ? holdPart.call(this, hit, position) : null;
+  const singleHold =
     dragPrekey && !this.gestures.pendingHold && session.focus === "notes"
       ? selectedHoldTarget(session.selectedNoteEntries())
       : null;
-  if (prekeyHold && (event.button === 0 || event.button === 2)) {
-    const lineIndex = prekeyHold.lineIndex;
+  const prekeyHold = dragPrekey
+    ? prekeyHoldDrag(hitHold, hitPart, event.button, Boolean(singleHold))
+    : null;
+  // A Z press outside every Hold moves the single selected Hold's head (primary)
+  // or tail (secondary) to the pointer row; a press on a Hold uses its region below.
+  if (prekeyHold?.fromAnywhere && singleHold) {
+    const lineIndex = singleHold.lineIndex;
     const factor = this.viewport.noteFactorForLine(lineIndex);
     const originSeconds = this.viewport.tempo.seconds(this.viewport.origin);
     session.focus = "notes";
     session.selectionMode = "single";
     this.gestures.drag = {
-      kind: event.button === 0 ? "startTime" : "endTime",
+      kind: prekeyHold.kind,
+      armed: false,
+      button: event.button,
+      pointerId: event.pointerId,
       prekey: true,
       start: position,
       current: position,
-      anchor: prekeyHold.index,
+      anchor: singleHold.index,
       lineIndex,
+      geometry,
       startFactor: factor,
       currentSeconds:
         this.viewport.tempo.seconds(this.viewport.origin) +
@@ -371,7 +435,11 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
       originSeconds,
     };
     syncNoteDragPreview(this, session);
-    this.notesCanvas.setPointerCapture(event.pointerId);
+    try {
+      this.notesCanvas.setPointerCapture(event.pointerId);
+    } catch {
+      // Workspace capture remains authoritative when the browser rejected this canvas capture.
+    }
     if (event.button === 2) {
       this.gestures.suppressNextContextMenu();
     }
@@ -392,11 +460,15 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
     session.focus = "notes";
     this.gestures.drag = {
       kind: "endTime",
+      armed: false,
+      button: event.button,
+      pointerId: event.pointerId,
       prekey: dragPrekey,
       start: position,
       current: position,
       anchor: hit.index,
       lineIndex,
+      geometry,
       startFactor: this.viewport.noteFactorForLine(lineIndex),
       currentSeconds:
         this.viewport.tempo.seconds(this.viewport.origin) +
@@ -404,7 +476,11 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
           this.viewport.scaleForArea("notes"),
       originSeconds: this.viewport.tempo.seconds(this.viewport.origin),
     };
-    this.notesCanvas.setPointerCapture(event.pointerId);
+    try {
+      this.notesCanvas.setPointerCapture(event.pointerId);
+    } catch {
+      // Workspace capture remains authoritative when the browser rejected this canvas capture.
+    }
     this.gestures.suppressNextContextMenu();
     session.notify();
     this.changed();
@@ -413,35 +489,8 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
   // A split multi-line timeline owns every sweep-free press: the primary button
   // pans, and both sweep buttons stay off so the gesture cannot be reintroduced
   // on the secondary button or through a modifier.
-  const sweepMode = timelineSweepEnabled({ multiLineActive: multiMode, panelCount })
-    ? timelineSweepMode(session, event, "notes")
-    : null;
-  if (
-    sweepMode &&
-    (event.button === 2 ||
-      (sweepMode === "add" && !hit && !this.gestures.tool && !this.gestures.pendingHold))
-  ) {
-    lockSweepArea(session, "notes");
-    this.gestures.drag = {
-      kind: "sweep",
-      area: "notes",
-      button: event.button,
-      remove: sweepMode === "remove",
-      pointerId: event.pointerId,
-      start: position,
-      current: position,
-      startWorldX:
-        position.x + this.viewport.multiLineViewportOffset(this.notesCanvas.clientWidth, "notes"),
-      lastSweepPoint: position,
-      lastSweepWorldX:
-        position.x + this.viewport.multiLineViewportOffset(this.notesCanvas.clientWidth, "notes"),
-      sweepPoints: [position],
-    };
-    this.notesCanvas.setPointerCapture(event.pointerId);
-    session.notify();
-    this.changed();
-    return;
-  }
+  // Rectangle and sweep ownership lives in WorkspaceSelectionManager. The
+  // workspace capture listener consumes those presses before this canvas handler.
   if (event.button === 2) {
     return;
   }
@@ -537,37 +586,14 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
     session.multiLineSelection.clear();
     session.multiSelectionIntent = null;
     session.selectionMode = "none";
+    session.notifySelection();
   }
   if (selectNote && (this.gestures.pendingHold || this.gestures.tool) && !panBlank) {
     this.addAtCursor(this.gestures.pendingHold ? 2 : this.gestures.tool);
     return;
   }
   if (multiMode && (marqueeSelection || marqueeRemove)) {
-    const worldX =
-      position.x + this.viewport.multiLineViewportOffset(this.notesCanvas.clientWidth, "notes");
-    const baselineStarted = pointerTimingStart();
-    const baseline = captureNoteBaseline(session, true);
-    pointerTimingEnd(baselineStarted, "noteBaselineCopy");
-    this.gestures.drag = {
-      kind: "rectangle",
-      area: "notes",
-      pointerId: event.pointerId,
-      start: position,
-      startWorldX: worldX,
-      startFactor: this.viewport.noteFactorForLine(
-        this.gestures.cursorLineIndex ?? session.lineIndex,
-      ),
-      startSeconds:
-        this.viewport.tempo.seconds(this.viewport.origin) +
-        (this.viewport.viewHeight() - this.viewport.judgementOffset - position.y) /
-          this.viewport.scaleForArea("notes"),
-      current: position,
-      currentWorldX: worldX,
-      append: true,
-      remove: marqueeRemove,
-      historyKey: marqueeHistoryKey(session),
-      ...baseline,
-    };
+    return;
   } else if (multiPanel && panBlank) {
     this.gestures.drag = {
       kind: "multi-pan",
@@ -577,40 +603,16 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
       clearOnClick: !toggleSelection && !marqueeSelection && !marqueeRemove,
     };
   } else if (!multiMode && (marqueeSelection || marqueeRemove)) {
-    const baselineStarted = pointerTimingStart();
-    const baseline = captureNoteBaseline(session, true);
-    pointerTimingEnd(baselineStarted, "noteBaselineCopy");
-    this.gestures.drag = {
-      kind: "rectangle",
-      area: "notes",
-      pointerId: event.pointerId,
-      start: position,
-      startFactor: this.viewport.noteFactorForLine(
-        this.gestures.cursorLineIndex ?? session.lineIndex,
-      ),
-      startSeconds:
-        this.viewport.tempo.seconds(this.viewport.origin) +
-        (this.viewport.viewHeight() - this.viewport.judgementOffset - position.y) /
-          this.viewport.scaleForArea("notes"),
-      current: position,
-      append: true,
-      remove: marqueeRemove,
-      historyKey: marqueeHistoryKey(session),
-      ...baseline,
-    };
+    return;
   } else if (hit && (selectNote || toggleSelection)) {
     const lineSelection = session.multiLineActive
       ? new Set(session.multiLineSelection?.get(hit.lineIndex) ?? [])
       : session.selection;
     const wasSelected = lineSelection.has(hit.index);
     if (toggleSelection) {
-      if (lineSelection.has(hit.index)) {
-        lineSelection.delete(hit.index);
-      } else {
-        lineSelection.add(hit.index);
-      }
-    } else if (!lineSelection.has(hit.index)) {
-      (lineSelection.clear(), lineSelection.add(hit.index));
+      applyPointerSelection(lineSelection, hit.index, "toggle");
+    } else if (!wasSelected) {
+      applyPointerSelection(lineSelection, hit.index, "replace");
     }
     // A plain click on an unselected object starts a new selection. In
     // multi-line mode clear selections belonging to other panels as well;
@@ -630,31 +632,32 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
       [...session.multiLineSelection.values()].some((selection) => selection.size > 0);
     session.selectionMode = !hasSelection ? "none" : toggleSelection ? "multi" : "single";
     if (toggleSelection) {
-      session.notify();
       this.changed();
       return;
     }
     if (!session.editable) {
-      session.notify();
+      session.notifySelection();
       this.changed();
       return;
     }
-    const part = hit.item.type === 2 ? holdPart.call(this, hit, position) : null;
+    const part = hitPart;
     const kind =
-      dragPrekey && hit.item.type === 2
-        ? "startTime"
-        : part === "tail"
-          ? "endTime"
-          : part === "head"
-            ? "startTime"
-            : "move";
+      prekeyHold?.kind ?? (part === "tail" ? "endTime" : part === "head" ? "startTime" : "move");
     this.gestures.drag = {
       kind,
-      prekey: dragPrekey && kind !== "move",
+      armed: !(prekeyHold?.prekey || (dragPrekey && kind !== "move")),
+      button: event.button,
+      prekey: prekeyHold?.prekey ?? (dragPrekey && kind !== "move"),
+      clickSelection:
+        !toggleSelection && wasSelected
+          ? { lineIndex: hit.lineIndex ?? session.lineIndex, index: hit.index }
+          : undefined,
       start: position,
       current: position,
+      pointerId: event.pointerId,
       anchor: hit.index,
       lineIndex: hit.lineIndex,
+      geometry,
       startFactor: this.viewport.noteFactorForLine(hit.lineIndex ?? session.lineIndex),
       currentSeconds:
         this.viewport.tempo.seconds(this.viewport.origin) +
@@ -662,7 +665,7 @@ export function down(this: TimelineNoteInteractionReceiver, event: PointerEvent)
           this.viewport.scaleForArea("notes"),
       originSeconds: this.viewport.tempo.seconds(this.viewport.origin),
     };
-    session.notify();
+    session.notifySelection();
   }
   this.changed();
 }
@@ -675,14 +678,21 @@ export function up(this: TimelineNoteInteractionReceiver, event: PointerEvent): 
     }
     return;
   }
-  if (this.gestures.drag.kind === "multi-pan") {
-    if (
-      this.gestures.drag.pointerId !== undefined &&
-      this.gestures.drag.pointerId !== event.pointerId
-    ) {
+  const drag = this.gestures.drag;
+  if (drag.pointerId !== undefined && drag.pointerId !== event.pointerId) {
+    return;
+  }
+  if (
+    (drag.kind === "move" || drag.kind === "startTime" || drag.kind === "endTime") &&
+    drag.button !== undefined &&
+    drag.button !== event.button
+  ) {
+    return;
+  }
+  if (drag.kind === "multi-pan") {
+    if (drag.pointerId !== undefined && drag.pointerId !== event.pointerId) {
       return;
     }
-    const drag = this.gestures.drag;
     const moved = Math.hypot(drag.current.x - drag.start.x, drag.current.y - drag.start.y) > 2;
     this.gestures.drag = null;
     this.notesCanvas.releasePointerCapture?.(event.pointerId);
@@ -695,73 +705,20 @@ export function up(this: TimelineNoteInteractionReceiver, event: PointerEvent): 
       session.multiLineSelection.clear();
       session.multiSelectionIntent = null;
       session.selectionMode = "none";
+      session.notifySelection();
     }
     this.changed();
     return;
   }
-  if (this.gestures.drag.kind === "sweep") {
-    if (!this.gestures.drag.finished) {
-      this.updateSweep(event);
-      this.changed();
-      return;
-    }
-    this.gestures.drag = null;
-    this.notesCanvas.releasePointerCapture?.(event.pointerId);
-    this.changed();
-    return;
-  }
-  const drag = this.gestures.drag;
-  drag.current = this.viewport.point(event);
-  drag.currentWorldX =
-    drag.current.x + this.viewport.multiLineViewportOffset(this.notesCanvas.clientWidth, "notes");
+  const width = noteDragWidth(drag, this.notesCanvas.clientWidth);
+  drag.current = noteDragPoint(this, event, drag);
+  drag.currentWorldX = drag.current.x + this.viewport.multiLineViewportOffset(width, "notes");
   if (drag.startFactor !== undefined) {
-    drag.currentSeconds =
-      this.viewport.tempo.seconds(this.viewport.origin) +
-      (this.viewport.viewHeight() - this.viewport.judgementOffset - drag.current.y) /
-        this.viewport.scaleForArea("notes");
+    drag.currentSeconds = noteDragSeconds(this, drag);
   }
   const session = this.getSession();
   this.setPreviewChart(null);
-  if (drag.kind === "rectangle") {
-    if (!drag.finished) {
-      this.changed();
-      return;
-    }
-    const left = Math.min(drag.startWorldX ?? drag.start.x, drag.currentWorldX ?? drag.current.x);
-    const right = Math.max(drag.startWorldX ?? drag.start.x, drag.currentWorldX ?? drag.current.x);
-    const [bottom, top] = this.rectangleTimes(drag);
-    selectNotesInRectangle(
-      session,
-      {
-        left,
-        right,
-        bottom,
-        top,
-        lineIndices: (() => {
-          if (!session.multiLineActive) {
-            return undefined;
-          }
-          const [firstPanel, lastPanel] = this.viewport.visiblePanelRange(
-            this.notesCanvas.clientWidth,
-            "notes",
-          );
-          return session.targetLineIndices.slice(firstPanel, lastPanel + 1);
-        })(),
-        append: drag.append,
-        remove: drag.remove,
-        baseNotes: drag.baselineNotes,
-        baseEvents: drag.baselineEvents,
-      },
-      (lineIndex) => {
-        this.refreshIndex(lineIndex);
-        return this.cache.noteIndex(lineIndex);
-      },
-      (note, lineIndex) =>
-        this.viewport.noteHorizontal(note.positionX, lineIndex) +
-        this.viewport.multiLineViewportOffset(this.notesCanvas.clientWidth, "notes"),
-      (lineIndex, bottom, top) => this.cache.noteEntriesInRange(lineIndex, bottom, top),
-    );
-  } else if (["move", "startTime", "endTime"].includes(drag.kind)) {
+  if (drag.kind === "move" || drag.kind === "startTime" || drag.kind === "endTime") {
     const startsAtPointer = drag.prekey === true;
     const moved =
       drag.scrolled || Math.hypot(drag.current.x - drag.start.x, drag.current.y - drag.start.y) > 4;
@@ -788,8 +745,12 @@ export function up(this: TimelineNoteInteractionReceiver, event: PointerEvent): 
         },
       );
     }
+    if (!moved && !startsAtPointer && drag.clickSelection) {
+      collapseNotePointerSelection(session, drag.clickSelection);
+    }
   }
   this.gestures.drag = null;
+  this.notesCanvas.releasePointerCapture?.(event.pointerId);
   if (setTimelineDragPreview(null)) {
     session.notify("selection");
   }

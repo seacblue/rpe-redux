@@ -4,6 +4,8 @@
  * Detects animated GIF, WebP, AVIF and APNG content and probes PNG dimensions
  * without decoding pixels, so callers can size textures before load.
  */
+import { readPngDimensions } from "./png.ts";
+
 /** Whether the named image may animate or carry multiple frames. */
 export function animatedImage(name: string, bytes: Uint8Array): boolean {
   if (/\.(gif|webp|avif|apng)$/i.test(name)) {
@@ -31,12 +33,6 @@ export function probePngDimensions(bytes: Uint8Array): {
   naturalWidth?: number;
   naturalHeight?: number;
 } {
-  if (bytes.length < 24) {
-    return {};
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a) {
-    return {};
-  }
-  return { naturalWidth: view.getUint32(16), naturalHeight: view.getUint32(20) };
+  const dimensions = readPngDimensions(bytes);
+  return dimensions ? { naturalWidth: dimensions.width, naturalHeight: dimensions.height } : {};
 }
