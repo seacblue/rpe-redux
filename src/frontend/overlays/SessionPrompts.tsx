@@ -4,8 +4,8 @@ import { PermissionPrompt } from "../../design/components/permissionPrompt/Permi
 import { PREFERENCE_SECTIONS, preferences } from "../../core/state/preferences.ts";
 import { isRecord } from "../../core/utils/guards.ts";
 import { openExternalUrl } from "../../core/platform/desktop/openExternal.ts";
+import { showToast } from "../../design/patterns/ToastHost.tsx";
 import { useTranslation } from "../../i18n/react.ts";
-import { showNotice } from "./modals/prompts.ts";
 import { nextLaunchCount, shouldPromptForLaunch } from "./sessionPromptState.ts";
 
 const GITHUB_URL = "https://github.com/seacblue/rpe-redux";
@@ -63,13 +63,14 @@ export function SessionPrompts() {
   /** Closes the topbar prompt for this launch without changing future reminders. */
   const dismiss = () => setOpen(false);
 
-  /** Opens the repository and closes the prompt; opener failures use the normal notice host. */
+  /** Opens the repository and closes the prompt; opener failures stay non-blocking. */
   const openGithub = () => {
     setOpen(false);
     void openExternalUrl(GITHUB_URL).catch(() => {
-      showNotice({
-        title: t("chrome.sessionPrompt.openFailed.title"),
-        description: t("chrome.sessionPrompt.openFailed.description"),
+      showToast({
+        message: t("chrome.sessionPrompt.openFailed.description"),
+        level: "warning",
+        source: t("chrome.sessionPrompt.openFailed.title"),
       });
     });
   };
