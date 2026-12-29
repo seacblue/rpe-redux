@@ -328,12 +328,16 @@ export class Preview {
   declare gameUiCornerCompression?: boolean;
   /** Override the workspace noise switch for a dedicated rendering surface. */
   detailedNoise?: boolean;
+  /** Disallow 2D noise fallback when an offscreen caller requires detailed GPU noise. */
+  strictDetailedNoise = false;
   /**
    * Fixed CSS-pixel frame size for a detached renderer, or null to follow the
    * canvas layout. Offscreen captures set this because a detached canvas has no
    * layout rectangle.
    */
   frameMeasurement: { width: number; height: number } | null = null;
+  /** Fixed pixel ratio paired with `frameMeasurement`, or null to read the window ratio. */
+  framePixelRatio: number | null = null;
   declare pickPreviewLines?: boolean;
   declare lineNumbers?: boolean;
   declare lineArrows?: boolean;
@@ -386,8 +390,14 @@ export class Preview {
   } | null = null;
   readonly hitStateCache = new Map<number, (index: number) => SampledLineState>();
 
-  /** Resets all cached chart, frame, and geometry state for a closed document. */
-  clearDocument(): void {
+  /**
+   * Resets all cached chart, frame, and geometry state for a closed document.
+   *
+   * Pass `releaseShader = false` only from `dispose(options)` immediately before
+   * `shaderCompositeDevice.dispose(options)` so a single disposal path owns the
+   * `releaseContext` decision.
+   */
+  clearDocument(releaseShader = true): void {
     this.prepareGeneration += 1;
     this.cancelPendingFrame();
     this.noiseAreas.clear();
@@ -430,20 +440,18 @@ export class Preview {
     this.cameraTracker.reset();
     this.invalidateFrame();
     this.geometryCache.clear();
-    if (this.sharedNoteBatch) {
-      this.shaderPipeline.resetChartResources();
-    } else {
-      this.shaderCompositeDevice.dispose();
+    if (releaseShader) {
+      if (this.sharedNoteBatch) {
+        this.shaderPipeline.resetChartResources();
+      } else {
+        this.shaderCompositeDevice.dispose();
+      }
     }
     this.shaderPrewarmChart = null;
     this.shaderPrewarmRevision = -1;
     this.shaderPrewarmContentRevision = undefined;
     this.noteBatch.clear();
-    this.shaderRuntime.chart = null;
-    this.shaderRuntime.effects = [];
-    this.shaderRuntime.sources?.clear();
-    this.shaderRuntime.sourcesWanted?.clear();
-    this.shaderRuntime.sourceRevision += 1;
+    this.shaderRuntime.clear();
     this.backgroundFrame.clear();
     this.notifyGeometry(null);
   }
@@ -776,25 +784,32 @@ export class Preview {
     this.invalidate?.();
   }
   /** Releases GPU, canvas, and noise resources owned by the preview. */
-  dispose(): void {
+  dispose(options?: { readonly releaseContext?: boolean }): void {
     this.disposed = true;
     this.unsubscribeRuntimeShaders();
     this.cancelPrewarm();
-    this.clearDocument();
+    this.clearDocument(false);
     this.geometryObservers.clear();
     this.guideBatch?.dispose();
-    this.shaderCompositeDevice.dispose();
+    this.shaderCompositeDevice.dispose(options);
     this.noiseAreas.dispose();
-    this.noteBatch.dispose();
+    this.noteBatch.dispose(options);
     this.display.dispose();
   }
 
   /** Creates the preview for `canvas`, optionally reusing caller-provided layers. */
-  constructor(canvas: HTMLCanvasElement, layers: PreviewCanvasLayers | null = null) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    layers:
+      (Omit<PreviewCanvasLayers, "shader"> & { shader?: HTMLCanvasElement | null }) | null = null,
+  ) {
     this.canvas = canvas;
     this.shaderCanvas = layers?.shader ?? null;
     this.shaderMaskCanvas = layers?.mask ?? null;
     this.shaderNoteFieldMaskCanvas = layers?.noteFieldMask ?? null;
+    if (this.canvas.style?.visibility === "hidden") {
+      this.canvas.style.visibility = "";
+    }
     this.scene = new SceneRuntime();
     this.shaderRuntime = new ShaderRuntime(() => {
       if (!this.disposed) {
@@ -816,6 +831,9 @@ export class Preview {
       this.sharedNoteBatch && this.shaderCanvas
         ? this.shaderCanvas
         : (layers?.noteBatch ?? document.createElement("canvas"));
+    if (this.noteBatchCanvas.style?.visibility === "hidden") {
+      this.noteBatchCanvas.style.visibility = "";
+    }
     this.noteBatch = new NoteBatch(
       this.noteBatchCanvas,
       "preview",
@@ -1047,6 +1065,16 @@ export class Preview {
     this.lineBatchable = chartLineBatchable(chart.judgeLineList ?? []);
   }
 
+  /** Resolve the pixel ratio used for the current primary and noise surfaces. */
+  private resolvedPixelRatio(canvasFallback: boolean): number {
+    if (this.frameMeasurement !== null) {
+      return this.framePixelRatio !== null
+        ? canvasPixelRatio(this.framePixelRatio)
+        : canvasPixelRatio();
+    }
+    return canvasFallback ? fallbackCanvasPixelRatio() : canvasPixelRatio();
+  }
+
   /** Prepare the clipped preview canvas and paint its chart background. */
   private prepareCanvasFrame(
     measurement: { width: number; height: number },
@@ -1060,12 +1088,14 @@ export class Preview {
     contentFrame: ReturnType<typeof previewCameraView>;
     setupMs: number;
   } {
+    const offscreen = this.frameMeasurement !== null;
     const canvasFallback = !this.shaderPipeline.webgl2;
+    const pixelRatio = this.resolvedPixelRatio(canvasFallback);
     const { context, width, height } = prepareCanvas(
       this.canvas,
-      !canvasFallback,
+      offscreen || !canvasFallback,
       measurement,
-      canvasFallback ? fallbackCanvasPixelRatio() : canvasPixelRatio(),
+      pixelRatio,
     );
     const viewport = previewViewport(
       width,
@@ -1077,7 +1107,7 @@ export class Preview {
     // The clip is screen-fixed; the camera moves the content and the white frame
     // together inside it, so objects beyond the chart frame stay visible.
     this.display.setViewportClip(viewport, divisor, contentFrame);
-    if (canvasFallback) {
+    if (canvasFallback && !offscreen) {
       const previous = this.lastCanvasClearRect;
       if (previous) {
         context.clearRect(previous.left, previous.top, previous.width, previous.height);
@@ -1109,7 +1139,7 @@ export class Preview {
             PREVIEW_LOGICAL_SIZE.height / (background.naturalHeight ?? 0),
           ) *
             scale *
-            canvasPixelRatio(),
+            pixelRatio,
         ) ?? background;
     }
     if (background) {
@@ -1122,7 +1152,7 @@ export class Preview {
         // Background blur is user-visible; cached static images keep it cheap.
         this.backgroundBlur,
         this.backgroundBrightness,
-        canvasPixelRatio(),
+        pixelRatio,
         images?.backgroundAnimated,
         contentFrame.left,
         contentFrame.top,
@@ -1331,6 +1361,10 @@ export class Preview {
               return this.noteBatchCanvas;
             }
           : undefined,
+        {
+          allowFallback: !this.strictDetailedNoise,
+          pixelRatio: this.resolvedPixelRatio(!this.shaderPipeline.webgl2),
+        },
       );
     const shaderInput =
       !this.noiseComposited && shaderInputEligible && this.noteBatch.isActive()

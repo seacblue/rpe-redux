@@ -1,5 +1,6 @@
 /** Workspace authoring surface: canvas slots, layer selector, stage toasts, and thumbnail. */
 import { useLayoutEffect, useSyncExternalStore, type CSSProperties } from "react";
+import { clampExclusiveTimelineWidth } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
 import { useSetting } from "../../../../settings/useSetting.ts";
 import { LayerButtonsOverlay } from "../../timeline/layers/LayerButtonsOverlay.tsx";
 import { TimelineThumbnailView } from "../../timeline/overview/TimelineThumbnail.tsx";
@@ -56,10 +57,19 @@ export function Editor() {
   );
   const densityBarsEnabled = useSetting("timeline-density-bars-enabled", true);
   const exclusiveWidthSetting = useSetting("timeline-exclusive-width", "75");
-  const exclusiveWidth = Math.max(0, Math.min(100, Number(exclusiveWidthSetting) || 0));
+  const parsedExclusiveWidth = Number(exclusiveWidthSetting);
+  const exclusiveWidth = clampExclusiveTimelineWidth(
+    Number.isFinite(parsedExclusiveWidth) && exclusiveWidthSetting.trim() !== ""
+      ? parsedExclusiveWidth
+      : 75,
+  );
   const exclusiveRatio = exclusiveWidth / 100;
   const stripWidthSetting = useSetting("timeline-overview-strip-width", "24");
-  const stripWidth = Math.max(0, Math.min(64, Number(stripWidthSetting) || 0));
+  const parsedStripWidth = Number(stripWidthSetting);
+  const stripWidth =
+    String(stripWidthSetting).trim() !== "" && Number.isFinite(parsedStripWidth)
+      ? Math.max(8, Math.min(48, parsedStripWidth))
+      : 24;
   const className = `${editorClassName(regions)}${densityBarsEnabled ? "" : " density-bars-hidden"}`;
   useLayoutEffect(() => {
     // The grid tracks and canvas hosts change together. Resolve the new sizes in

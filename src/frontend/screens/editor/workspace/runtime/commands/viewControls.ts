@@ -16,6 +16,7 @@ import type { Preview } from "../../preview/scene/preview.ts";
 import { createLateBound } from "../../../../../../core/utils/lateBound.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import { createEditorModeHistory, type EditorModeSnapshot } from "./modeHistory.ts";
+import { normalizeNoteTimelineCameraX } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
 
 /** The regions the stage can show and the multi-line state applied to them. */
 export type EditorRegionSnapshot = {
@@ -175,25 +176,58 @@ export function createEditorViewControls(
   const now = options.now ?? Date.now;
 
   let noteTimelineCameraAnimation: { target: number } | null = null;
+  let noteTimelineCameraFrame:
+    | { readonly kind: "raf"; readonly id: number }
+    | { readonly kind: "timeout"; readonly id: ReturnType<typeof globalThis.setTimeout> }
+    | null = null;
+
+  /** Cancel any queued camera animation frame handle. */
+  function cancelCameraFrame(): void {
+    const frame = noteTimelineCameraFrame;
+    noteTimelineCameraFrame = null;
+    if (frame === null) {
+      return;
+    }
+    if (frame.kind === "raf") {
+      globalThis.cancelAnimationFrame?.(frame.id);
+    } else {
+      globalThis.clearTimeout(frame.id);
+    }
+  }
 
   /** Schedule one frame without requiring a browser animation API in tests. */
   function scheduleCameraFrame(callback: () => void): void {
+    cancelCameraFrame();
     if (typeof globalThis.requestAnimationFrame === "function") {
-      globalThis.requestAnimationFrame(callback);
+      let fired = false;
+      const id = globalThis.requestAnimationFrame(() => {
+        fired = true;
+        noteTimelineCameraFrame = null;
+        callback();
+      });
+      if (!fired) {
+        noteTimelineCameraFrame = { kind: "raf", id };
+      }
       return;
     }
-    globalThis.setTimeout(callback, 16);
+    noteTimelineCameraFrame = {
+      kind: "timeout",
+      id: globalThis.setTimeout(() => {
+        noteTimelineCameraFrame = null;
+        callback();
+      }, 16),
+    };
   }
 
   /** Apply an in-flight camera value without persisting every animation frame. */
   function applyNoteTimelineCamera(value: number): void {
-    displayValues.cameraX.set(String(value));
+    displayValues.cameraX.set(String(normalizeNoteTimelineCameraX(value)));
     runtime.applyDisplaySettings();
   }
 
   /** Ease the note timeline camera toward a target and persist at rest. */
   function animateNoteTimelineCamera(target: number): void {
-    const nextTarget = Number.isFinite(target) ? target : 0;
+    const nextTarget = normalizeNoteTimelineCameraX(target);
     if (noteTimelineCameraAnimation !== null) {
       noteTimelineCameraAnimation.target = nextTarget;
       return;
@@ -204,24 +238,26 @@ export function createEditorViewControls(
       if (animation === null) {
         return;
       }
-      const current = Number(displayValues.cameraX.get());
-      const delta = animation.target - (Number.isFinite(current) ? current : 0);
+      const current = normalizeNoteTimelineCameraX(displayValues.cameraX.get());
+      const delta = animation.target - current;
       if (Math.abs(delta) < 0.25) {
-        applyNoteTimelineCamera(animation.target);
-        noteTimelineCameraAnimation = null;
+        const finalTarget = animation.target;
+        stopNoteTimelineCameraAnimation();
+        applyNoteTimelineCamera(finalTarget);
         runtime.persist();
         return;
       }
-      applyNoteTimelineCamera(
-        (Number.isFinite(current) ? current : 0) + delta * NOTE_TIMELINE_CAMERA_EASE,
-      );
-      scheduleCameraFrame(tick);
+      applyNoteTimelineCamera(current + delta * NOTE_TIMELINE_CAMERA_EASE);
+      if (noteTimelineCameraAnimation === animation) {
+        scheduleCameraFrame(tick);
+      }
     };
     scheduleCameraFrame(tick);
   }
 
   /** Stop a note camera animation before an unrelated view command writes it. */
   function stopNoteTimelineCameraAnimation(): void {
+    cancelCameraFrame();
     noteTimelineCameraAnimation = null;
   }
 
@@ -373,7 +409,7 @@ export function createEditorViewControls(
 
   /** Move the note timeline camera by one small eased X-range step. */
   function moveCameraX(direction: -1 | 1): void {
-    const current = Number(displayValues.cameraX.get()) || 0;
+    const current = normalizeNoteTimelineCameraX(displayValues.cameraX.get());
     const base = noteTimelineCameraAnimation?.target ?? current;
     animateNoteTimelineCamera(base + direction * NOTE_TIMELINE_CAMERA_STEP);
   }
@@ -478,6 +514,7 @@ export function createEditorViewControls(
     showSingleNoteTimeline,
     showSingleEventTimeline,
     setPreviewRatio,
+    dispose: stopNoteTimelineCameraAnimation,
   };
 }
 
@@ -492,7 +529,11 @@ const viewControlsBinding = createLateBound<ReturnType<typeof createEditorViewCo
  */
 export function connectViewControls(runtime: EditorViewControlRuntime): () => void {
   const controls = createEditorViewControls(runtime);
-  return viewControlsBinding.bind(controls);
+  const unbind = viewControlsBinding.bind(controls);
+  return () => {
+    controls.dispose();
+    unbind();
+  };
 }
 
 /** The display commands, as the menu and the toolbar's switches see them. */

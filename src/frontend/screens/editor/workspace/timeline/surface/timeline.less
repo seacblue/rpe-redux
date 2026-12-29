@@ -576,14 +576,18 @@ canvas {
   --timeline-middle: calc(
     100% - 2 * var(--timeline-strip-width, 24px) - 4 * var(--timeline-field-gap)
   );
-  // Keep at least one ruler gutter on the left, even when the exclusive width
-  // setting asks for a full-width field. Both side tracks stay equal so the
-  // field remains centered in the workspace.
-  --timeline-exclusive-side: max(
+  // Keep at least one ruler gutter on the left and a readable field width in
+  // the middle, even when a stored or narrow setting drops near zero. Both
+  // side tracks stay equal so the field remains centered in the workspace.
+  --timeline-exclusive-side: clamp(
     var(--timeline-ruler-width),
-    calc(var(--timeline-middle) * (1 - var(--timeline-exclusive-ratio, 0.75)) / 2)
+    calc(var(--timeline-middle) * (1 - var(--timeline-exclusive-ratio, 0.75)) / 2),
+    max(var(--timeline-ruler-width), calc((var(--timeline-middle) - calc(12 * var(--space-2))) / 2))
   );
-  --timeline-exclusive-field: calc(var(--timeline-middle) - 2 * var(--timeline-exclusive-side));
+  --timeline-exclusive-field: max(
+    0px,
+    calc(var(--timeline-middle) - 2 * var(--timeline-exclusive-side))
+  );
   left: 0;
   right: 0;
   box-sizing: border-box;
@@ -602,8 +606,10 @@ canvas {
 }
 
 // Without the strips the middle is the whole workspace, and the field keeps the
-// chosen share of it, centered.
-.editor:is(.notes-hidden, .events-hidden, .multi-notes, .multi-events).density-bars-hidden
+// chosen share of it, centered. Split multi-line layouts opt out via `.multi-fill`.
+.editor:is(.notes-hidden, .events-hidden, .multi-notes, .multi-events).density-bars-hidden:not(
+    .multi-fill
+  )
   .canvases {
   --timeline-middle: 100%;
   grid-template-columns:
@@ -623,7 +629,9 @@ canvas {
   & .timeline-panel-edges,
   & .timeline-events,
   & .timeline-event-batch,
-  & .timeline-event-overlay-batch {
+  & .timeline-event-overlay-batch,
+  & .note-timeline-range-overlay,
+  & .layer-buttons {
     grid-column: 2;
   }
 }
@@ -641,6 +649,11 @@ canvas {
   grid-template-columns:
     var(--timeline-strip-width, 24px) var(--timeline-ruler-width) minmax(0, 1fr) 0
     var(--timeline-strip-width, 24px);
+  column-gap: 0;
+}
+
+.editor.multi-fill.density-bars-hidden .canvases {
+  grid-template-columns: 0 var(--timeline-ruler-width) minmax(0, 1fr) 0 0;
   column-gap: 0;
 }
 

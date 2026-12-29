@@ -25,7 +25,22 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost redux: http://redux.localhost http://127.0.0.1:* http://localhost:* blob: data:; media-src 'self' redux: http://redux.localhost http://127.0.0.1:* http://localhost:* blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost redux: http://redux.localhost http://127.0.0.1:* http://localhost:* ws: wss: https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'self'; frame-ancestors 'self'"
+      "csp": "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost redux: http://redux.localhost http://127.0.0.1:* http://localhost:* blob: data:; media-src 'self' redux: http://redux.localhost http://127.0.0.1:* http://localhost:* blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost redux: http://redux.localhost http://127.0.0.1:* http://localhost:* ws: wss: https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-src 'self'; frame-ancestors 'self'",
+      "capabilities": [
+        "main",
+        {
+          "identifier": "performance-hud",
+          "description": "Detached performance HUD companion window",
+          "windows": ["performance-hud"],
+          "permissions": [
+            "core:default",
+            "core:window:allow-start-dragging",
+            "core:window:allow-show",
+            "core:window:allow-unminimize",
+            "core:window:allow-set-focus"
+          ]
+        }
+      ]
     }
   },
   "plugins": {

@@ -18,6 +18,8 @@ import {
   timelineVerticalGridColorKey,
 } from "../timelineGridColors.ts";
 import {
+  EXCLUSIVE_TIMELINE_WIDTH_MAX,
+  EXCLUSIVE_TIMELINE_WIDTH_MIN,
   MULTI_LINE_WINDOW_WIDTH_DEFAULT,
   MULTI_LINE_WINDOW_WIDTH_MAX,
   MULTI_LINE_WINDOW_WIDTH_MIN,
@@ -115,8 +117,8 @@ const TimelineSettingsSchema: SettingDefinition[] = [
     keywords: "settings.keywords.timeline-exclusive-width",
     control: "range",
     default: 75,
-    min: 0,
-    max: 100,
+    min: EXCLUSIVE_TIMELINE_WIDTH_MIN,
+    max: EXCLUSIVE_TIMELINE_WIDTH_MAX,
     step: 1,
   },
   {

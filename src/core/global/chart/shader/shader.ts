@@ -324,6 +324,10 @@ export class ShaderRuntime {
   declare sourceRevision: number;
   /** Reusable interval candidates for the per-frame active-effect query. */
   declare activeCandidates: TimedShaderEffect[];
+  /** Monotonic epoch incremented on document clear or chart switch to discard stale loads. */
+  private loadEpoch = 0;
+  /** Per-key active load tokens so targeted invalidation cancels only that source. */
+  private readonly loadingTokens = new Map<string, object>();
   /** Reusable active-effect list returned by the preview frame path. */
   private readonly activeFrameList: ActiveShaderEffect[] = [];
   /** Reusable active effect objects for the preview frame path. */
@@ -356,6 +360,32 @@ export class ShaderRuntime {
     this.activeCandidates = [];
   }
 
+  /** Reset chart effects, caches, and in-flight source loads for a closed document. */
+  clear(): void {
+    this.loadEpoch += 1;
+    this.chart = null;
+    this.tempo = null;
+    this.compiledRevision = undefined;
+    this.effects = [];
+    this.activeIndex = new IntervalIndex<TimedShaderEffect>(
+      [],
+      (entry) => entry.start,
+      (entry) => entry.end,
+    );
+    this.sources.clear();
+    this.loading.clear();
+    this.loadingTokens.clear();
+    this.sourcesWanted.clear();
+    this.effectRootSources = [];
+    this.paintEventSources = [];
+    this.activeCandidates.length = 0;
+    this.activeFrameList.length = 0;
+    this.activeFrameEffects.length = 0;
+    this.activeFrameValues.length = 0;
+    this.activeFrameValueKeys.length = 0;
+    this.sourceRevision += 1;
+  }
+
   /** Update the chart path used to resolve relative shader assets. */
   setChartName(chartName: string): void {
     const next = String(chartName ?? "");
@@ -363,12 +393,7 @@ export class ShaderRuntime {
       return;
     }
     this.chartName = next;
-    this.chart = null;
-    this.compiledRevision = undefined;
-    this.sources.clear();
-    this.loading.clear();
-    this.sourcesWanted.clear();
-    this.sourceRevision += 1;
+    this.clear();
     this.invalidate();
   }
 
@@ -423,6 +448,7 @@ export class ShaderRuntime {
     for (const key of this.loading) {
       if (!this.sourcesWanted.has(key)) {
         this.loading.delete(key);
+        this.loadingTokens.delete(key);
       }
     }
     if (pruned) {
@@ -459,51 +485,75 @@ export class ShaderRuntime {
     if (this.sources.has(key) || this.loading.has(key)) {
       return;
     }
+    const epoch = this.loadEpoch;
+    const chartName = this.chartName;
+    const token = {};
+    const isCurrent = (): boolean =>
+      epoch === this.loadEpoch && this.loadingTokens.get(key) === token;
+    const finishLoading = (): void => {
+      this.loading.delete(key);
+      this.loadingTokens.delete(key);
+    };
     this.loading.add(key);
-    if (assetPath) {
-      try {
-        const assetText = await this.loadSource(assetPath, this.chartName);
-        if (assetText !== null) {
-          if (!this.sourcesWanted.has(key)) {
-            this.loading.delete(key);
+    this.loadingTokens.set(key, token);
+    try {
+      if (assetPath) {
+        try {
+          const assetText = await this.loadSource(assetPath, chartName);
+          if (!isCurrent() || !this.sourcesWanted.has(key)) {
             return;
           }
-          this.sources.set(key, assetText);
-          this.loading.delete(key);
-          this.sourceRevision += 1;
-          this.invalidate();
+          if (assetText !== null) {
+            this.sources.set(key, assetText);
+            finishLoading();
+            this.sourceRevision += 1;
+            this.invalidate();
+            return;
+          }
+        } catch {
+          if (!isCurrent()) {
+            return;
+          }
+          /* A missing document asset may still be a built-in reference. */
+        }
+        if (!builtinShaderReference(sourceName) && !builtinShaderReference(name)) {
+          if (isCurrent()) {
+            finishLoading();
+            this.invalidate();
+          }
           return;
         }
-      } catch {
-        /* A missing document asset may still be a built-in reference. */
       }
-      if (!builtinShaderReference(sourceName) && !builtinShaderReference(name)) {
-        this.loading.delete(key);
-        this.invalidate();
-        return;
-      }
-    }
-    const builtin = canonicalShaderName(name) ?? canonicalShaderName(sourceName) ?? name;
-    const portable = `redux/shaders/pr/${builtin}_pr.glsl`;
-    const plain = `redux/shaders/${builtin}.glsl`;
-    try {
-      for (const path of previewSource ? [portable, plain] : [plain, portable]) {
-        const text = await this.loadSource(path, this.chartName);
-        if (text !== null) {
-          if (!this.sourcesWanted.has(key)) {
-            this.loading.delete(key);
+      const builtin = canonicalShaderName(name) ?? canonicalShaderName(sourceName) ?? name;
+      const portable = `redux/shaders/pr/${builtin}_pr.glsl`;
+      const plain = `redux/shaders/${builtin}.glsl`;
+      try {
+        for (const path of previewSource ? [portable, plain] : [plain, portable]) {
+          const text = await this.loadSource(path, chartName);
+          if (!isCurrent() || !this.sourcesWanted.has(key)) {
             return;
           }
-          this.sources.set(key, builtinShaderSource(text, legacyShaderSource(builtin, sourceName)));
-          this.sourceRevision += 1;
-          break;
+          if (text !== null) {
+            this.sources.set(
+              key,
+              builtinShaderSource(text, legacyShaderSource(builtin, sourceName)),
+            );
+            this.sourceRevision += 1;
+            break;
+          }
         }
+      } catch {
+        /* WebGL gracefully falls back to the unprocessed preview. */
       }
-    } catch {
-      /* WebGL gracefully falls back to the unprocessed preview. */
+      if (isCurrent()) {
+        finishLoading();
+        this.invalidate();
+      }
+    } finally {
+      if (isCurrent()) {
+        finishLoading();
+      }
     }
-    this.loading.delete(key);
-    this.invalidate();
   }
 
   /** Effects active at `seconds`, with their uniforms sampled for this frame. */
@@ -564,6 +614,8 @@ export class ShaderRuntime {
     const key = shaderAssetPath(path);
     if (key) {
       this.sources.delete(key);
+      this.loading.delete(key);
+      this.loadingTokens.delete(key);
       this.sourceRevision += 1;
       for (const effect of this.effects) {
         if (shaderAssetPath(effect.sourceName) === key || shaderAssetPath(effect.shader) === key) {

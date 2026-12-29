@@ -8,6 +8,7 @@
 import type { TimelineGridReceiver } from "./timelineReceiver.ts";
 import type { TimelineArea } from "../../../../../../core/edit/timeline/types.ts";
 import { readCanvasPalette } from "../../../canvas/palette.ts";
+import { canvasPixelRatio } from "../../../canvas/canvas2d.ts";
 import { canvasFont } from "../../../canvas/text.ts";
 import type { TimelineAppearance } from "./timelineAppearance.ts";
 import type { TimelineGestures } from "../interaction/timelineGestures.ts";
@@ -51,6 +52,19 @@ export const PLAYHEAD_GRID: GridParts = Object.freeze({
   playhead: true,
 });
 
+const tempoIds = new WeakMap<object, number>();
+let nextTempoId = 1;
+
+/** Stable per-instance identity for a tempo object, or zero when absent. */
+function tempoIdentity(tempo: unknown): number {
+  if (tempo === null || (typeof tempo !== "object" && typeof tempo !== "function")) {
+    return 0;
+  }
+  const id = tempoIds.get(tempo) ?? nextTempoId++;
+  tempoIds.set(tempo, id);
+  return id;
+}
+
 /** Return the complete invalidation key for a static timeline grid batch. */
 export function gridBatchKey(
   receiver: Pick<
@@ -69,6 +83,7 @@ export function gridBatchKey(
     scale: number;
     division: number;
     judgementOffset: number;
+    tempo?: unknown;
     getMultiLineZoom?: (area: TimelineArea) => number;
     panelCount?: (area?: TimelineArea) => number;
     panelStride?: (width: number, area?: TimelineArea) => number;
@@ -79,7 +94,9 @@ export function gridBatchKey(
   return [
     width,
     height,
+    canvasPixelRatio(),
     area,
+    tempoIdentity(viewport.tempo),
     viewport.origin,
     viewport.scale,
     viewport.division,
@@ -97,8 +114,10 @@ export function gridBatchKey(
     receiver.appearance.barWidth,
     receiver.appearance.barAlpha,
     receiver.appearance.hoverGuidesEnabled,
+    receiver.appearance.nearbyGuidesOnly,
     receiver.appearance.gridHighlightColor,
     receiver.appearance.alignHighlight,
+    palette.alignHighlight,
     receiver.appearance.subdivisionColors.join(","),
     receiver.appearance.uniformSubdivisionAlpha,
     palette.gridMajor,

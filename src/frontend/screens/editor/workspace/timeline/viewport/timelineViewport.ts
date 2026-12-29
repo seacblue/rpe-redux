@@ -16,6 +16,7 @@ import {
   clampMultiLineWindowWidth,
   MULTI_LINE_WINDOW_WIDTH_DEFAULT,
   multiLineWidthRatio,
+  normalizeNoteTimelineCameraX,
   TIMELINE_NOTE_BASE_SCALE,
 } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
 import {
@@ -135,7 +136,7 @@ export class TimelineViewport {
   multiLineScroll: number | MultiLineScroll = { notes: 0, events: 0 };
   scrollSpeed = 1;
   judgementOffset = 56;
-  cameraX?: number;
+  cameraX = 0;
   columnGap?: number;
   /** The editor runtime's canonical tempo map. */
   readonly getTempo: () => TempoMap;
@@ -275,7 +276,7 @@ export class TimelineViewport {
       judgementOffset,
     } = config;
     Object.assign(this, {
-      cameraX,
+      cameraX: normalizeNoteTimelineCameraX(cameraX),
       exclusiveRatio,
       gridCount,
       scale: clampTimelineScale(scale),

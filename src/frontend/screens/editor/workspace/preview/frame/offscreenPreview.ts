@@ -56,7 +56,9 @@ export class OffscreenPreviewRenderer {
   private readonly compositeDevice: PreviewCompositeRenderDevice;
   private readonly chart: Chart;
   private readonly tempo: TempoMap;
+  private readonly pixelRatio: number;
   private noiseFailed = false;
+  private disposed = false;
 
   /** Creates the offscreen preview renderer bound to the supplied canvases. */
   constructor(options: {
@@ -73,6 +75,8 @@ export class OffscreenPreviewRenderer {
     this.surface = surface;
     this.chart = options.chart;
     this.tempo = options.tempo;
+    const ratio = canvasPixelRatio();
+    this.pixelRatio = ratio;
     const display = createPreviewDisplay(
       {
         primary: () => surface.primary,
@@ -90,71 +94,90 @@ export class OffscreenPreviewRenderer {
       overlay: surface.overlay,
       display,
     });
-    this.preview = preview;
-    preview.visible = true;
-    preview.images = options.images;
-    preview.skin = reference.skin;
-    preview.aspectRatio = width / height;
-    preview.viewDivisor = 1;
-    preview.duration = options.duration;
-    // A render is the game view: every line is fully opaque. The editor's
-    // non-current-line dimming exists only to distinguish the selected line.
-    preview.noteOpacity = 1;
-    preview.opacity = 1;
-    preview.noteSize = reference.noteSize;
-    preview.hitEffectScale = reference.hitEffectScale;
-    preview.lineScale = reference.lineScale;
-    preview.backgroundEnabled = reference.backgroundEnabled;
-    preview.backgroundAlpha = reference.backgroundAlpha;
-    preview.backgroundBrightness = reference.backgroundBrightness;
-    preview.backgroundBlur = reference.backgroundBlur;
-    preview.defaultLineColor = [...reference.defaultLineColor];
-    preview.defaultParticleColor = [...reference.defaultParticleColor];
-    preview.selectedLineColor = [];
-    preview.multiSelectLineColor = [];
-    preview.highlight = reference.highlight;
-    preview.showHitEffects = reference.showHitEffects;
-    preview.showGameUI = reference.showGameUI;
-    preview.gameUiCornerCompression = reference.gameUiCornerCompression;
-    preview.lineNumbers = false;
-    preview.lineArrows = false;
-    preview.effectsSince = -Number.MAX_VALUE;
-    preview.applyShaders = true;
-    preview.detailedNoise = true;
-    preview.noiseError = () => {
-      this.noiseFailed = true;
-    };
-    // Render each layer at exactly the requested output pixels, independent of
-    // the editor window's device-pixel ratio. The measurement is the CSS-size
-    // counterpart `prepareCanvas` multiplies by the same capped ratio, so the
-    // backing store lands on `width × height` rather than a fraction of it.
-    const ratio = canvasPixelRatio();
-    preview.frameMeasurement = { width: width / ratio, height: height / ratio };
-    // Shader passes allocate their own texture; a stretched shader layer was the
-    // visible softness source at 1440p/4K and on scaled displays.
-    preview.shaderTextureLimit = { width, height };
-    surface.output.width = width;
-    surface.output.height = height;
-    this.compositeDevice = new PreviewCompositeRenderDevice(surface.output);
+    let compositeDevice: PreviewCompositeRenderDevice | null = null;
+    try {
+      this.preview = preview;
+      preview.visible = true;
+      preview.images = options.images;
+      preview.skin = reference.skin;
+      preview.aspectRatio = width / height;
+      preview.viewDivisor = 1;
+      preview.duration = options.duration;
+      // A render is the game view: every line is fully opaque. The editor's
+      // non-current-line dimming exists only to distinguish the selected line.
+      preview.noteOpacity = 1;
+      preview.opacity = 1;
+      preview.noteSize = reference.noteSize;
+      preview.hitEffectScale = reference.hitEffectScale;
+      preview.lineScale = reference.lineScale;
+      preview.backgroundEnabled = reference.backgroundEnabled;
+      preview.backgroundAlpha = reference.backgroundAlpha;
+      preview.backgroundBrightness = reference.backgroundBrightness;
+      preview.backgroundBlur = reference.backgroundBlur;
+      preview.defaultLineColor = [...reference.defaultLineColor];
+      preview.defaultParticleColor = [...reference.defaultParticleColor];
+      preview.selectedLineColor = [];
+      preview.multiSelectLineColor = [];
+      preview.highlight = reference.highlight;
+      preview.showHitEffects = reference.showHitEffects;
+      preview.showGameUI = reference.showGameUI;
+      preview.gameUiCornerCompression = reference.gameUiCornerCompression;
+      preview.lineNumbers = false;
+      preview.lineArrows = false;
+      preview.effectsSince = -Number.MAX_VALUE;
+      preview.applyShaders = true;
+      preview.detailedNoise = true;
+      preview.strictDetailedNoise = true;
+      preview.noiseError = () => {
+        this.noiseFailed = true;
+      };
+      // Render primary, background, and noise surfaces at the requested output
+      // pixels using the ratio captured at construction so a display DPR change
+      // between prepare and render does not shift the primary measurement.
+      preview.framePixelRatio = ratio;
+      preview.frameMeasurement = { width: width / ratio, height: height / ratio };
+      // Shader passes allocate their own texture; a stretched shader layer was the
+      // visible softness source at 1440p/4K and on scaled displays.
+      preview.shaderTextureLimit = { width, height };
+      surface.output.width = width;
+      surface.output.height = height;
+      compositeDevice = new PreviewCompositeRenderDevice(surface.output);
+      this.compositeDevice = compositeDevice;
+    } catch (error) {
+      compositeDevice?.dispose();
+      preview.dispose({ releaseContext: true });
+      throw error;
+    }
+  }
+
+  /** Throw when the caller cancelled preparation or disposed this renderer. */
+  private assertActive(signal?: AbortSignal): void {
+    if (signal?.aborted) {
+      throw new DOMException("Cancelled", "AbortError");
+    }
+    if (this.disposed) {
+      throw new Error("preview_frame_disposed");
+    }
   }
 
   /** Load all effects before frame zero so asynchronous initialization cannot change the output. */
   async prepare(signal: AbortSignal): Promise<void> {
+    this.assertActive(signal);
     const preview = this.preview;
     preview.shaderRuntime.compile(this.chart, this.tempo);
     const hasNoise =
       this.chart.blockAreaList?.length || this.chart.judgeLineList?.some(noiseLineSettings);
-    const noise = hasNoise ? preview.prepareNoise() : Promise.resolve(true);
+    const noise = hasNoise ? preview.prepareNoise().catch(() => false) : Promise.resolve(true);
     await Promise.all([
       document.fonts.ready,
       document.fonts.load('35px "Saira"'),
       document.fonts.load('35px "Source Han Sans CN"'),
     ]);
+    this.assertActive(signal);
     while (preview.shaderRuntime.loading.size > 0) {
-      if (signal.aborted) {
-        throw new DOMException("Cancelled", "AbortError");
-      }
+      this.assertActive(signal);
       await new Promise((resolve) => setTimeout(resolve, 10));
+      this.assertActive(signal);
     }
     const chartShaderSources = preview.shaderRuntime.effects.map((effect) => {
       const source = preview.shaderRuntime.source(effect.shader, effect.sourceName);
@@ -174,6 +197,7 @@ export class OffscreenPreviewRenderer {
       }
       preview.shaderPipeline.retainSources(shaderSources.map((entry) => entry.source));
       await preview.shaderPipeline.precompile(shaderSources);
+      this.assertActive(signal);
       for (const entry of chartShaderSources) {
         if (!preview.shaderPipeline.compile(entry.name, entry.source)) {
           throw new Error(`preview_frame_shader_failed:${entry.name}`);
@@ -184,17 +208,22 @@ export class OffscreenPreviewRenderer {
         preview.shaderPipeline.compile(entry.name, entry.source);
       }
     }
-    if (!(await noise) || this.noiseFailed) {
+    const noiseReady = await noise;
+    this.assertActive(signal);
+    if (!noiseReady || this.noiseFailed) {
       throw new Error("preview_frame_noise_unavailable");
-    }
-    if (signal.aborted) {
-      throw new DOMException("Cancelled", "AbortError");
     }
   }
 
   /** Render and copy every visible layer synchronously before the WebGL buffer can clear. */
   render(seconds: number): HTMLCanvasElement {
+    this.assertActive();
     const { primary, notes, shader, overlay, output } = this.surface;
+    this.preview.framePixelRatio = this.pixelRatio;
+    this.preview.frameMeasurement = {
+      width: output.width / this.pixelRatio,
+      height: output.height / this.pixelRatio,
+    };
     // A cached capture renderer outlives runtime pass changes; link any active
     // package sources before the paint so a frame never races the idle prewarm.
     const runtimeSources = runtimeShaders.active().flatMap((pass) => {
@@ -234,6 +263,7 @@ export class OffscreenPreviewRenderer {
   async frame(seconds: number): Promise<Uint8Array> {
     const output = this.render(seconds);
     const blob = await new Promise<Blob | null>((resolve) => output.toBlob(resolve, "image/png"));
+    this.assertActive();
     if (!blob) {
       throw new Error("preview_frame_encode_failed");
     }
@@ -242,7 +272,11 @@ export class OffscreenPreviewRenderer {
 
   /** Releases the preview renderer and its WebGL resources. */
   dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
     this.compositeDevice.dispose();
-    this.preview.dispose();
+    this.preview.dispose({ releaseContext: true });
   }
 }

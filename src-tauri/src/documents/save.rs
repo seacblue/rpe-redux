@@ -503,11 +503,6 @@ fn normalize_path_lexical(path: &Path) -> PathBuf {
     normalized
 }
 
-/// Rewrite chart resource references from the old folder to the new one.
-fn rebase(chart: &mut Value, from: &Path, to: &Path) -> bool {
-    rebase_with_resources(chart, from, to, None)
-}
-
 /// Rebase resource references, resolving aliases through `resources` first.
 fn rebase_with_resources(
     chart: &mut Value,

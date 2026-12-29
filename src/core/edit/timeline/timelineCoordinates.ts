@@ -141,6 +141,17 @@ export interface TimelinePanelLayout {
   gapMinimum?: number;
 }
 
+/** Minimum percentage allowed for an exclusive single-timeline width. */
+export const EXCLUSIVE_TIMELINE_WIDTH_MIN = 10;
+/** Maximum percentage allowed for an exclusive single-timeline width. */
+export const EXCLUSIVE_TIMELINE_WIDTH_MAX = 100;
+
+/** Clamp an exclusive timeline width percentage so the field never collapses to zero. */
+export function clampExclusiveTimelineWidth(value: number, fallback = 75): number {
+  const numeric = Number.isFinite(value) ? value : fallback;
+  return Math.max(EXCLUSIVE_TIMELINE_WIDTH_MIN, Math.min(EXCLUSIVE_TIMELINE_WIDTH_MAX, numeric));
+}
+
 /** The authored note size represents a timeline occupying half the workspace. */
 export const TIMELINE_NOTE_REFERENCE_RATIO = 0.5;
 
@@ -471,6 +482,18 @@ export function snapXPosition(value: number, gridCount: number, enabled: boolean
   return enabled ? snapPosition(value, gridCount) : value;
 }
 
+/** Maximum finite horizontal offset for the note timeline camera, in chart units. */
+export const NOTE_TIMELINE_CAMERA_X_LIMIT = 1_000_000;
+
+/** Normalize a note timeline camera offset to a finite, bounded chart X value. */
+export function normalizeNoteTimelineCameraX(value: unknown): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(parsed)) {
+    return 0;
+  }
+  return Math.max(-NOTE_TIMELINE_CAMERA_X_LIMIT, Math.min(NOTE_TIMELINE_CAMERA_X_LIMIT, parsed));
+}
+
 /** Canvas X for a note's chart X position inside its panel. */
 export function noteHorizontal(
   position: number,
@@ -482,8 +505,9 @@ export function noteHorizontal(
   layout: TimelinePanelLayout,
   scroll: number,
 ): number {
+  const safeCameraX = normalizeNoteTimelineCameraX(cameraX);
   const contentWidth = Math.max(1, panelWidthValue - inset * 2);
-  const local = inset + ((position - cameraX - NOTE_X_MIN) / NOTE_X_SPAN) * contentWidth;
+  const local = inset + ((position - safeCameraX - NOTE_X_MIN) / NOTE_X_SPAN) * contentWidth;
   return panelHorizontal(local, linePanel, canvasWidth, layout, scroll);
 }
 
@@ -500,12 +524,13 @@ export function notePositionAt(
   gridCount: number,
   snapX: boolean,
 ): number {
+  const safeCameraX = normalizeNoteTimelineCameraX(cameraX);
   const contentWidth = Math.max(1, panelWidthValue - inset * 2);
   const local =
     horizontal +
     viewportOffset(canvasWidth, layout, scroll) -
     linePanel * panelStride(canvasWidth, layout);
-  const value = ((local - inset) / contentWidth) * NOTE_X_SPAN + NOTE_X_MIN + cameraX;
+  const value = ((local - inset) / contentWidth) * NOTE_X_SPAN + NOTE_X_MIN + safeCameraX;
   return snapXPosition(value, gridCount, snapX);
 }
 
@@ -518,6 +543,9 @@ export function clampNoteHorizontal(
   layout: TimelinePanelLayout,
   scroll: number,
 ): number | null {
+  if (!Number.isFinite(horizontal) || !Number.isFinite(noteWidthValue)) {
+    return null;
+  }
   const panelWidthValue = panelWidth(canvasWidth, layout);
   const offset = viewportOffset(canvasWidth, layout, scroll);
   const left = linePanel * panelStride(canvasWidth, layout) - offset;

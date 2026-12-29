@@ -3,7 +3,11 @@
  * startup shell, and mounts the single React root. The editor and the Extension
  * pipeline arrive as separate chunks after the startup screen paints.
  */
-import { waitForBootStyles } from "./frontend/screens/startup/bootSplash.ts";
+import {
+  applyBootStyles,
+  dismissBootSplash,
+  waitForBootStyles,
+} from "./frontend/screens/startup/bootSplash.ts";
 import { BootSplashHandoff } from "./frontend/screens/startup/BootSplashHandoff.tsx";
 import { createRoot } from "react-dom/client";
 import { App } from "./frontend/app/App.tsx";
@@ -21,6 +25,7 @@ import { setBootRoute } from "./frontend/contracts/appRoute.ts";
 import { initializeBootRoute } from "./frontend/app/routing/bootRoute.ts";
 import { initializeLocationRoute } from "./frontend/app/routing/routeLocation.ts";
 import { syncNativeWindowTheme } from "./frontend/platform/desktop/windowTheme.ts";
+import { showDesktopWindow } from "./frontend/platform/desktop/windowDisplay.ts";
 import { registerModalHost } from "./design/components/modal/Modal.tsx";
 import { PortalHostProvider } from "./design/patterns/portalHost.tsx";
 import { setLongTaskBootState } from "./core/state/longTasks.ts";
@@ -52,11 +57,28 @@ const container = document.getElementById("root");
 if (!container) {
   throw new Error("index.html is missing .redux-app-root");
 }
+const rootContainer: HTMLElement = container;
 // Dialogs stay under the app root for the design-scoped native controls while
 // becoming siblings of the shell, so a nested dialog is not trapped in the
 // opening window's stacking context.
-registerModalHost(container);
-registerFloatingHost(container);
+registerModalHost(rootContainer);
+registerFloatingHost(rootContainer);
+
+/** Reveal the native window with minimal fallback output if bootstrap rejects before mount. */
+function revealBootstrapFailure(error: unknown): void {
+  console.error("Failed to bootstrap application", error);
+  applyBootStyles();
+  dismissBootSplash();
+  if (!rootContainer.hasChildNodes()) {
+    const message = document.createElement("pre");
+    message.textContent =
+      error instanceof Error ? (error.stack ?? error.message) : String(error ?? "Startup failed");
+    rootContainer.appendChild(message);
+  }
+  void showDesktopWindow().catch((revealError: unknown) => {
+    console.error("Could not show the desktop window", revealError);
+  });
+}
 
 if (isPerformanceHudWindow()) {
   // The detached HUD shares this HTML, so it also starts under the inline
@@ -66,16 +88,18 @@ if (isPerformanceHudWindow()) {
     waitForBootStyles(),
     import("./frontend/overlays/performance/PerformanceHudWindow.tsx"),
     import("./i18n/deferred.ts"),
-  ]).then(([, module, catalogs]) => {
-    catalogs.registerDeferredCatalogs();
-    const PerformanceHud = module.PerformanceHudWindow;
-    createRoot(container).render(
-      <>
-        <BootSplashHandoff />
-        <PerformanceHud />
-      </>,
-    );
-  });
+  ])
+    .then(([, module, catalogs]) => {
+      catalogs.registerDeferredCatalogs();
+      const PerformanceHud = module.PerformanceHudWindow;
+      createRoot(container).render(
+        <>
+          <BootSplashHandoff />
+          <PerformanceHud />
+        </>,
+      );
+    })
+    .catch(revealBootstrapFailure);
 } else {
   installDocumentTitle();
   installInteractionPolicy();
@@ -99,8 +123,10 @@ if (isPerformanceHudWindow()) {
     console.warn("Unable to resolve the boot route", error);
     return initializeLocationRoute();
   });
-  void Promise.all([bootRoute, waitForBootStyles()]).then(([route]) => {
-    setBootRoute(route);
-    renderApp();
-  });
+  void Promise.all([bootRoute, waitForBootStyles()])
+    .then(([route]) => {
+      setBootRoute(route);
+      renderApp();
+    })
+    .catch(revealBootstrapFailure);
 }

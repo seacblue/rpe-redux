@@ -963,11 +963,11 @@ export class NoteBatch {
   }
 
   /** Release every GL object and cached texture owned by the batch. */
-  dispose(): void {
+  dispose(options?: { readonly releaseContext?: boolean }): void {
     this.removeSharedLifecycle?.();
     if (!this.gl) {
       if (!this.removeSharedLifecycle) {
-        this.backend?.dispose();
+        this.backend?.dispose(options);
       }
       return;
     }
@@ -1008,7 +1008,7 @@ export class NoteBatch {
     this.descriptorSkin = null;
     this.active = false;
     if (!this.removeSharedLifecycle) {
-      this.backend?.dispose();
+      this.backend?.dispose(options);
     }
     this.reportState();
   }

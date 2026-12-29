@@ -187,11 +187,28 @@ export class WebGlRenderBackend {
     return frame;
   }
 
-  /** Release event listeners and forget surface state. */
-  dispose(): void {
+  /**
+   * Release event listeners and forget surface state.
+   *
+   * Pass `releaseContext: true` when the caller owns a dedicated offscreen canvas
+   * that is being discarded so its WebGL slot is returned promptly to the host.
+   */
+  dispose(options?: { readonly releaseContext?: boolean }): void {
+    const shouldRelease = options?.releaseContext === true && !this.lost;
     this.uninstallLifecycle();
     this.lifecycles.clear();
     this.frame = null;
+    if (shouldRelease) {
+      try {
+        if (this.gl.isContextLost?.() !== true) {
+          (
+            this.gl.getExtension?.("WEBGL_lose_context") as WEBGL_lose_context | null | undefined
+          )?.loseContext?.();
+        }
+      } catch {
+        // Ignore drivers or test stubs without the extension.
+      }
+    }
     this.lost = true;
   }
 }

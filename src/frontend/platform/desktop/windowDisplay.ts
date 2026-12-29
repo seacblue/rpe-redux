@@ -262,7 +262,11 @@ export async function applyWindowDisplaySettings(
     }
     const size = parseWindowResolution(resolution);
     if (size) {
+      const monitor = await dominantMonitor();
       await window.setSize(new LogicalSize(size.width, size.height));
+      if (monitor) {
+        await keepWindowOnMonitor(monitor);
+      }
     }
     return;
   }
@@ -273,9 +277,23 @@ export async function applyWindowDisplaySettings(
   await window.setFullscreen(true);
 }
 
-/** Shows the native window after startup geometry and display mode are ready. */
+/** Shows and focuses the native window after startup geometry and display mode are ready. */
 export async function showDesktopWindow(): Promise<void> {
-  if (isDesktop()) {
-    await getCurrentWindow().show();
+  if (!isDesktop()) {
+    return;
+  }
+  const window = getCurrentWindow();
+  try {
+    if (await window.isMinimized()) {
+      await window.unminimize();
+    }
+  } catch (error) {
+    console.warn("Could not unminimize the desktop window", error);
+  }
+  await window.show();
+  try {
+    await window.setFocus();
+  } catch (error) {
+    console.warn("Could not focus the desktop window", error);
   }
 }

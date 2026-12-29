@@ -4,6 +4,7 @@
  * multi-line panels.
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
+import { normalizeNoteTimelineCameraX } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
 import { IconButton } from "../../../../../../design/components/button/IconButton.tsx";
 import { t } from "../../../../../../i18n/index.ts";
 import { displayValues } from "../../../../settings/editorDisplaySettings.ts";
@@ -22,7 +23,7 @@ export function NoteTimelineRangeOverlay() {
   const holdDelay = useRef<number | null>(null);
   const holdRepeat = useRef<number | null>(null);
   const skipNextClick = useRef(false);
-  const cameraX = Number(
+  const cameraX = normalizeNoteTimelineCameraX(
     useSyncExternalStore(
       displayValues.cameraX.subscribe,
       displayValues.cameraX.get,

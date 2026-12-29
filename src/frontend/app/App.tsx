@@ -3,7 +3,14 @@
  * applies theme preferences, mounts the startup screen, and loads the editor
  * shell as a separate chunk after the first screen is on display.
  */
-import { useCallback, useEffect, useState, useSyncExternalStore, type ComponentType } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+} from "react";
 import { preferences } from "../../core/state/preferences.ts";
 import { values } from "../../core/state/values.ts";
 import { setLongTaskBootState } from "../../core/state/longTasks.ts";
@@ -98,6 +105,9 @@ export function App() {
   );
 }
 
+/** Maximum wait for desktop window geometry adjustments before revealing the window. */
+const WINDOW_DISPLAY_SETTINGS_TIMEOUT_MS = 3_000;
+
 /** Owns startup readiness, theme application, the backend handshake, and the window. */
 function AppContent() {
   const theme = useSyncExternalStore(subscribeActiveTheme, activeTheme, activeTheme);
@@ -112,6 +122,7 @@ function AppContent() {
   const [ready, setReady] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [backendReady, setBackendReady] = useState(false);
+  const revealedRef = useRef(false);
   const windowDisplayMode = useSetting<WindowDisplayMode>("window-display-mode", "windowed");
   const windowResolution = useSetting<string>("window-resolution", "auto");
 
@@ -152,55 +163,70 @@ function AppContent() {
 
     // Construct the provider tree only after the owned backend is healthy.
     const uninstallLibraryAuth = installDesktopDocumentStoreAuth();
-    initializeRuntimePorts()
-      .then(() => startBackend())
-      .then(async () => {
-        adoptRuntimePortSettings();
-        await prepareBackendInstance();
-        if (cancelled) {
-          return;
-        }
-        const found = await waitForLocalService();
-        if (!found) {
-          throw new Error("The local library service did not become ready during startup.");
-        }
-        await preferences.attach(createDesktopPreferenceClient(found.project));
-        // A crash between saving a replacement image and committing its
-        // setting can leave an unreferenced file behind. Reconcile the
-        // dedicated folder once the stored value is readable; a failed read
-        // must never be mistaken for "no background is configured".
-        if (preferences.status().durable) {
-          const activeReference = values.byId.has("custom-background")
-            ? String(values.byId.get("custom-background") ?? "")
-            : "";
-          void cleanupCustomBackgrounds(activeReference).catch((error: unknown) => {
-            console.error("Could not clean unused settings images", error);
-          });
-        }
-        // Extension consent is kept in durable preferences, so package
-        // discovery runs only after the preference store attaches. The host API
-        // and sandbox pipeline are separate chunks, shared with the editor shell.
-        await ensureExtensionPipeline();
-        const { loadPackagedExtensions } = await import("../platform/extensionLoader.ts");
-        await loadPackagedExtensions();
-        if (!cancelled) {
-          window.dispatchEvent(new Event(NOTE_SKIN_EVENT));
-        }
-        if (cancelled) {
-          return;
-        }
-        // Older profiles can only be classified by their stored entries; run
-        // once, after durable preferences and packaged settings are declared.
-        values.reconcileModifiedMetadata();
-        setBackendReady(true);
-      })
-      .catch((failure) => {
-        if (!cancelled) {
-          setLongTaskBootState("failed");
-          setErrorSource("backend");
-          setError(diagnosticText(failure));
-        }
-      });
+    void (async () => {
+      await initializeRuntimePorts();
+      if (cancelled) {
+        return;
+      }
+      await startBackend();
+      if (cancelled) {
+        return;
+      }
+      adoptRuntimePortSettings();
+      await prepareBackendInstance();
+      if (cancelled) {
+        return;
+      }
+      const found = await waitForLocalService();
+      if (cancelled) {
+        return;
+      }
+      if (!found) {
+        throw new Error("The local library service did not become ready during startup.");
+      }
+      await preferences.attach(createDesktopPreferenceClient(found.project));
+      if (cancelled) {
+        return;
+      }
+      // A crash between saving a replacement image and committing its
+      // setting can leave an unreferenced file behind. Reconcile the
+      // dedicated folder once the stored value is readable; a failed read
+      // must never be mistaken for "no background is configured".
+      if (preferences.status().durable) {
+        const activeReference = values.byId.has("custom-background")
+          ? String(values.byId.get("custom-background") ?? "")
+          : "";
+        void cleanupCustomBackgrounds(activeReference).catch((error: unknown) => {
+          console.error("Could not clean unused settings images", error);
+        });
+      }
+      // Extension consent is kept in durable preferences, so package
+      // discovery runs only after the preference store attaches. The host API
+      // and sandbox pipeline are separate chunks, shared with the editor shell.
+      await ensureExtensionPipeline();
+      if (cancelled) {
+        return;
+      }
+      const { loadPackagedExtensions } = await import("../platform/extensionLoader.ts");
+      if (cancelled) {
+        return;
+      }
+      await loadPackagedExtensions();
+      if (cancelled) {
+        return;
+      }
+      window.dispatchEvent(new Event(NOTE_SKIN_EVENT));
+      // Older profiles can only be classified by their stored entries; run
+      // once, after durable preferences and packaged settings are declared.
+      values.reconcileModifiedMetadata();
+      setBackendReady(true);
+    })().catch((failure: unknown) => {
+      if (!cancelled) {
+        setLongTaskBootState("failed");
+        setErrorSource("backend");
+        setError(diagnosticText(failure));
+      }
+    });
 
     return () => {
       document.removeEventListener("contextmenu", suppressNativeMenus, true);
@@ -217,21 +243,58 @@ function AppContent() {
       return;
     }
     let cancelled = false;
-    void applyWindowDisplaySettings(windowDisplayMode, windowResolution)
-      .catch((failure) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const applyPromise = applyWindowDisplaySettings(windowDisplayMode, windowResolution).catch(
+      (failure: unknown) => {
         console.error("Could not apply the window display settings", failure);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          void showDesktopWindow().catch((failure) => {
-            console.error("Could not show the desktop window", failure);
-          });
-        }
-      });
+      },
+    );
+    const timeoutPromise = new Promise<void>((resolve) => {
+      timer = globalThis.setTimeout(() => {
+        timer = null;
+        console.warn("Timed out applying window display settings; revealing desktop window");
+        resolve();
+      }, WINDOW_DISPLAY_SETTINGS_TIMEOUT_MS);
+    });
+    void Promise.race([applyPromise, timeoutPromise]).finally(() => {
+      if (timer !== null) {
+        globalThis.clearTimeout(timer);
+        timer = null;
+      }
+      if (!cancelled) {
+        revealedRef.current = true;
+        void showDesktopWindow().catch((failure: unknown) => {
+          console.error("Could not show the desktop window", failure);
+        });
+      }
+    });
     return () => {
       cancelled = true;
+      if (timer !== null) {
+        globalThis.clearTimeout(timer);
+        timer = null;
+      }
     };
   }, [backendReady, error, windowDisplayMode, windowResolution]);
+
+  // Independent reveal guard so rapid display-setting updates cannot starve the
+  // initial window show once startup has reached a terminal state.
+  useEffect(() => {
+    if (!backendReady && !error) {
+      return;
+    }
+    const timer = globalThis.setTimeout(() => {
+      if (!revealedRef.current) {
+        revealedRef.current = true;
+        void showDesktopWindow().catch((failure: unknown) => {
+          console.error("Could not show the desktop window", failure);
+        });
+      }
+    }, WINDOW_DISPLAY_SETTINGS_TIMEOUT_MS + 500);
+    return () => {
+      globalThis.clearTimeout(timer);
+    };
+  }, [backendReady, error]);
 
   // A window that moves to another display keeps its share of the screen. The
   // watcher waits for the move to settle, because resizing mid-drag fights the

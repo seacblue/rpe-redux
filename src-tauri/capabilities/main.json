@@ -2,8 +2,7 @@
   "identifier": "main",
   "description": "Local document editor",
   "windows": [
-    "main",
-    "performance-hud"
+    "main"
   ],
   "permissions": [
     "core:default",
@@ -37,6 +36,7 @@
     "core:window:allow-is-maximized",
     "core:window:allow-hide",
     "core:window:allow-show",
-    "core:window:allow-unminimize"
+    "core:window:allow-unminimize",
+    "core:window:allow-set-focus"
   ]
 }

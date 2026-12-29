@@ -1,150 +1,43 @@
 /** Owns the NoiseField GPU passes used by the editor preview. */
-import config from "./noiseField/config.json";
-import active from "./noiseField/composeActive.glsl?raw";
-import disabledCompose from "./noiseField/composeDisabled.glsl?raw";
-import edge from "./noiseField/edge.glsl?raw";
-import glow from "./noiseField/glow.glsl?raw";
-import glowExtract from "./noiseField/glowExtract.glsl?raw";
-import disabled from "./noiseField/disabled.glsl?raw";
-import ready from "./noiseField/ready.glsl?raw";
-import copy from "./noiseField/copy.glsl?raw";
-import touchMask from "./noiseField/touchMask.glsl?raw";
-import main from "./noiseField/main.glsl?raw";
-import blockNoise from "./noiseField/tex/BlockNoise1.png";
-import pointNoise from "./noiseField/tex/PointNoise.png";
-import fieldNoise from "./noiseField/tex/FD_Noise.png";
 import type { NoiseAreaSample } from "../../../../../../core/global/chart/noise/noiseRuntime.ts";
 import type { WebGlRenderBackend } from "../../../canvas/renderBackend.ts";
 import { tryCreateWebGl2Backend } from "../../../canvas/renderBackend.ts";
-import {
-  configureTextureSampling,
-  createCornerBuffer,
-  linkProgram,
-} from "../../../canvas/webgl.ts";
+import { createCornerBuffer } from "../../../canvas/webgl.ts";
 import { noiseMaskBitsForEntry, noiseThemeEntryBelongsToPass } from "./noiseGeometry.ts";
+import {
+  NOISE_FIELD_BLIT_FRAGMENT,
+  NOISE_FIELD_GEOMETRY_VERTEX,
+  NOISE_FIELD_IMAGE_SOURCES,
+  NOISE_FIELD_MASK_FRAGMENT,
+  NOISE_FIELD_MASK_SOLID,
+  NOISE_FIELD_PASS_PLANS,
+  NOISE_FIELD_QUAD_VERTEX,
+  NOISE_FIELD_SHADER_SOURCES,
+  NOISE_FIELD_THEME_COMPOSE,
+  NOISE_FIELD_THEME_DILATE,
+  NOISE_FIELD_THEME_SOLID,
+  parseNoiseFieldParameters,
+} from "./noiseFieldAssets.ts";
+import {
+  allocateNoiseFieldTarget,
+  clampNoiseFieldSize,
+  clearNoiseFieldTarget,
+  compileNoiseFieldProgram,
+  createNoiseFieldTargetSet,
+  deleteNoiseFieldTargets,
+  drawNoiseFieldGeometry,
+  type NoiseFieldProgram,
+  type NoiseFieldTarget,
+  type NoiseFieldTargetPair,
+  type NoiseFieldUniform,
+} from "./noiseFieldTargets.ts";
 
-/** GLSL sources keyed by their file name, consumed by `config.json` passes. */
-const sources: Record<string, string> = {
-  "composeActive.glsl": active,
-  "composeDisabled.glsl": disabledCompose,
-  "edge.glsl": edge,
-  "glow.glsl": glow,
-  "glowExtract.glsl": glowExtract,
-  "disabled.glsl": disabled,
-  "ready.glsl": ready,
-  "copy.glsl": copy,
-  "touchMask.glsl": touchMask,
-  "main.glsl": main,
-};
-const vertex = `#version 300 es
-in vec2 position; out highp vec2 uv;
-void main(){uv=position*.5+.5;gl_Position=vec4(position,0,1);}`;
-const geometryVertex = `#version 300 es
-in vec2 position;
-void main(){gl_Position=vec4(position,0,1);}`;
-const maskFragment =
-  "precision highp float; uniform float bitValue; void main(){gl_FragColor=vec4(bitValue,0,0,1);}";
-const maskSolid = "precision highp float; void main(){gl_FragColor=vec4(0.0);}";
-const themeSolid =
-  "precision highp float; uniform vec4 themeColor; void main(){gl_FragColor=themeColor;}";
-// The colour follows the same source displacement as the active mask. Empty
-// alpha means no owner; black RGB is a valid colour, not an empty pixel.
-const themeCompose = `precision highp float; varying highp vec2 uv;
-uniform sampler2D themeBaseRT; uniform sampler2D composeRT; uniform sampler2D blockNoise;
-uniform float time;
-void main(){
-  if(texture2D(composeRT,uv).r<=0.0001){gl_FragColor=vec4(0.0);return;}
-  vec2 dir=normalize(vec2(0.5)); vec2 perpendicular=vec2(-dir.y,dir.x);
-  float t=(time/20.0)*2.5899999141693115; vec2 p=uv*vec2(2.13,1.02);
-  float a=texture2D(blockNoise,p+dir*t).r-0.5;
-  float b=texture2D(blockNoise,p+perpendicular*t).r-0.5;
-  vec4 theme=texture2D(themeBaseRT,uv+(dir*a+perpendicular*b)*0.10000000149011612);
-  gl_FragColor=theme.a>0.5?theme:vec4(0.0);
-}`;
-// Propagate the nearest occupied colour. Equal-distance ties use the same
-// lexicographic RGB8 order as the theme dilation shader.
-const themeDilate = `precision highp float; varying highp vec2 uv;
-uniform sampler2D themeRT; uniform vec2 texelSize;
-bool greaterColor(vec3 a,vec3 b){float e=0.5/255.0;
- if(a.r>b.r+e)return true;if(b.r>a.r+e)return false;
- if(a.g>b.g+e)return true;if(b.g>a.g+e)return false;return a.b>b.b+e;}
-void consider(inout vec4 best,vec4 next){if(next.a>0.5&&(best.a<=0.5||greaterColor(next.rgb,best.rgb)))best=next;}
-void main(){vec4 best=texture2D(themeRT,uv);if(best.a>0.5){gl_FragColor=best;return;}
- for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)if(x!=0||y!=0)consider(best,texture2D(themeRT,uv+vec2(float(x),float(y))*texelSize));
- gl_FragColor=best;}`;
-const blit =
-  "precision highp float; varying highp vec2 uv; uniform sampler2D screenTexture; void main(){gl_FragColor=texture2D(screenTexture,uv);}";
 const quad = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
-/** Adds the GLSL ES 3.00 header and renames the fixed-function texture output. */
-const fragment = (source: string) =>
-  "#version 300 es\n" +
-  source
-    .replace(/^\s*#version[^\n]*\n/gm, "")
-    .replace(/\bvarying\b/g, "in")
-    .replace(/\btexture2D\b/g, "texture")
-    .replace(/\bgl_FragColor\b/g, "noiseOutput")
-    .replace(/(precision\s+\w+\s+float\s*;)/, "$1\nout vec4 noiseOutput;");
 
-type Uniform = number | readonly number[] | Float32Array;
-interface Program {
-  program: WebGLProgram;
-  position: number;
-  uniforms: Map<string, { location: WebGLUniformLocation | null; type: number }>;
-}
-interface Target {
-  texture: WebGLTexture;
-  framebuffer: WebGLFramebuffer;
-  width: number;
-  height: number;
-  size: [number, number];
-  texelSize: [number, number];
-  stencil?: WebGLRenderbuffer;
-}
-interface TargetSpec {
-  scaleX?: number;
-  scaleY?: number;
-  format?: string;
-  filter?: string;
-}
-interface PassSpec {
-  shader: string;
-  output: string;
-  inputs?: Record<string, string>;
-  constants?: Record<string, number | number[]>;
-}
-interface NoiseConfig {
-  targets: Record<string, TargetSpec>;
-  passes: PassSpec[];
-}
-interface TargetPair {
-  front: Target;
-  back: Target;
-}
-type NoiseColorMask = [boolean, boolean, boolean, boolean];
-interface NoisePassPlan {
-  shader: string;
-  outputName: string;
-  component: string | undefined;
-  inputs: readonly [string, string][];
-  constants: readonly [string, number | number[]][];
-  colorMask: NoiseColorMask | null;
-}
-
-/** Compile static NoiseField config into allocation-free frame pass metadata. */
-const noisePassPlans: readonly NoisePassPlan[] = (config as NoiseConfig).passes.map((pass) => {
-  const [outputName, component] = pass.output.split(".", 2);
-  const colorMask = component
-    ? (["r", "g", "b", "a"].map((channel) => channel === component) as NoiseColorMask)
-    : null;
-  return {
-    shader: pass.shader,
-    outputName,
-    component,
-    inputs: Object.entries(pass.inputs ?? {}) as [string, string][],
-    constants: Object.entries(pass.constants ?? {}) as [string, number | number[]][],
-    colorMask,
-  };
-});
+type Uniform = NoiseFieldUniform;
+type Program = NoiseFieldProgram;
+type Target = NoiseFieldTarget;
+type TargetPair = NoiseFieldTargetPair;
 
 /** One sampled noise area prepared for the GPU passes; `vertices` is its only geometry. */
 export interface NoiseMaskEntry {
@@ -160,9 +53,6 @@ export interface NoiseMaskEntry {
 export class NoiseFieldPipeline {
   private canvas = document.createElement("canvas");
   private backend: WebGlRenderBackend | null = null;
-  private get gl(): WebGL2RenderingContext | null {
-    return this.backend?.gl as WebGL2RenderingContext | null;
-  }
   private programs = new Map<string, Program>();
   private targets = new Map<string, TargetPair>();
   private resources: Target[] = [];
@@ -187,8 +77,13 @@ export class NoiseFieldPipeline {
   private height = 0;
   private ready = false;
   private failed = false;
+  private contextLost = false;
   private disposed = false;
+  private initEpoch = 0;
   private initialization: Promise<void> = Promise.resolve();
+  private loadAbort: AbortController | null = null;
+  private sceneStaging: HTMLCanvasElement | null = null;
+  private sceneStagingContext: CanvasRenderingContext2D | null = null;
   private readonly parameters = new Map<string, Uniform>();
   private readonly touchPoints = new Float32Array(128);
   private readonly themeColor = new Float32Array(4);
@@ -198,11 +93,8 @@ export class NoiseFieldPipeline {
   constructor(invalidate: () => void, onError: () => void = () => {}) {
     this.invalidate = invalidate;
     this.onError = onError;
-    for (const match of main.matchAll(
-      /uniform\s+(float|vec2|vec4)\s+(\w+)\s*;[^\r\n]*?\/\/\s*%([^%\r\n]+)%/g,
-    )) {
-      const values = match[3].split(",").map(Number);
-      this.parameters.set(match[2], values.length === 1 ? values[0] : values);
+    for (const [name, value] of parseNoiseFieldParameters()) {
+      this.parameters.set(name, value);
     }
     this.backend = tryCreateWebGl2Backend(
       this.canvas,
@@ -215,48 +107,170 @@ export class NoiseFieldPipeline {
         stencil: true,
       },
       {
-        onLost: () => this.fail(),
+        onLost: () => this.handleContextLost(),
+        onRestored: () => this.handleContextRestored(),
       },
     );
     if (!this.backend) {
+      this.canvas.width = 0;
+      this.canvas.height = 0;
       this.fail();
       return;
     }
     try {
-      const gl = this.context();
-      this.quadBuffer = createCornerBuffer(gl, quad);
-      this.geometryBuffer = gl.createBuffer();
-      if (this.geometryBuffer) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.geometryBuffer);
-        gl.bufferData(gl.ARRAY_BUFFER, this.geometryVertices.byteLength, gl.STREAM_DRAW);
-      }
-      for (const [name, source] of Object.entries({
-        ...sources,
-        "@mask": maskFragment,
-        "@maskSolid": maskSolid,
-        "@themeSolid": themeSolid,
-        "@themeCompose": themeCompose,
-        "@themeDilate": themeDilate,
-        "@blit": blit,
-      })) {
-        this.programs.set(
-          name,
-          this.compile(
-            source,
-            name === "@maskSolid" || name === "@themeSolid" ? geometryVertex : vertex,
-          ),
-        );
-      }
-      this.initialization = this.loadImages();
+      this.initializeGpuResources();
     } catch (error) {
+      this.abortImageLoad();
+      this.releaseCurrentGpuObjects();
+      this.resetGpuHandleRefs();
+      this.backend?.dispose({ releaseContext: true });
+      this.backend = null;
+      this.canvas.width = 0;
+      this.canvas.height = 0;
       this.fail();
       console.error("NoiseField initialization failed", error);
     }
   }
+  /** True once all shader programs and noise textures are ready on a live WebGL2 context. */
+  get isReady(): boolean {
+    return this.ready && !this.failed && !this.contextLost && !this.disposed;
+  }
+  /** True when GPU initialization or a pass failed outside recoverable context loss. */
+  get isFailed(): boolean {
+    return this.failed;
+  }
+  /** True while the backing WebGL2 context is lost and awaiting restore. */
+  get isContextLost(): boolean {
+    return this.contextLost;
+  }
   /** Wait until the GPU resources are available for deterministic frame sampling. */
   async whenReady(): Promise<boolean> {
     await this.initialization;
-    return this.ready && !this.failed && !this.disposed;
+    return this.isReady;
+  }
+  /** Abort any in-flight noise texture fetches. */
+  private abortImageLoad(): void {
+    if (this.loadAbort) {
+      this.loadAbort.abort();
+      this.loadAbort = null;
+    }
+  }
+  /** Delete a list of allocated GPU targets on a live context. */
+  private deleteGpuTargets(gl: WebGL2RenderingContext, targets: Iterable<Target>): void {
+    deleteNoiseFieldTargets(gl, targets);
+  }
+  /** Delete all GPU objects currently tracked by this pipeline when the context is usable. */
+  private releaseCurrentGpuObjects(): void {
+    const gl = this.backend?.isUsable() ? (this.backend.gl as WebGL2RenderingContext) : null;
+    if (!gl) {
+      return;
+    }
+    this.deleteGpuTargets(gl, this.resources);
+    for (const program of this.programs.values()) {
+      gl.deleteProgram(program.program);
+    }
+    if (this.quadBuffer) {
+      gl.deleteBuffer(this.quadBuffer);
+    }
+    if (this.geometryBuffer) {
+      gl.deleteBuffer(this.geometryBuffer);
+    }
+  }
+  /** Release the optional 2D staging canvas used when a scene exceeds MAX_TEXTURE_SIZE. */
+  private clearSceneStaging(): void {
+    if (this.sceneStaging) {
+      this.sceneStaging.width = 0;
+      this.sceneStaging.height = 0;
+    }
+    this.sceneStaging = null;
+    this.sceneStagingContext = null;
+  }
+  /** Clear all JS-side GL resource references without calling `gl.delete*`. */
+  private resetGpuHandleRefs(): void {
+    this.programs.clear();
+    this.targets.clear();
+    this.resources = [];
+    this.images.clear();
+    this.quadBuffer = null;
+    this.geometryBuffer = null;
+    this.screen = null;
+    this.mask = null;
+    this.themeBase = null;
+    this.themeSeed = null;
+    this.themeEffects = null;
+    this.width = 0;
+    this.height = 0;
+    this.ready = false;
+  }
+  /** Compile programs, allocate geometry buffers, and kick off noise texture uploads. */
+  private initializeGpuResources(): void {
+    this.resetGpuHandleRefs();
+    const gl = this.context();
+    this.quadBuffer = createCornerBuffer(gl, quad);
+    this.geometryBuffer = gl.createBuffer();
+    if (this.geometryBuffer) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.geometryBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, this.geometryVertices.byteLength, gl.STREAM_DRAW);
+    }
+    for (const [name, source] of Object.entries({
+      ...NOISE_FIELD_SHADER_SOURCES,
+      "@mask": NOISE_FIELD_MASK_FRAGMENT,
+      "@maskSolid": NOISE_FIELD_MASK_SOLID,
+      "@themeSolid": NOISE_FIELD_THEME_SOLID,
+      "@themeCompose": NOISE_FIELD_THEME_COMPOSE,
+      "@themeDilate": NOISE_FIELD_THEME_DILATE,
+      "@blit": NOISE_FIELD_BLIT_FRAGMENT,
+    })) {
+      this.programs.set(
+        name,
+        this.compile(
+          source,
+          name === "@maskSolid" || name === "@themeSolid"
+            ? NOISE_FIELD_GEOMETRY_VERTEX
+            : NOISE_FIELD_QUAD_VERTEX,
+        ),
+      );
+    }
+    this.initialization = this.loadImages(++this.initEpoch);
+  }
+  /** Release lost GPU handle references cleanly without deleting dead GL objects. */
+  private handleContextLost(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.initEpoch += 1;
+    this.abortImageLoad();
+    this.contextLost = true;
+    this.resetGpuHandleRefs();
+    this.invalidate();
+  }
+  /** Recompile shaders and reload noise textures once the host restores the GL context. */
+  private handleContextRestored(): void {
+    if (this.disposed || !this.backend?.isUsable()) {
+      return;
+    }
+    this.contextLost = false;
+    this.failed = false;
+    try {
+      this.initializeGpuResources();
+    } catch (error) {
+      if (!this.backend?.isUsable()) {
+        this.handleContextLost();
+        return;
+      }
+      this.abortImageLoad();
+      this.releaseCurrentGpuObjects();
+      this.resetGpuHandleRefs();
+      this.backend?.dispose({ releaseContext: true });
+      this.backend = null;
+      this.canvas.width = 0;
+      this.canvas.height = 0;
+      this.fail();
+      console.error("NoiseField restore failed", error);
+    }
+    if (!this.disposed) {
+      this.invalidate();
+    }
   }
   /** Marks the pipeline failed once and notifies the host. */
   private fail(): void {
@@ -273,112 +287,131 @@ export class NoiseFieldPipeline {
     return this.backend.gl as WebGL2RenderingContext;
   }
   /** Compiles and links one program, throwing with the GL log on failure. */
-  private compile(source: string, vertexSource = vertex): Program {
-    const gl = this.context();
-    const program = linkProgram(gl, vertexSource, fragment(source));
-    const uniforms = new Map<string, { location: WebGLUniformLocation | null; type: number }>();
-    for (let i = 0; i < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); i++) {
-      const info = gl.getActiveUniform(program, i);
-      if (info) {
-        uniforms.set(info.name.replace(/\[0\]$/, ""), {
-          location: gl.getUniformLocation(program, info.name),
-          type: info.type,
-        });
-      }
-    }
-    return { program, uniforms, position: gl.getAttribLocation(program, "position") };
+  private compile(source: string, vertexSource = NOISE_FIELD_QUAD_VERTEX): Program {
+    return compileNoiseFieldProgram(this.context(), vertexSource, source);
   }
   /** Allocates a cleared texture and framebuffer pair of the requested format. */
-  private target(width: number, height: number, format = "rgba8", filter = "nearest"): Target {
-    const gl = this.context(),
-      texture = gl.createTexture(),
-      framebuffer = gl.createFramebuffer();
-    if (!texture || !framebuffer) {
-      throw new Error("Cannot allocate NoiseField target");
-    }
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    const [internal, channels] =
-      format === "r8" ? [gl.R8, gl.RED] : format === "rg8" ? [gl.RG8, gl.RG] : [gl.RGBA8, gl.RGBA];
-    gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, channels, gl.UNSIGNED_BYTE, null);
-    configureTextureSampling(gl, filter === "linear" ? gl.LINEAR : gl.NEAREST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-      throw new Error("Incomplete NoiseField framebuffer");
-    }
-    const target: Target = {
-      texture,
-      framebuffer,
+  private target(
+    width: number,
+    height: number,
+    format = "rgba8",
+    filter = "nearest",
+    sink: Target[] = this.resources,
+  ): Target {
+    return allocateNoiseFieldTarget(
+      this.context(),
+      () => this.backend?.isUsable() === true,
       width,
       height,
-      size: [width, height],
-      texelSize: [1 / width, 1 / height],
-    };
-    this.resources.push(target);
-    this.clear(target);
-    return target;
+      format,
+      filter,
+      sink,
+    );
   }
   /** Fetches the three noise textures and uploads them as GL targets. */
-  private async loadImages(): Promise<void> {
+  private async loadImages(epoch: number): Promise<void> {
+    this.abortImageLoad();
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    this.loadAbort = controller;
+    const stale = (): boolean =>
+      this.disposed ||
+      this.failed ||
+      this.contextLost ||
+      epoch !== this.initEpoch ||
+      controller?.signal.aborted === true;
     try {
-      const imageSources = [
-        ["blockNoise", blockNoise, true],
-        ["pointNoise", pointNoise, false],
-        ["fieldNoise", fieldNoise, true],
-      ] as const;
       await Promise.all(
-        imageSources.map(async ([name, url, mirror]) => {
-          const response = await fetch(url);
+        NOISE_FIELD_IMAGE_SOURCES.map(async ([name, url, mirror]) => {
+          const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+          if (stale()) {
+            return;
+          }
           if (!response.ok) {
             throw new Error(`Texture load failed: ${name}`);
           }
-          const bitmap = await createImageBitmap(await response.blob(), {
+          const blob = await response.blob();
+          if (stale()) {
+            return;
+          }
+          const bitmap = await createImageBitmap(blob, {
             premultiplyAlpha: "none",
             colorSpaceConversion: "none",
             imageOrientation: "flipY",
           });
-          if (this.disposed || this.failed) {
+          try {
+            if (stale()) {
+              return;
+            }
+            const gl = this.context();
+            const allocated: Target[] = [];
+            const target = this.target(bitmap.width, bitmap.height, "rgba8", "nearest", allocated);
+            try {
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindTexture(gl.TEXTURE_2D, target.texture);
+              gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+              gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+              gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+              gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+              gl.texParameteri(
+                gl.TEXTURE_2D,
+                gl.TEXTURE_WRAP_S,
+                mirror ? gl.MIRRORED_REPEAT : gl.REPEAT,
+              );
+              gl.texParameteri(
+                gl.TEXTURE_2D,
+                gl.TEXTURE_WRAP_T,
+                mirror ? gl.MIRRORED_REPEAT : gl.REPEAT,
+              );
+            } catch (uploadError) {
+              if (this.backend?.isUsable()) {
+                this.deleteGpuTargets(gl, allocated);
+              }
+              throw uploadError;
+            }
+            if (stale()) {
+              if (this.backend?.isUsable()) {
+                this.deleteGpuTargets(gl, allocated);
+              }
+              return;
+            }
+            this.resources.push(target);
+            this.images.set(name, target);
+          } finally {
             bitmap.close();
-            return;
           }
-          const gl = this.context(),
-            target = this.target(bitmap.width, bitmap.height);
-          gl.bindTexture(gl.TEXTURE_2D, target.texture);
-          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-          gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-          bitmap.close();
-          gl.texParameteri(
-            gl.TEXTURE_2D,
-            gl.TEXTURE_WRAP_S,
-            mirror ? gl.MIRRORED_REPEAT : gl.REPEAT,
-          );
-          gl.texParameteri(
-            gl.TEXTURE_2D,
-            gl.TEXTURE_WRAP_T,
-            mirror ? gl.MIRRORED_REPEAT : gl.REPEAT,
-          );
-          this.images.set(name, target);
         }),
       );
-      if (!this.disposed && !this.failed) {
+      if (!stale()) {
         this.ready = true;
         this.invalidate();
       }
     } catch (error) {
+      const wasAborted = controller?.signal.aborted === true;
+      if (this.loadAbort === controller) {
+        controller?.abort();
+        this.loadAbort = null;
+      }
+      if (this.disposed || this.contextLost || epoch !== this.initEpoch || wasAborted) {
+        return;
+      }
+      if (!this.backend?.isUsable()) {
+        this.handleContextLost();
+        return;
+      }
       this.fail();
       console.error("NoiseField texture loading failed", error);
-      this.invalidate();
+      if (!this.disposed) {
+        this.invalidate();
+      }
+    } finally {
+      if (this.loadAbort === controller) {
+        this.loadAbort = null;
+      }
     }
   }
   /** Clears a target framebuffer to transparent black. */
   private clear(target: Target): void {
-    const gl = this.context();
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
-    gl.colorMask(true, true, true, true);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    clearNoiseFieldTarget(this.context(), target);
   }
   /** Draw the shared fullscreen quad with the currently bound program. */
   private drawQuad(): void {
@@ -447,66 +480,34 @@ export class NoiseFieldPipeline {
     this.drawQuad();
   }
   /** Rebuilds every size-dependent target when the scene size changes. */
-  private resize(width: number, height: number): void {
+  private resize(requestedWidth: number, requestedHeight: number): void {
+    const gl = this.context();
+    const [width, height] = clampNoiseFieldSize(gl, requestedWidth, requestedHeight);
     if (this.width === width && this.height === height && this.screen) {
       return;
     }
-    const gl = this.context();
+    const next = createNoiseFieldTargetSet(
+      gl,
+      () => this.backend?.isUsable() === true,
+      width,
+      height,
+    );
     const images = new Set(this.images.values());
-    for (const target of this.resources) {
-      if (images.has(target)) {
-        continue;
-      }
-      gl.deleteTexture(target.texture);
-      gl.deleteFramebuffer(target.framebuffer);
-      if (target.stencil) {
-        gl.deleteRenderbuffer(target.stencil);
-      }
+    const obsoleteTargets = this.resources.filter((target) => !images.has(target));
+    if (this.backend?.isUsable()) {
+      this.deleteGpuTargets(gl, obsoleteTargets);
     }
-    this.resources = [...this.images.values()];
-    this.targets.clear();
-    this.width = width;
-    this.height = height;
+    this.resources = [...this.images.values(), ...next.allocated];
+    this.targets = next.targets;
+    this.screen = next.screen;
+    this.mask = next.mask;
+    this.themeBase = next.themeBase;
+    this.themeSeed = next.themeSeed;
+    this.themeEffects = next.themeEffects;
+    this.width = next.width;
+    this.height = next.height;
     this.canvas.width = width;
     this.canvas.height = height;
-    this.screen = [
-      this.target(width, height, "rgba8", "linear"),
-      this.target(width, height, "rgba8", "linear"),
-    ];
-    for (const [name, spec] of Object.entries((config as NoiseConfig).targets)) {
-      const w = Math.max(1, Math.floor(width * (spec.scaleX ?? 1))),
-        h = Math.max(1, Math.floor(height * (spec.scaleY ?? 1)));
-      this.targets.set(name, {
-        front: this.target(w, h, spec.format, spec.filter),
-        back: this.target(w, h, spec.format, spec.filter),
-      });
-    }
-    this.mask = this.target(
-      Math.max(1, Math.floor(width / 8)),
-      Math.max(1, Math.floor(height / 8)),
-      "r8",
-    );
-    gl.bindFramebuffer(gl.FRAMEBUFFER, this.mask.framebuffer);
-    const stencil = gl.createRenderbuffer();
-    if (!stencil) {
-      throw new Error("Cannot allocate stencil");
-    }
-    this.mask.stencil = stencil;
-    gl.bindRenderbuffer(gl.RENDERBUFFER, stencil);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.STENCIL_INDEX8, this.mask.width, this.mask.height);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.STENCIL_ATTACHMENT, gl.RENDERBUFFER, stencil);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-      throw new Error("Incomplete NoiseField stencil");
-    }
-    this.themeBase = this.target(this.mask.width, this.mask.height);
-    this.themeSeed = this.target(
-      Math.max(1, Math.floor(width / 4)),
-      Math.max(1, Math.floor(height / 4)),
-    );
-    this.themeEffects = [
-      this.target(Math.max(1, Math.floor(width / 4)), Math.max(1, Math.floor(height / 4))),
-      this.target(Math.max(1, Math.floor(width / 4)), Math.max(1, Math.floor(height / 4))),
-    ];
   }
   /** Rasterise theme owners into the same low-resolution grid as the mask. */
   private themeGeometry(entries: readonly NoiseMaskEntry[], fallback: readonly number[]): void {
@@ -548,30 +549,7 @@ export class NoiseFieldPipeline {
   }
   /** Draw the entry's quad as two triangles into the currently bound geometry program. */
   private drawGeometry(entry: NoiseMaskEntry): void {
-    const [a, b, c, d] = entry.vertices;
-    if (!a || !b || !c || !d) {
-      return;
-    }
-    const area = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x);
-    if (Math.abs(area) < 1e-12) {
-      return;
-    }
-    const gl = this.context();
-    const vertices = this.geometryVertices;
-    vertices[0] = a.x;
-    vertices[1] = a.y;
-    vertices[2] = b.x;
-    vertices[3] = b.y;
-    vertices[4] = c.x;
-    vertices[5] = c.y;
-    vertices[6] = a.x;
-    vertices[7] = a.y;
-    vertices[8] = c.x;
-    vertices[9] = c.y;
-    vertices[10] = d.x;
-    vertices[11] = d.y;
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    drawNoiseFieldGeometry(this.context(), this.geometryVertices, entry.vertices);
   }
   /** Displace the body colour and grow its edge/glow ownership field. */
   private composeTheme(seconds: number): Target | undefined {
@@ -664,7 +642,7 @@ export class NoiseFieldPipeline {
     entries: readonly NoiseMaskEntry[],
     seconds: number,
   ): HTMLCanvasElement | null {
-    if (!this.ready || this.failed || this.disposed || !scene.width || !scene.height) {
+    if (!this.isReady || !scene.width || !scene.height) {
       return null;
     }
     try {
@@ -680,12 +658,39 @@ export class NoiseFieldPipeline {
         return null;
       }
       let [screen, other] = this.screen;
+      let uploadSource: HTMLCanvasElement = scene;
+      if (scene.width !== this.width || scene.height !== this.height) {
+        let staging = this.sceneStaging;
+        if (!staging) {
+          staging = document.createElement("canvas");
+          this.sceneStaging = staging;
+        }
+        if (staging.width !== this.width || staging.height !== this.height) {
+          staging.width = this.width;
+          staging.height = this.height;
+        }
+        let stagingContext = this.sceneStagingContext;
+        if (!stagingContext) {
+          stagingContext = staging.getContext("2d");
+          this.sceneStagingContext = stagingContext;
+        }
+        if (!stagingContext) {
+          throw new Error("NoiseField staging canvas unavailable");
+        }
+        stagingContext.clearRect(0, 0, this.width, this.height);
+        stagingContext.drawImage(scene, 0, 0, this.width, this.height);
+        uploadSource = staging;
+      }
+      gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, screen.texture);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, scene);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      try {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, uploadSource);
+      } finally {
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      }
       this.geometry(entries);
       for (const pair of this.targets.values()) {
         this.clear(pair.front);
@@ -709,7 +714,7 @@ export class NoiseFieldPipeline {
         this.themeGeometry(entries, defaultColor);
       }
       let themeEffect = this.themeEffects?.[0];
-      for (const pass of noisePassPlans) {
+      for (const pass of NOISE_FIELD_PASS_PLANS) {
         const pair = this.targets.get(pass.outputName),
           output = pair ? pair.back : other;
         if (pass.component && pair) {
@@ -764,36 +769,29 @@ export class NoiseFieldPipeline {
       gl.flush();
       return this.canvas;
     } catch (error) {
+      if (!this.backend?.isUsable()) {
+        this.handleContextLost();
+        return null;
+      }
       this.fail();
       console.error("NoiseField render failed", error);
+      if (!this.disposed) {
+        this.invalidate();
+      }
       return null;
     }
   }
   /** Release programs, render targets and image textures when the preview is disposed. */
   dispose(): void {
     this.disposed = true;
-    const gl = this.gl;
-    if (!gl) {
-      this.backend?.dispose();
-      return;
-    }
-    for (const target of this.resources) {
-      gl.deleteTexture(target.texture);
-      gl.deleteFramebuffer(target.framebuffer);
-      if (target.stencil) {
-        gl.deleteRenderbuffer(target.stencil);
-      }
-    }
-    for (const program of this.programs.values()) {
-      gl.deleteProgram(program.program);
-    }
-    gl.deleteBuffer(this.quadBuffer);
-    gl.deleteBuffer(this.geometryBuffer);
-    this.resources = [];
-    this.targets.clear();
-    this.images.clear();
-    this.programs.clear();
-    this.backend?.dispose();
+    this.initEpoch += 1;
+    this.abortImageLoad();
+    this.releaseCurrentGpuObjects();
+    this.resetGpuHandleRefs();
+    this.clearSceneStaging();
+    this.backend?.dispose({ releaseContext: true });
     this.backend = null;
+    this.canvas.width = 0;
+    this.canvas.height = 0;
   }
 }

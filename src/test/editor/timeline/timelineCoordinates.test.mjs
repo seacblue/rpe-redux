@@ -2,12 +2,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  clampExclusiveTimelineWidth,
   clampMultiLineWindowWidth,
   clampNoteHorizontal,
   createNotePanelProjection,
   createVerticalBeatProjection,
+  EXCLUSIVE_TIMELINE_WIDTH_MIN,
   MULTI_LINE_WINDOW_WIDTH_DEFAULT,
   multiLineWidthRatio,
+  NOTE_TIMELINE_CAMERA_X_LIMIT,
+  normalizeNoteTimelineCameraX,
   noteHorizontal,
   panelGap,
   panelStride,
@@ -134,4 +138,29 @@ test("a smaller window scale widens the windows", () => {
   assert.ok(multiLineWidthRatio(0.5, gapRatio) < multiLineWidthRatio(1, gapRatio));
   assert.ok(Math.abs(multiLineWidthRatio(1, gapRatio) - 1 / 1.875) < 1e-12);
   assert.ok(multiLineWidthRatio(0.01, gapRatio) < 0.01);
+});
+
+test("exclusive timeline width clamps to the readable minimum and valid range", () => {
+  assert.equal(clampExclusiveTimelineWidth(0), EXCLUSIVE_TIMELINE_WIDTH_MIN);
+  assert.equal(clampExclusiveTimelineWidth(-20), EXCLUSIVE_TIMELINE_WIDTH_MIN);
+  assert.equal(clampExclusiveTimelineWidth(150), 100);
+  assert.equal(clampExclusiveTimelineWidth(Number.NaN), 75);
+});
+
+test("note camera normalization rejects non-finite values and bounds extreme offsets", () => {
+  assert.equal(normalizeNoteTimelineCameraX(undefined), 0);
+  assert.equal(normalizeNoteTimelineCameraX("undefined"), 0);
+  assert.equal(normalizeNoteTimelineCameraX(Number.NaN), 0);
+  assert.equal(normalizeNoteTimelineCameraX(Number.POSITIVE_INFINITY), 0);
+  assert.equal(normalizeNoteTimelineCameraX(Number.NEGATIVE_INFINITY), 0);
+  assert.equal(normalizeNoteTimelineCameraX(1e20), NOTE_TIMELINE_CAMERA_X_LIMIT);
+  assert.equal(normalizeNoteTimelineCameraX(-1e20), -NOTE_TIMELINE_CAMERA_X_LIMIT);
+  assert.equal(normalizeNoteTimelineCameraX(150), 150);
+
+  const layout = { active: false, count: 1 };
+  assert.equal(
+    noteHorizontal(0, Number.NaN, 0, 100, 0, 100, layout, 0),
+    noteHorizontal(0, 0, 0, 100, 0, 100, layout, 0),
+  );
+  assert.equal(clampNoteHorizontal(Number.NaN, 24, 100, 0, layout, 0), null);
 });

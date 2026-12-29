@@ -99,7 +99,7 @@ export class ShaderCompositeRenderDevice implements RenderDevice<ShaderComposite
   }
 
   /** Release the pipeline resources owned by this device. */
-  dispose(): void {
-    this.pipeline.dispose();
+  dispose(options?: { readonly releaseContext?: boolean }): void {
+    this.pipeline.dispose(options);
   }
 }

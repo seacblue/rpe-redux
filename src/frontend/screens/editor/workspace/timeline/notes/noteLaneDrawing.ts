@@ -11,6 +11,7 @@ import {
   NOTE_X_MAX,
   NOTE_X_MIN,
   NOTE_X_SPAN,
+  normalizeNoteTimelineCameraX,
 } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
 import type { TimelineNoteDrawingReceiver } from "../drawing/timelineReceiver.ts";
 import { nearestPixelGuidePosition, strokeVerticalGuide } from "../drawing/timelineHoverGuides.ts";
@@ -56,8 +57,9 @@ function noteLaneLayerKey(
   const panelStride = receiver.viewport.panelStride(width, "notes");
   const panelOffset = receiver.viewport.multiLineViewportOffset(width, "notes");
   const [firstPanel, lastPanel] = receiver.viewport.visiblePanelRange(width, "notes");
-  const targetLines = receiver.getSession().targetLineIndices;
-  const cameraX = receiver.viewport.cameraX ?? 0;
+  const session = receiver.getSession();
+  const targetLines = session.targetLineIndices;
+  const cameraX = normalizeNoteTimelineCameraX(receiver.viewport.cameraX);
   const pointer =
     receiver.gestures.hoverArea === "notes" && receiver.gestures.cursor
       ? `${receiver.gestures.cursor.x},${receiver.gestures.cursor.y}`
@@ -78,6 +80,7 @@ function noteLaneLayerKey(
     firstPanel,
     lastPanel,
     cameraX,
+    session.notesMode,
     targetLines.join(","),
     pointer,
     receiver.appearance.hoverGuidesEnabled,
@@ -107,10 +110,10 @@ function drawNoteLanesInto(
   const targetLines = receiver.getSession().targetLineIndices;
   const mergedNotes = receiver.getSession().notesMode === "multi_merged";
   const [firstPanel, lastPanel] = receiver.viewport.visiblePanelRange(width, "notes");
-  const cameraX = receiver.viewport.cameraX ?? 0;
+  const cameraX = normalizeNoteTimelineCameraX(receiver.viewport.cameraX);
   const hover =
     (receiver.appearance.hoverGuidesEnabled !== false ||
-      receiver.appearance.nearbyGuidesOnly !== false) &&
+      receiver.appearance.nearbyGuidesOnly === true) &&
     receiver.gestures.hoverArea === "notes" &&
     receiver.gestures.cursor
       ? (() => {

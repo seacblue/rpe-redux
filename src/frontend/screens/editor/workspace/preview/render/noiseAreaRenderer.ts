@@ -29,6 +29,42 @@ interface MutableNoiseMaskEntry extends Omit<NoiseMaskEntry, "vertices"> {
   vertices: { x: number; y: number }[];
 }
 
+/** Bounded NoiseField GPU pipeline recovery attempts between document clears. */
+const MAX_PIPELINE_RECOVERY_ATTEMPTS = 3;
+/** Minimum interval between automatic GPU pipeline rebuild attempts, in milliseconds. */
+const PIPELINE_RECOVERY_COOLDOWN_MS = 1000;
+/** Grace period allowing an existing context to restore in place before rebuilding, in ms. */
+const CONTEXT_RESTORE_GRACE_MS = 1500;
+/** Stable GPU rendering duration required before resetting recovery attempts, in ms. */
+const PIPELINE_STABLE_RESET_MS = 5000;
+
+/** Optional per-frame policy overrides for `NoiseAreaRenderer.draw()`. */
+export interface NoiseAreaDrawOptions {
+  /** Allow 2D Canvas fallback when detailed GPU noise is unavailable; defaults to true. */
+  readonly allowFallback?: boolean;
+  /** Caller-owned device pixel ratio used to size the offscreen composition surface. */
+  readonly pixelRatio?: number;
+}
+
+/** Minimal NoiseField GPU pipeline contract consumed by `NoiseAreaRenderer`. */
+export interface NoiseFieldPipelineLike {
+  readonly isFailed: boolean;
+  readonly isContextLost: boolean;
+  whenReady(): Promise<boolean>;
+  render(
+    scene: HTMLCanvasElement,
+    entries: readonly NoiseMaskEntry[],
+    seconds: number,
+  ): HTMLCanvasElement | null;
+  dispose(): void;
+}
+
+/** Factory building one `NoiseFieldPipelineLike` instance for detailed rendering. */
+export type NoiseFieldPipelineFactory = (
+  invalidate: () => void,
+  onError: () => void,
+) => NoiseFieldPipelineLike;
+
 /** Create one reusable GPU-entry shell; its point arrays are filled per frame. */
 function createMaskEntry(): MutableNoiseMaskEntry {
   return { state: "hidden", invert: false, vertices: [] };
@@ -42,21 +78,34 @@ function drawViewportSlice(
   width: number,
   height: number,
 ): void {
+  if (!(source.width > 0) || !(source.height > 0) || !(width > 0) || !(height > 0)) {
+    return;
+  }
   const slice = noiseSourceSlice(source, frame, fallbackRatio);
+  if (!(slice.width > 0) || !(slice.height > 0)) {
+    return;
+  }
   destination.drawImage(source, slice.x, slice.y, slice.width, slice.height, 0, 0, width, height);
 }
 
 /** Maintains reusable viewport-sized surfaces and the optional NoiseField pipeline. */
 export class NoiseAreaRenderer {
   private readonly scene = document.createElement("canvas");
-  private readonly sceneContext = this.scene.getContext("2d");
+  private sceneContext: CanvasRenderingContext2D | null = this.scene.getContext("2d");
   private readonly surfaces = new Map<string, HTMLCanvasElement>();
   private readonly surfaceContexts = new Map<string, CanvasRenderingContext2D>();
   private runtimes = new WeakMap<
     BlockArea,
     { tempo: TempoSource; aspect: number; runtime: NoiseAreaRuntime }
   >();
-  private pipeline: NoiseFieldPipeline | null = null;
+  private pipeline: NoiseFieldPipelineLike | null = null;
+  private recoveryAttempts = 0;
+  private nextRecoveryAt = 0;
+  private contextLostSince: number | null = null;
+  private stableSince: number | null = null;
+  private recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+  private recoveryTimerDueAt = 0;
+  private disposed = false;
   private readonly lineAreas = new WeakMap<
     JudgeLine,
     { chart: object; bpm: object; area: BlockArea }
@@ -68,15 +117,94 @@ export class NoiseAreaRenderer {
   private readonly simpleGroups: [NoiseMaskEntry[], NoiseMaskEntry[]] = [[], []];
   private readonly invalidate: () => void;
   private readonly onError: () => void;
-  /** Creates the renderer; `invalidate` requests a repaint and `onError` reports GPU failure. */
-  constructor(invalidate: () => void, onError: () => void = () => {}) {
+  private readonly createPipeline: NoiseFieldPipelineFactory;
+  /**
+   * Creates the renderer; `invalidate` requests a repaint and `onError` reports GPU failure.
+   * `createPipeline` lets tests inject a lightweight NoiseField pipeline stub.
+   */
+  constructor(
+    invalidate: () => void,
+    onError: () => void = () => {},
+    createPipeline: NoiseFieldPipelineFactory = (invalidatePipeline, onPipelineError) =>
+      new NoiseFieldPipeline(invalidatePipeline, onPipelineError),
+  ) {
     this.invalidate = invalidate;
     this.onError = onError;
+    this.createPipeline = createPipeline;
+  }
+  /** Cancel any scheduled recovery invalidation timer. */
+  private cancelRecoveryTimer(): void {
+    if (this.recoveryTimer !== null) {
+      clearTimeout(this.recoveryTimer);
+      this.recoveryTimer = null;
+    }
+    this.recoveryTimerDueAt = 0;
+  }
+  /** Schedule one invalidation at `targetAt` without starving behind frequent repaints. */
+  private scheduleRecoveryAt(targetAt: number, now: number): void {
+    if (this.disposed) {
+      return;
+    }
+    if (this.recoveryTimer !== null && this.recoveryTimerDueAt <= targetAt) {
+      return;
+    }
+    this.cancelRecoveryTimer();
+    const delay = Math.max(1, Math.ceil(targetAt - now));
+    this.recoveryTimerDueAt = targetAt;
+    this.recoveryTimer = setTimeout(() => {
+      this.recoveryTimer = null;
+      this.recoveryTimerDueAt = 0;
+      if (!this.disposed) {
+        this.invalidate();
+      }
+    }, delay);
+  }
+  /** Create a pipeline whose callbacks ignore disposed or superseded instances. */
+  private buildPipeline(): NoiseFieldPipelineLike {
+    let created: NoiseFieldPipelineLike | null = null;
+    let constructing = true;
+    try {
+      const pipeline = this.createPipeline(
+        () => {
+          if (!this.disposed && (constructing || this.pipeline === created)) {
+            this.invalidate();
+          }
+        },
+        () => {
+          if (!this.disposed && (constructing || this.pipeline === created)) {
+            this.onError();
+          }
+        },
+      );
+      created = pipeline;
+      return pipeline;
+    } finally {
+      constructing = false;
+    }
   }
   /** Initialize detailed noise before an offline render reaches its first area. */
   async prepare(): Promise<boolean> {
-    this.pipeline ??= new NoiseFieldPipeline(this.invalidate, this.onError);
-    return this.pipeline.whenReady();
+    if (this.disposed) {
+      return false;
+    }
+    if (this.pipeline && (this.pipeline.isFailed || this.pipeline.isContextLost)) {
+      this.cancelRecoveryTimer();
+      this.contextLostSince = null;
+      this.stableSince = null;
+      this.pipeline.dispose();
+      this.pipeline = null;
+    }
+    let pipeline = this.pipeline;
+    if (!pipeline) {
+      pipeline = this.buildPipeline();
+      if (this.disposed) {
+        pipeline.dispose();
+        return false;
+      }
+      this.pipeline = pipeline;
+    }
+    const ready = await pipeline.whenReady();
+    return ready && !this.disposed && this.pipeline === pipeline;
   }
   /** Returns a cleared scratch context for `name`, resizing it when needed. */
   private layer(name: string, width: number, height: number): CanvasRenderingContext2D {
@@ -158,7 +286,10 @@ export class NoiseAreaRenderer {
     width: number,
     height: number,
     seconds: number,
-  ): void {
+  ): boolean {
+    if (typeof Path2D !== "function") {
+      return false;
+    }
     const overlay = this.layer("overlay", width, height);
     partitionNoiseMaskEntries(entries, this.simpleGroups);
     for (let activeIndex = 0; activeIndex < 2; activeIndex++) {
@@ -216,6 +347,7 @@ export class NoiseAreaRenderer {
       overlay.drawImage(material.canvas, 0, 0);
     }
     this.sceneContext?.drawImage(overlay.canvas, 0, 0);
+    return true;
   }
   /** Paints a merged scene into the primary canvas and returns whether notes were merged. */
   draw(
@@ -224,7 +356,11 @@ export class NoiseAreaRenderer {
     notes: HTMLCanvasElement | null,
     detailed: boolean,
     prepareNotes?: () => HTMLCanvasElement | null,
+    options?: NoiseAreaDrawOptions,
   ): boolean {
+    if (this.disposed) {
+      return false;
+    }
     const areas = this.areaSources;
     areas.length = 0;
     for (const area of frame.chart.blockAreaList ?? []) {
@@ -319,7 +455,11 @@ export class NoiseAreaRenderer {
     if (!entries.length) {
       return false;
     }
-    const ratio = canvasPixelRatio(),
+    const allowFallback = options?.allowFallback !== false;
+    const ratio =
+        options?.pixelRatio !== undefined
+          ? canvasPixelRatio(options.pixelRatio)
+          : canvasPixelRatio(),
       width = Math.max(1, Math.round(frame.viewport.width * ratio)),
       height = Math.max(1, Math.round(frame.viewport.height * ratio));
     if (this.scene.width !== width || this.scene.height !== height) {
@@ -338,35 +478,158 @@ export class NoiseAreaRenderer {
       drawViewportSlice(scene, preparedNotes, frame, ratio, width, height);
     }
     let rendered: HTMLCanvasElement | null = null;
+    let detailedReadyPending = false;
     if (detailed) {
-      this.pipeline ??= new NoiseFieldPipeline(this.invalidate, this.onError);
+      const now = performance.now();
+      if (this.pipeline) {
+        if (this.pipeline.isContextLost && !this.pipeline.isFailed) {
+          this.stableSince = null;
+          this.contextLostSince ??= now;
+          const graceEndsAt = this.contextLostSince + CONTEXT_RESTORE_GRACE_MS;
+          if (now < graceEndsAt) {
+            if (this.recoveryAttempts < MAX_PIPELINE_RECOVERY_ATTEMPTS) {
+              this.scheduleRecoveryAt(Math.max(graceEndsAt, this.nextRecoveryAt), now);
+            }
+          } else if (this.recoveryAttempts < MAX_PIPELINE_RECOVERY_ATTEMPTS) {
+            if (now >= this.nextRecoveryAt) {
+              this.pipeline.dispose();
+              this.pipeline = null;
+              this.contextLostSince = null;
+              this.recoveryAttempts += 1;
+              this.nextRecoveryAt = now + PIPELINE_RECOVERY_COOLDOWN_MS;
+              this.cancelRecoveryTimer();
+            } else {
+              this.scheduleRecoveryAt(this.nextRecoveryAt, now);
+            }
+          } else {
+            this.cancelRecoveryTimer();
+          }
+        } else if (this.pipeline.isFailed) {
+          this.stableSince = null;
+          this.contextLostSince = null;
+          if (this.recoveryAttempts < MAX_PIPELINE_RECOVERY_ATTEMPTS) {
+            if (now >= this.nextRecoveryAt) {
+              this.pipeline.dispose();
+              this.pipeline = null;
+              this.recoveryAttempts += 1;
+              this.nextRecoveryAt = now + PIPELINE_RECOVERY_COOLDOWN_MS;
+              this.cancelRecoveryTimer();
+            } else {
+              this.scheduleRecoveryAt(this.nextRecoveryAt, now);
+            }
+          } else {
+            this.cancelRecoveryTimer();
+          }
+        } else {
+          this.contextLostSince = null;
+          this.cancelRecoveryTimer();
+        }
+      }
+      if (!this.pipeline) {
+        const createdPipeline = this.buildPipeline();
+        if (this.disposed) {
+          createdPipeline.dispose();
+          return false;
+        }
+        this.pipeline = createdPipeline;
+      }
       rendered = this.pipeline.render(
         this.scene,
         entries,
         frame.seconds + Number(frame.chart.META?.offset ?? 0) / 1000,
       );
+      if (this.disposed || !this.pipeline) {
+        return false;
+      }
+      if (rendered) {
+        this.contextLostSince = null;
+        this.cancelRecoveryTimer();
+        if (this.recoveryAttempts > 0 || this.nextRecoveryAt > 0) {
+          this.stableSince ??= now;
+          if (now - this.stableSince >= PIPELINE_STABLE_RESET_MS) {
+            this.recoveryAttempts = 0;
+            this.nextRecoveryAt = 0;
+            this.stableSince = null;
+          }
+        }
+      } else {
+        this.stableSince = null;
+        if (this.pipeline.isContextLost && !this.pipeline.isFailed) {
+          this.contextLostSince ??= now;
+          if (this.recoveryAttempts < MAX_PIPELINE_RECOVERY_ATTEMPTS) {
+            this.scheduleRecoveryAt(
+              Math.max(this.contextLostSince + CONTEXT_RESTORE_GRACE_MS, this.nextRecoveryAt),
+              now,
+            );
+          }
+        } else if (this.pipeline.isFailed) {
+          this.contextLostSince = null;
+          if (this.recoveryAttempts < MAX_PIPELINE_RECOVERY_ATTEMPTS) {
+            this.scheduleRecoveryAt(Math.max(now + 1, this.nextRecoveryAt), now);
+          }
+        }
+        // Keep initial texture loading silent for one frame, but fall back to
+        // the 2D mask whenever the GPU context is lost, failed, or recovering.
+        detailedReadyPending =
+          !this.pipeline.isFailed && !this.pipeline.isContextLost && this.recoveryAttempts === 0;
+      }
     }
-    if (detailed && !rendered) {
+    if (detailed && !rendered && !allowFallback) {
+      this.cancelRecoveryTimer();
+      if (!this.disposed) {
+        this.onError();
+      }
+      return false;
+    }
+    if (detailedReadyPending) {
       return false;
     }
     if (!rendered) {
-      this.simple(entries, width, height, frame.seconds);
+      if (!this.simple(entries, width, height, frame.seconds)) {
+        return false;
+      }
       rendered = this.scene;
     }
     frame.context.clearRect(left, top, frame.viewport.width, frame.viewport.height);
     frame.context.drawImage(rendered, left, top, frame.viewport.width, frame.viewport.height);
     return true;
   }
-  /** Release cached chart sampling data when a document closes. */
+  /** Release cached chart sampling data and drop broken GPU pipelines when a document closes. */
   clear(): void {
+    this.cancelRecoveryTimer();
+    this.areaSources.length = 0;
     this.runtimes = new WeakMap();
+    this.recoveryAttempts = 0;
+    this.nextRecoveryAt = 0;
+    this.contextLostSince = null;
+    this.stableSince = null;
+    if (this.pipeline && (this.pipeline.isFailed || this.pipeline.isContextLost)) {
+      this.pipeline.dispose();
+      this.pipeline = null;
+    }
   }
   /** Release WebGL objects and temporary surfaces. */
   dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    this.cancelRecoveryTimer();
     this.pipeline?.dispose();
     this.pipeline = null;
+    for (const surface of this.surfaces.values()) {
+      surface.width = 0;
+      surface.height = 0;
+    }
     this.surfaces.clear();
     this.surfaceContexts.clear();
+    this.scene.width = 0;
+    this.scene.height = 0;
+    this.sceneContext = null;
+    this.areaSources.length = 0;
+    this.entries.length = 0;
+    this.simpleGroups[0].length = 0;
+    this.simpleGroups[1].length = 0;
     this.clear();
   }
 }

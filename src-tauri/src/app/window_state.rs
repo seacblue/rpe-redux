@@ -11,6 +11,8 @@ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 const STATE_FILE: &str = "window-state.json";
 const MIN_WIDTH: u32 = 1000;
 const MIN_HEIGHT: u32 = 680;
+const MIN_VISIBLE_WIDTH: i64 = 100;
+const MIN_VISIBLE_HEIGHT: i64 = 60;
 
 /// Persisted window geometry. Older files may still carry a removed `enabled`
 /// field; serde ignores it and geometry restoration is always on.
@@ -85,44 +87,70 @@ fn current_geometry(window: &WebviewWindow) -> Result<(u32, u32, i32, i32, bool)
     ))
 }
 
-/// Whether the stored rectangle overlaps at least one connected monitor.
+/// Whether a window rectangle shares at least the minimum reachable area with a
+/// monitor work area.
+fn rect_overlaps_work_area(window: (i32, i32, u32, u32), work_area: (i32, i32, u32, u32)) -> bool {
+    let (wx, wy, ww, wh) = window;
+    let (ax, ay, aw, ah) = work_area;
+    let w_left = i64::from(wx);
+    let w_top = i64::from(wy);
+    let w_right = w_left + i64::from(ww);
+    let w_bottom = w_top + i64::from(wh);
+    let a_left = i64::from(ax);
+    let a_top = i64::from(ay);
+    let a_right = a_left + i64::from(aw);
+    let a_bottom = a_top + i64::from(ah);
+    let overlap_w = w_right.min(a_right) - w_left.max(a_left);
+    let overlap_h = w_bottom.min(a_bottom) - w_top.max(a_top);
+    overlap_w >= MIN_VISIBLE_WIDTH && overlap_h >= MIN_VISIBLE_HEIGHT
+}
+
+/// Whether the stored rectangle overlaps at least one connected monitor's work
+/// area by a usable region.
 fn visible_on_monitor(window: &WebviewWindow, state: WindowState) -> bool {
     let Ok(monitors) = window.available_monitors() else {
         return false;
     };
     monitors.iter().any(|monitor| {
-        let origin = monitor.position();
-        let size = monitor.size();
-        let right = state.x.saturating_add(state.width as i32);
-        let bottom = state.y.saturating_add(state.height as i32);
-        right > origin.x
-            && state.x < origin.x.saturating_add(size.width as i32)
-            && bottom > origin.y
-            && state.y < origin.y.saturating_add(size.height as i32)
+        let area = monitor.work_area();
+        rect_overlaps_work_area(
+            (state.x, state.y, state.width, state.height),
+            (
+                area.position.x,
+                area.position.y,
+                area.size.width,
+                area.size.height,
+            ),
+        )
     })
 }
 
-/// Apply the stored size, position, and maximized state.
+/// Apply the stored position, size, and maximized state.
 ///
-/// The position is applied only when the stored rectangle is still visible on a
-/// connected monitor.
+/// The position is applied before the size so Windows moves the window to its
+/// target monitor DPI before resizing, and only when the stored rectangle is
+/// still reachable inside a connected monitor's work area.
 pub fn restore(window: &WebviewWindow) {
     let app = window.app_handle().clone();
     let Some(state) = read_any_state(&app) else {
         return;
     };
-    let _ = window.set_size(PhysicalSize::new(state.width, state.height));
     if visible_on_monitor(window, state) {
         let _ = window.set_position(PhysicalPosition::new(state.x, state.y));
     }
+    let _ = window.set_size(PhysicalSize::new(state.width, state.height));
     if state.maximized {
         let _ = window.maximize();
     }
 }
 
-/// Persist the current geometry unless the window is minimized.
+/// Persist the current geometry unless the window is hidden, minimized, or
+/// maximized.
 pub fn save(app: &AppHandle, window: &WebviewWindow) {
-    if window.is_minimized().unwrap_or(false) {
+    if !window.is_visible().unwrap_or(false)
+        || window.is_minimized().unwrap_or(true)
+        || window.is_maximized().unwrap_or(true)
+    {
         return;
     }
     let Some(path) = state_path(app) else {
@@ -170,5 +198,41 @@ mod tests {
         assert!(
             parse_state(br#"{"width":500,"height":400,"x":0,"y":0,"maximized":false}"#,).is_none()
         );
+    }
+
+    #[test]
+    fn work_area_overlap_requires_minimum_usable_intersection() {
+        let work_area = (0, 0, 1920, 1040);
+        // Exactly at the 100x60 threshold is accepted.
+        assert!(rect_overlaps_work_area((1820, 980, 1200, 800), work_area));
+        // Narrower than 100px or shorter than 60px is rejected.
+        assert!(!rect_overlaps_work_area((1821, 980, 1200, 800), work_area));
+        assert!(!rect_overlaps_work_area((1820, 981, 1200, 800), work_area));
+        // Thin sliver (6000x1 area equivalent) is rejected because height < 60.
+        assert!(!rect_overlaps_work_area((0, 1039, 1920, 800), work_area));
+        // Entirely inside the taskbar band below the work area is rejected.
+        assert!(!rect_overlaps_work_area((100, 1040, 1200, 800), work_area));
+    }
+
+    #[test]
+    fn work_area_overlap_handles_negative_secondary_monitors_and_extremes() {
+        let left_monitor = (-1920, 0, 1920, 1040);
+        assert!(rect_overlaps_work_area(
+            (-1800, 100, 1280, 720),
+            left_monitor
+        ));
+        assert!(!rect_overlaps_work_area(
+            (-3200, 100, 1200, 720),
+            left_monitor
+        ));
+        // Large i32 + u32 coordinates must not overflow.
+        assert!(rect_overlaps_work_area(
+            (i32::MAX - 50, 0, 1200, 720),
+            (i32::MAX - 200, 0, 1920, 1040)
+        ));
+        assert!(!rect_overlaps_work_area(
+            (i32::MIN, i32::MIN, 1200, 720),
+            (0, 0, 1920, 1040)
+        ));
     }
 }

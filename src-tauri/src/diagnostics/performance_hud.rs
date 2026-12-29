@@ -93,6 +93,9 @@ pub fn open_performance_hud_window(app: AppHandle, x: i32, y: i32) -> Result<(),
     std::thread::spawn(move || {
         let result = (|| -> Result<(), String> {
             let data_directory = crate::storage::webview_data_dir()?.join("performance-hud");
+            let host_token = app
+                .state::<crate::app::ipc_guard::HostToken>()
+                .initialization_script();
             let window = WebviewWindowBuilder::new(
                 &app,
                 PERFORMANCE_HUD_WINDOW_LABEL,
@@ -106,6 +109,7 @@ pub fn open_performance_hud_window(app: AppHandle, x: i32, y: i32) -> Result<(),
             .always_on_top(true)
             .skip_taskbar(true)
             .data_directory(data_directory)
+            .initialization_script(host_token)
             .build()
             .map_err(|error| error.to_string())?;
             window

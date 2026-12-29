@@ -48,7 +48,14 @@ impl HostToken {
   if (typeof originalFetch === "function") {{
     globalThis.fetch = function (input, init) {{
     try {{
-      const url = typeof input === "string" ? input : (input && input.url) || "";
+      const url =
+        typeof input === "string"
+          ? input
+          : input && typeof input.url === "string"
+            ? input.url
+            : typeof URL !== "undefined" && input instanceof URL
+              ? input.href
+              : "";
       if (url.startsWith("http://ipc.localhost/") ||
           url.startsWith("https://ipc.localhost/") ||
           url.startsWith("ipc://localhost/")) {{
@@ -60,7 +67,7 @@ impl HostToken {
         init = Object.assign({{}}, init, {{ headers }});
       }}
     }} catch (_) {{}}
-    return originalFetch.apply(this, arguments);
+    return originalFetch.call(this, input, init);
     }};
   }}
   // WebView2 postMessage fallback still carries the same capability header.
@@ -149,6 +156,8 @@ mod tests {
         assert!(script.contains("window !== window.top"));
         assert!(script.contains(TOKEN_HEADER));
         assert!(script.contains("https://ipc.localhost/"));
+        assert!(script.contains("originalFetch.call(this, input, init)"));
+        assert!(script.contains("input.href"));
         assert!(script.contains("chrome.webview"));
         assert!(script.contains(&token.value));
     }

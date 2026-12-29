@@ -431,6 +431,54 @@ pub fn run_helper_if_requested() -> bool {
     true
 }
 
+/// Read and cryptographically verify the staged installer or portable payload
+/// against the embedded updater public key and requested target version.
+#[cfg(windows)]
+fn verify_staged_payload(root: &Path, spec: &HelperRequest) -> Result<HelperPayload, String> {
+    match spec.mode {
+        HelperMode::Installer => {
+            let bytes = crate::update::local_update::read_bounded(
+                &root.join("installer.exe"),
+                crate::update::local_update::MAX_INSTALLER_BYTES,
+            )?;
+            let signature = crate::update::local_update::read_bounded(
+                &root.join("installer.exe.sig"),
+                crate::update::local_update::MAX_SIGNATURE_BYTES,
+            )?;
+            let info = crate::update::local_update::verify(
+                &bytes,
+                &signature,
+                crate::update::updater::UPDATE_PUBLIC_KEY,
+                &spec.source_version,
+            )?;
+            if info.version != spec.target_version {
+                return Err("local_update_version_invalid".into());
+            }
+            Ok(HelperPayload::Installer)
+        }
+        HelperMode::Portable => {
+            let bytes = crate::update::local_update::read_bounded(
+                &root.join("payload.zip"),
+                crate::update::local_update::MAX_INSTALLER_BYTES,
+            )?;
+            let signature = crate::update::local_update::read_bounded(
+                &root.join("payload.zip.sig"),
+                crate::update::local_update::MAX_SIGNATURE_BYTES,
+            )?;
+            let version = crate::update::local_update::verify_payload(
+                &bytes,
+                &signature,
+                crate::update::updater::UPDATE_PUBLIC_KEY,
+                &spec.source_version,
+            )?;
+            if version != spec.target_version {
+                return Err("local_update_version_invalid".into());
+            }
+            Ok(HelperPayload::Portable)
+        }
+    }
+}
+
 /// Revalidate the staged request and installer, then run the installer silently.
 #[cfg(windows)]
 fn run_helper(stage: &Path, nonce: &str) -> Result<(), String> {
@@ -485,48 +533,7 @@ fn run_helper(stage: &Path, nonce: &str) -> Result<(), String> {
     if Sha256::digest(fs::read(&original).map_err(issue)?) != helper_hash {
         return Err("updater executable changed".into());
     }
-    let payload = match spec.mode {
-        HelperMode::Installer => {
-            let bytes = crate::update::local_update::read_bounded(
-                &root.join("installer.exe"),
-                crate::update::local_update::MAX_INSTALLER_BYTES,
-            )?;
-            let signature = crate::update::local_update::read_bounded(
-                &root.join("installer.exe.sig"),
-                crate::update::local_update::MAX_SIGNATURE_BYTES,
-            )?;
-            let info = crate::update::local_update::verify(
-                &bytes,
-                &signature,
-                crate::update::updater::UPDATE_PUBLIC_KEY,
-                &spec.source_version,
-            )?;
-            if info.version != spec.target_version {
-                return Err("local_update_version_invalid".into());
-            }
-            HelperPayload::Installer
-        }
-        HelperMode::Portable => {
-            let bytes = crate::update::local_update::read_bounded(
-                &root.join("payload.zip"),
-                crate::update::local_update::MAX_INSTALLER_BYTES,
-            )?;
-            let signature = crate::update::local_update::read_bounded(
-                &root.join("payload.zip.sig"),
-                crate::update::local_update::MAX_SIGNATURE_BYTES,
-            )?;
-            let version = crate::update::local_update::verify_payload(
-                &bytes,
-                &signature,
-                crate::update::updater::UPDATE_PUBLIC_KEY,
-                &spec.source_version,
-            )?;
-            if version != spec.target_version {
-                return Err("local_update_version_invalid".into());
-            }
-            HelperPayload::Portable
-        }
-    };
+    verify_staged_payload(&root, &spec)?;
     // Synchronize on the exact process handle before telling the parent to exit.
     let parent = unsafe { OpenProcess(0x00100000, 0, spec.parent_pid) };
     if parent.is_null() {
@@ -547,6 +554,9 @@ fn run_helper(stage: &Path, nonce: &str) -> Result<(), String> {
             return Err("cannot wait for editor process".into());
         }
         crate::update::update_guard::verify(&spec.resources, &spec.roots)?;
+        // Re-verify the staged payload immediately after the parent exits to
+        // close the TOCTOU window while the helper waited on the editor.
+        let payload = verify_staged_payload(&root, &spec)?;
         match payload {
             HelperPayload::Installer => {
                 let mut installer = Command::new(root.join("installer.exe"));

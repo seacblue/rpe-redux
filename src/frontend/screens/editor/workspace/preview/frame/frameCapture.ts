@@ -253,7 +253,18 @@ export class PreviewFrameCapture {
     if (signal?.aborted) {
       throw createAbortError(signal);
     }
-    const dataUrl = renderer.frameDataUrl(seconds, request.format, request.quality);
+    if (this.disposed) {
+      throw new Error("Preview frame capture is disposed");
+    }
+    let dataUrl: string;
+    try {
+      dataUrl = renderer.frameDataUrl(seconds, request.format, request.quality);
+    } catch (error) {
+      if (this.cached?.renderer === renderer) {
+        this.releaseRenderer();
+      }
+      throw error;
+    }
     return frozenPreviewFrameImage({
       seconds,
       beat,
@@ -278,6 +289,9 @@ export class PreviewFrameCapture {
   ): Promise<PreviewFrameRenderer> {
     if (signal?.aborted) {
       throw createAbortError(signal);
+    }
+    if (this.disposed) {
+      throw new Error("Preview frame capture is disposed");
     }
     const key = [
       chartFingerprint(chart),
@@ -307,10 +321,13 @@ export class PreviewFrameCapture {
       skin.dispose();
       throw error;
     }
-    if (signal?.aborted) {
+    if (signal?.aborted || this.disposed) {
       renderer.dispose();
       skin.dispose();
-      throw createAbortError(signal);
+      if (signal?.aborted) {
+        throw createAbortError(signal);
+      }
+      throw new Error("Preview frame capture is disposed");
     }
     const controller = new AbortController();
     this.prepareController = controller;
@@ -334,6 +351,9 @@ export class PreviewFrameCapture {
       skin.dispose();
       if (signal?.aborted) {
         throw createAbortError(signal);
+      }
+      if (this.disposed) {
+        throw new Error("Preview frame capture is disposed", { cause: error });
       }
       throw error;
     } finally {

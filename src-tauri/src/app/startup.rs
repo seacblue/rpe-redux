@@ -145,6 +145,28 @@ pub fn create_windows(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Duration before the native startup watchdog reveals a hidden main window.
+const MAIN_WINDOW_REVEAL_FALLBACK: Duration = Duration::from_secs(4);
+
+/// Ensure the main window becomes visible even if the frontend reveal barrier
+/// stalls or fails before calling `show()`.
+pub fn ensure_main_window_visible(app: &AppHandle) {
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(MAIN_WINDOW_REVEAL_FALLBACK);
+        let Some(window) = handle.get_webview_window("main") else {
+            return;
+        };
+        if matches!(window.is_visible(), Ok(false)) {
+            if matches!(window.is_minimized(), Ok(true)) {
+                let _ = window.unminimize();
+            }
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    });
+}
+
 /// Record a startup failure in `logs/startup.log` and show it to the user before
 /// the process exits with status 1.
 pub fn report_failure(app: &AppHandle, error: &str) {

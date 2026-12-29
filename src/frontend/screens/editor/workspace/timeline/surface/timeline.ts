@@ -372,6 +372,8 @@ export class Timeline {
   resetDocument(): void {
     this.setPreview(null);
     this.cache.clear();
+    this.notesGridBatch.clear();
+    this.eventsGridBatch.clear();
     this.viewport.reset();
     this.viewport.resetMultiLineScroll();
     this.gestures.resetDocument();
@@ -382,6 +384,8 @@ export class Timeline {
   resetModeState(): void {
     this.gestures.resetModeState();
     this.cache.clear();
+    this.notesGridBatch.clear();
+    this.eventsGridBatch.clear();
     this.viewport.resetModeState();
     this.changed();
   }

@@ -50,6 +50,21 @@ fn is_main_window_close_event(event: &tauri::WindowEvent) -> bool {
     )
 }
 
+/// Whether a webview label is permitted to invoke a custom IPC command.
+///
+/// Non-`main` webviews are limited to the minimal commands their surface needs;
+/// unknown webviews are denied all custom commands.
+fn is_webview_command_allowed(label: &str, command: &str) -> bool {
+    match label {
+        "main" => true,
+        diagnostics::performance_hud::PERFORMANCE_HUD_WINDOW_LABEL => matches!(
+            command,
+            "performance_hud_window_state" | "close_performance_hud_window"
+        ),
+        _ => false,
+    }
+}
+
 /// Build the WebView2 arguments while keeping the GPU policy on every launch.
 fn browser_arguments(remote_debugging_port: Option<u16>) -> String {
     match remote_debugging_port {
@@ -262,6 +277,7 @@ fn main() {
             }
             if let Some(window) = app.get_webview_window("main") {
                 app::window_state::restore(&window);
+                app::startup::ensure_main_window_visible(app.handle());
             }
             if let Err(error) = services::server::start(app.handle()) {
                 eprintln!("{error}");
@@ -281,9 +297,17 @@ fn main() {
         .invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             // The extension sandbox shares the `main` webview label with the
             // trusted document, so the label alone is not an authorization
-            // boundary; the injected token is.
-            let main_webview = invoke.message.webview().label() == "main";
-            if main_webview && gate_token.require(invoke.message.headers()).is_err() {
+            // boundary; every custom command must carry the top-frame host
+            // token, and non-`main` webviews are limited to an explicit
+            // command allowlist.
+            if gate_token.require(invoke.message.headers()).is_err() {
+                invoke.resolver.reject(app::ipc_guard::INVALID_TOKEN);
+                return true;
+            }
+            if !is_webview_command_allowed(
+                invoke.message.webview().label(),
+                invoke.message.command(),
+            ) {
                 invoke.resolver.reject(app::ipc_guard::INVALID_TOKEN);
                 return true;
             }
@@ -317,7 +341,32 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{browser_arguments, should_save_window_state};
+    use super::{browser_arguments, is_webview_command_allowed, should_save_window_state};
+
+    #[test]
+    fn non_main_webviews_only_allow_scoped_commands() {
+        assert!(is_webview_command_allowed("main", "open_document"));
+        assert!(is_webview_command_allowed(
+            "performance-hud",
+            "performance_hud_window_state"
+        ));
+        assert!(is_webview_command_allowed(
+            "performance-hud",
+            "close_performance_hud_window"
+        ));
+        assert!(!is_webview_command_allowed(
+            "performance-hud",
+            "open_document"
+        ));
+        assert!(!is_webview_command_allowed(
+            "performance-hud",
+            "open_performance_hud_window"
+        ));
+        assert!(!is_webview_command_allowed(
+            "unknown",
+            "performance_hud_window_state"
+        ));
+    }
 
     #[test]
     fn destroyed_window_event_does_not_save_state_again() {

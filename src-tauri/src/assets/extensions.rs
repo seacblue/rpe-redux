@@ -274,15 +274,24 @@ fn read_package(root: &Path, folder: &Path, source: &str) -> Result<Option<Packa
 
 /// Every valid package, deduplicated by id in trust order.
 fn packages(app: &AppHandle) -> Result<Vec<Package>> {
+    packages_from_roots(roots(app))
+}
+
+/// Scan roots in descending trust order, skipping duplicate canonical directories.
+fn packages_from_roots(roots: Vec<(PathBuf, &'static str)>) -> Result<Vec<Package>> {
     let mut found = BTreeMap::<String, Package>::new();
-    for (root, source) in roots(app) {
+    let mut seen_roots = HashSet::<PathBuf>::new();
+    for (root, source) in roots {
         if found.len() >= MAX_PACKAGES {
             break;
         }
-        if !root.is_dir() {
+        let Ok(canonical_root) = fs::canonicalize(&root) else {
+            continue;
+        };
+        if !canonical_root.is_dir() || !seen_roots.insert(canonical_root.clone()) {
             continue;
         }
-        let entries = match fs::read_dir(&root) {
+        let entries = match fs::read_dir(&canonical_root) {
             Ok(entries) => entries,
             Err(error) => {
                 eprintln!("[redux.extensions] cannot read {}: {error}", root.display());
@@ -291,7 +300,7 @@ fn packages(app: &AppHandle) -> Result<Vec<Package>> {
         };
         for item in entries.flatten() {
             let folder = item.path();
-            let package = match read_package(&root, &folder, source) {
+            let package = match read_package(&canonical_root, &folder, source) {
                 Ok(Some(package)) => package,
                 Ok(None) => continue,
                 Err(error) => {
@@ -1220,5 +1229,65 @@ mod tests {
         assert!(!safe_relative("CON.js"));
         assert!(safe_relative("locales/strings.json"));
         assert!(valid_install_file("locales/strings.json"));
+    }
+
+    #[test]
+    fn duplicate_canonical_roots_are_scanned_once_with_highest_trust() {
+        let temporary = tempfile::tempdir().unwrap();
+        let shared = temporary.path().join("extensions");
+        write_package(
+            &shared.join("demo.shared"),
+            r#"{"id":"demo.shared","version":"1.0.0"}"#,
+            None,
+        );
+        write_package(
+            &shared.join("builtin.demo"),
+            r#"{"id":"builtin.demo","version":"1.0.0"}"#,
+            None,
+        );
+        let duplicate = temporary.path().join(".").join("extensions");
+        let missing = temporary.path().join("missing");
+        let not_a_dir = temporary.path().join("not-a-dir");
+        fs::write(&not_a_dir, "plain file").unwrap();
+
+        let discovered = packages_from_roots(vec![
+            (missing, "source"),
+            (not_a_dir, "source"),
+            (shared, "resource"),
+            (duplicate, "portable"),
+        ])
+        .unwrap();
+        assert_eq!(discovered.len(), 2);
+        assert!(discovered
+            .iter()
+            .all(|package| package.public.source == "resource"));
+        assert!(discovered
+            .iter()
+            .any(|package| package.public.id == "demo.shared"));
+        assert!(discovered
+            .iter()
+            .any(|package| package.public.id == "builtin.demo"));
+
+        let resource_root = temporary.path().join("resource-ext");
+        let portable_root = temporary.path().join("portable-ext");
+        write_package(
+            &resource_root.join("demo.dup"),
+            r#"{"id":"demo.dup","version":"1.0.0"}"#,
+            None,
+        );
+        write_package(
+            &portable_root.join("demo.dup"),
+            r#"{"id":"demo.dup","version":"2.0.0"}"#,
+            None,
+        );
+        let shadowed = packages_from_roots(vec![
+            (resource_root, "resource"),
+            (portable_root, "portable"),
+        ])
+        .unwrap();
+        assert_eq!(shadowed.len(), 1);
+        assert_eq!(shadowed[0].public.id, "demo.dup");
+        assert_eq!(shadowed[0].public.source, "resource");
+        assert_eq!(shadowed[0].public.manifest["version"], "1.0.0");
     }
 }

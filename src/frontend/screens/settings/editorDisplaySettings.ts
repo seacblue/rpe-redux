@@ -33,7 +33,11 @@ import {
 } from "../../../core/settings/timelineGridColors.ts";
 import { PREFERENCE_SECTIONS } from "../../../core/state/preferences.ts";
 import { COVER_BACKGROUND_KEYS } from "../../../core/settings/features/coverBackground.ts";
-import { clampMultiLineWindowWidth } from "../../../core/edit/timeline/timelineCoordinates.ts";
+import {
+  clampExclusiveTimelineWidth,
+  clampMultiLineWindowWidth,
+  normalizeNoteTimelineCameraX,
+} from "../../../core/edit/timeline/timelineCoordinates.ts";
 import { cssColor, parseHexColor } from "../../../core/utils/colors.ts";
 import {
   storedTimelineGridColorPreset,
@@ -228,7 +232,7 @@ const contributedTimelineGridColor = (key: string, preset: TimelineGridColorPres
 /** Decode the camera, zoom, GameUI, and aspect-ratio values shared by preview and timeline. */
 function readEditorViewSettings() {
   return {
-    cameraX: Number(displayValues.cameraX.get()),
+    cameraX: normalizeNoteTimelineCameraX(displayValues.cameraX.get()),
     viewDivisor: Number(displayValues.viewDivisor.get()),
     showGameUI: flagOf(displayValues.showGameUI),
     ratio: `${displayValues.ratioWidth.get()}:${displayValues.ratioHeight.get()}`,
@@ -293,7 +297,8 @@ export function readEditorDisplaySettings() {
       cameraX: view.cameraX,
       noteScale: timelineNoteSize / 175,
       // Timeline note size is authored for a field occupying half the workspace.
-      exclusiveRatio: Math.max(0, Math.min(1, contributedNumber("timeline-exclusive-width") / 100)),
+      exclusiveRatio:
+        clampExclusiveTimelineWidth(contributedNumber("timeline-exclusive-width")) / 100,
       noteOpacity: contributedNumber("note-opacity"),
       multiLineNonCurrentOpacity: contributedNumber("preview-non-current-opacity") / 255,
       overlapThreshold: contributedFlag("note-nearby-merge-enabled")
@@ -379,7 +384,7 @@ export function persistEditorSettings({
     "timeline-division": String(timeline.division),
     "timeline-snap-x": timeline.snapX,
     "timeline-snap-y": timeline.snapY,
-    "preview-camera-x": String(timeline.cameraX),
+    "preview-camera-x": String(normalizeNoteTimelineCameraX(timeline.cameraX)),
     "preview-view-divisor": String(realtimePreview.viewDivisor),
     "preview-show-game-ui": realtimePreview.showGameUI ?? displayValues.showGameUI.get(),
     "preview-ratio-width": String(displayValues.ratioWidth.get()),
@@ -401,9 +406,13 @@ export function persistEditorSettings({
 /** Subscribe `apply` to every registered setting key; returns the disposer. */
 export function bindEditorSettings(apply: () => void): () => void {
   // A contribution declares its value as it registers, so every definition's key is
-  // there to subscribe to.
-  const disposers = settingsRegistry
-    .definitions()
-    .map(({ key }) => values.byId.subscribe(key, apply));
+  // there to subscribe to. Timeline grid colors also depend on the user-modified flag
+  // to tell explicit overrides apart from preset defaults.
+  const disposers = [
+    ...settingsRegistry.definitions().map(({ key }) => values.byId.subscribe(key, apply)),
+    ...TIMELINE_GRID_COLORS.map(([denominator]) =>
+      values.byId.subscribeModified(timelineGridColorKey(denominator), apply),
+    ),
+  ];
   return () => disposers.forEach((dispose) => dispose());
 }
