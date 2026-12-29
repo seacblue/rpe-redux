@@ -33,6 +33,12 @@
   background: var(--input-surface);
 }
 
+// The optional marker belongs to the shared control so a selected mode can
+// carry a short accent line without every caller inventing its own tab state.
+.redux-segmented.has-selection-indicator .redux-segmented-options {
+  overflow: visible;
+}
+
 // The selected fill is one element, so switching between options slides a single
 // surface instead of cross-fading two backgrounds. Its geometry is written by
 // `Segmented.tsx`; the sheet owns only the look and the motion. The transparent
@@ -103,6 +109,19 @@
   &.is-selected {
     color: var(--active-accent);
     background: transparent;
+  }
+
+  .redux-segmented.has-selection-indicator &.is-selected::after {
+    content: "";
+    position: absolute;
+    bottom: calc(-1 * var(--space-0-5));
+    left: 50%;
+    width: var(--space-7);
+    height: var(--space-0-5);
+    border-radius: var(--radius-control);
+    background: var(--accent);
+    transform: translateX(-50%);
+    pointer-events: none;
   }
 
   &:disabled {

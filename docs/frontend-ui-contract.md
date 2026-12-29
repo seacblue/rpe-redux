@@ -17,6 +17,7 @@ If an existing primitive cannot express a new pattern, extend that primitive and
 - A feature sheet may style its own content, but it must not repaint the shared surface or restate field-row geometry. The Inspector owns field-row geometry (`--field-row-*`); settings owns its field column through the settings window.
 - New user-visible strings go through `src/i18n/` with English and Chinese keys.
 - Every new shared pattern needs a component test or source contract test, and the design README or this contract must be updated when its public API changes.
+- `Segmented` keeps its measured selected thumb by default; use its semantic `selectionIndicator="underline"` variant for a selected mode that also needs a short accent marker on the capsule's lower edge.
 
 `npm run check:style` enforces the raw-button, raw-dialog, raw-details, and raw-pattern-class rules above. Passing the gate is the minimum, not a reason to keep a local visual workaround.
 

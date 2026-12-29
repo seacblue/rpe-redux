@@ -9,6 +9,8 @@ import { t, type MessageKey } from "../../../../../i18n/index.ts";
 import { NOISE_ACTIVE_EVENTS } from "../../../../../core/edit/events/eventTracks.ts";
 
 const EVENT_TYPE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  moveXEvents: "editorPanels.multiEdit.eventType.moveX",
+  moveYEvents: "editorPanels.multiEdit.eventType.moveY",
   rotateEvents: "editorPanels.timeline.track.rotation",
   alphaEvents: "editorPanels.timeline.track.opacity",
   speedEvents: "editorPanels.timeline.track.speed",
@@ -23,12 +25,6 @@ const EVENT_TYPE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
 
 /** Resolve a chart event track to the compact inspector label for this line kind. */
 export function eventTypeLabel(type: string, noise = false): string {
-  if (type === "moveXEvents") {
-    return "X";
-  }
-  if (type === "moveYEvents") {
-    return "Y";
-  }
   if (type === NOISE_ACTIVE_EVENTS) {
     return t("editorPanels.linePanel.noiseActive");
   }
