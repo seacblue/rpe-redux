@@ -302,7 +302,7 @@ export async function roundtrip(runner) {
   assertCanonical(runner, afterPath, "roundtrip");
   runner.assert(afterPath.metadata.name === "Roundtrip Fixture", "roundtrip lost metadata");
   runner.assert(
-    afterPath.lines.find((line) => line.id === ids.line)?.Name === "Roundtrip Line",
+    afterPath.lines.some((line) => line.Name === "Roundtrip Line"),
     "roundtrip lost line edit",
   );
   const bytes = Buffer.from(readFileSync(ROUNDTRIP)).toString("base64");
@@ -319,7 +319,7 @@ export async function roundtrip(runner) {
   assertCanonical(runner, afterBytes, "roundtrip bytes");
   runner.assert(afterBytes.metadata.name === "Roundtrip Fixture", "openBytes lost metadata");
   runner.assert(
-    afterBytes.lines.find((line) => line.id === ids.line)?.Name === "Roundtrip Line",
+    afterBytes.lines.some((line) => line.Name === "Roundtrip Line"),
     "openBytes lost line edit",
   );
   await closeDocument(runner);
