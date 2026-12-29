@@ -196,6 +196,9 @@ export async function settingsSmoke(runner) {
   await runner.waitFor("settings closed", () =>
     runner.evaluate("!document.querySelector('dialog.redux-settings[open]')"),
   );
+  await runner.waitFor("settings content unmounted", () =>
+    runner.evaluate("!document.querySelector('.redux-settings-shell')"),
+  );
   await runner.waitFor("modal tooltip dismissed", () =>
     runner.evaluate(
       "document.querySelector('#redux-rich-tooltip')?.matches(':popover-open') !== true",
@@ -233,6 +236,9 @@ export async function settingsSmoke(runner) {
   await runner.evaluate("document.querySelector('dialog.redux-settings[open]')?.close(); true");
   await runner.waitFor("settings closed after search", () =>
     runner.evaluate("!document.querySelector('dialog.redux-settings[open]')"),
+  );
+  await runner.waitFor("settings search content unmounted", () =>
+    runner.evaluate("!document.querySelector('.redux-settings-shell')"),
   );
   const reopenedSearch = await runner.callApi("window.redux.settings.open()");
   runner.assert(reopenedSearch === true, "settings command was not handled after search close");

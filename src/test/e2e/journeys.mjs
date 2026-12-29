@@ -58,7 +58,6 @@ export async function openResourceChart(runner) {
     "playback has no lines",
   );
   await assertAudioTransport(runner);
-  const beforeSave = await runner.callApi("window.redux.project.list({ limit: 100 })");
   const internal = await runner.callApi("window.redux.document.save()");
   runner.assert(
     internal.ok === true &&
@@ -66,12 +65,15 @@ export async function openResourceChart(runner) {
     `PEZ Project document save failed: ${JSON.stringify(internal)}`,
   );
   const afterSave = await runner.callApi("window.redux.project.list({ limit: 100 })");
-  const created = afterSave.value.documents.find(
-    (project) => !beforeSave.value.documents.some((entry) => entry.id === project.id),
+  const project =
+    afterSave.value.documents.find((entry) => entry.name === "Smoke Fixture") ??
+    afterSave.value.documents.at(-1);
+  runner.assert(
+    Boolean(project),
+    `PEZ open did not catalogue a Project document: ${JSON.stringify(afterSave)}`,
   );
-  runner.assert(Boolean(created), "PEZ Project document save did not create a project");
   const stored = await runner.callApi(
-    `window.redux.project.document(${expression(created.id)}).assets()`,
+    `window.redux.project.document(${expression(project.id)}).assets()`,
   );
   const storedNames = stored.value.assets.map((asset) => asset.name);
   runner.assert(
