@@ -108,12 +108,20 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  // Keep folder and asset-row selection on the same neutral wash as the
+  // judge-line tree. The row primitives still own their shared feedback.
+  --line-selection-tint: var(--design-fill-selected);
+  --line-selection-tint-hover: var(--design-fill-selected);
 }
 
 // The asset tree follows the judge-line tree: one folder box per group, then
 // full-width rows under it. The root images use a synthetic Default folder.
 .asset-folder.is-selected > .asset-folder-header {
-  background: var(--design-fill-selected);
+  background: var(--line-selection-tint);
+}
+
+.asset-folder.is-selected > .asset-folder-header:hover {
+  background: var(--line-selection-tint-hover);
 }
 
 .asset-tree .asset-folder {
@@ -130,6 +138,7 @@
   border-bottom: 0;
   border-radius: var(--radius-control);
   background: transparent;
+  transition: background-color var(--design-dur-tint) ease;
 }
 
 .asset-tree .asset-folder-header:hover {
@@ -167,7 +176,7 @@
   text-align: center;
 }
 
-.asset-row {
+.redux-app-root .asset-row {
   display: flex;
   align-items: center;
   width: 100%;
@@ -176,18 +185,34 @@
   gap: var(--space-1);
   margin: 0;
   padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
   font-size: var(--type-body);
   text-align: left;
+  cursor: var(--app-cursor-pointer);
+  transition:
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease;
 }
 
-.asset-row.is-missing {
+.redux-app-root .asset-row.is-missing {
   color: var(--placeholder-text);
   opacity: 0.72;
 }
 
-.asset-row.is-missing .asset-image {
+.redux-app-root .asset-row.is-missing .asset-image {
   color: var(--placeholder-text);
   background: var(--surface-muted);
+}
+
+.redux-app-root .asset-row.is-selected {
+  background: var(--line-selection-tint);
+}
+
+.redux-app-root .asset-row.is-selected:hover {
+  background: var(--line-selection-tint-hover);
 }
 
 // Thumbnail box: the positioned ancestor for the loading spinner and the icon
