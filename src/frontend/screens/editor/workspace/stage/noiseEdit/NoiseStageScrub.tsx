@@ -164,7 +164,7 @@ export function NoiseStageScrub({
         tabIndex={0}
         aria-label={t("editorPanels.noiseTransform.scrubLabel")}
         aria-valuemin={minBeat}
-        aria-valuemax={maxBeat}
+        aria-valuemax={safeMaxBeat}
         aria-valuenow={Number(currentBeat.toFixed(2))}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

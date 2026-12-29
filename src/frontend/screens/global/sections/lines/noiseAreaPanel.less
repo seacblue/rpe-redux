@@ -378,6 +378,13 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .noise-row-actions,
+  .noise-interval-card {
+    transition: none;
+  }
+}
+
 .noise-interval-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

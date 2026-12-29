@@ -127,8 +127,8 @@
   vector-effect: non-scaling-stroke;
   pointer-events: auto;
   transition:
-    fill 120ms ease,
-    stroke 120ms ease;
+    fill var(--design-dur-tint) ease,
+    stroke var(--design-dur-tint) ease;
 }
 
 .noise-transform-handle:hover,
@@ -145,8 +145,8 @@
   pointer-events: auto;
   cursor: grab;
   transition:
-    fill 120ms ease,
-    stroke 120ms ease;
+    fill var(--design-dur-tint) ease,
+    stroke var(--design-dur-tint) ease;
 }
 
 .noise-transform-rotate-handle:hover,
@@ -174,7 +174,7 @@
   color: var(--foreground);
   font-size: var(--type-micro);
   line-height: var(--line-label);
-  box-shadow: var(--shadow-overlay-tooltip);
+  box-shadow: var(--shadow-overlay);
   pointer-events: none;
   white-space: nowrap;
   transform: translate(-50%, -100%);
@@ -216,11 +216,13 @@
   bottom: calc(var(--space-7) + var(--space-4));
   z-index: 3;
   padding: var(--space-0-5) var(--space-2);
+  border: 1px solid var(--edge-divider);
   border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--surface-sunken) 78%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 96%, transparent);
   color: var(--foreground-muted);
   font-size: var(--type-micro);
   line-height: var(--line-label);
+  box-shadow: var(--shadow-raised);
   pointer-events: none;
   white-space: nowrap;
   transform: translateX(-50%);
@@ -242,7 +244,7 @@
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
   color: var(--foreground);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
   pointer-events: auto;
   transform: translateX(-50%);
 }
@@ -322,7 +324,7 @@
   border-radius: var(--radius-panel);
   background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
   color: var(--foreground);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
   pointer-events: auto;
   transform: translateX(-50%);
 }
@@ -344,6 +346,12 @@
   height: 22px;
   cursor: ew-resize;
   touch-action: none;
+}
+
+.noise-stage-scrub-track:focus-visible {
+  outline: none;
+  .focus-ring(1px);
+  border-radius: var(--radius-control);
 }
 
 .noise-stage-scrub-rail {
@@ -426,5 +434,12 @@
   .noise-stage-scrub {
     gap: var(--space-1-5);
     padding: var(--space-1) var(--space-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .noise-transform-handle,
+  .noise-transform-rotate-handle {
+    transition: none;
   }
 }
