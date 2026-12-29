@@ -581,97 +581,105 @@ export function AiSessionsPanel() {
           { value: "calls", label: t("workspace.ai.callsTitle") },
         ]}
       />
-      {view === "calls" ? (
-        <div className="redux-ai-activity">
-          {operationFolders.length > 0 && (
-            <section className="redux-ai-history" aria-label={t("workspace.ai.operationsTitle")}>
-              <h3 className="redux-ai-section-title">{t("workspace.ai.operationsTitle")}</h3>
-              <div className="redux-ai-sessions">
-                {operationFolders.map((folder) => (
-                  <section key={folder.id} className="redux-ai-session" data-ai-session={folder.id}>
-                    <header className="redux-ai-session-head">
-                      <div className="redux-ai-session-title">
-                        <Icon name="bot" size={16} aria-hidden="true" />
-                        <strong>
-                          {folder.id === "unassigned"
-                            ? t("workspace.ai.unassignedSession")
-                            : folder.id}
-                        </strong>
-                      </div>
-                      <span className="redux-ai-session-trailing">
-                        <span className="redux-ai-session-meta">
-                          {t("workspace.ai.editCount", { count: folder.operations.length })}
+      <div key={view} className="redux-ai-view" data-ai-view={view}>
+        {view === "calls" ? (
+          <div className="redux-ai-activity">
+            {operationFolders.length > 0 && (
+              <section className="redux-ai-history" aria-label={t("workspace.ai.operationsTitle")}>
+                <h3 className="redux-ai-section-title">{t("workspace.ai.operationsTitle")}</h3>
+                <div className="redux-ai-sessions">
+                  {operationFolders.map((folder) => (
+                    <section
+                      key={folder.id}
+                      className="redux-ai-session"
+                      data-ai-session={folder.id}
+                    >
+                      <header className="redux-ai-session-head">
+                        <div className="redux-ai-session-title">
+                          <Icon name="bot" size={16} aria-hidden="true" />
+                          <strong>
+                            {folder.id === "unassigned"
+                              ? t("workspace.ai.unassignedSession")
+                              : folder.id}
+                          </strong>
+                        </div>
+                        <span className="redux-ai-session-trailing">
+                          <span className="redux-ai-session-meta">
+                            {t("workspace.ai.editCount", { count: folder.operations.length })}
+                          </span>
+                          <IconButton
+                            className="redux-ai-session-undo"
+                            icon="undo"
+                            size="small"
+                            variant="plain"
+                            label={t("workspace.ai.undoSession")}
+                            onClick={() => undoSession(folder.id)}
+                          />
                         </span>
-                        <IconButton
-                          className="redux-ai-session-undo"
-                          icon="undo"
-                          size="small"
-                          variant="plain"
-                          label={t("workspace.ai.undoSession")}
-                          onClick={() => undoSession(folder.id)}
-                        />
-                      </span>
-                    </header>
-                    <div className="redux-ai-session-body">
-                      <div className="redux-ai-rows">
-                        {folder.operations.map((row, index) => (
-                          <Fragment key={`${row.stack}:${row.summary.id}`}>
-                            {index > 0 && <Divider axis="x" />}
-                            <OperationRow row={row} now={now} onUndo={undoOperation} />
-                          </Fragment>
-                        ))}
+                      </header>
+                      <div className="redux-ai-session-body">
+                        <div className="redux-ai-rows">
+                          {folder.operations.map((row, index) => (
+                            <Fragment key={`${row.stack}:${row.summary.id}`}>
+                              {index > 0 && <Divider axis="x" />}
+                              <OperationRow row={row} now={now} onUndo={undoOperation} />
+                            </Fragment>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  </section>
-                ))}
-              </div>
-            </section>
-          )}
-          <McpCallLogPanel />
-        </div>
-      ) : reviewFolders.length === 0 ? (
-        <EmptyState
-          icon="bot"
-          title={t("workspace.ai.emptyReviewTitle")}
-          description={t("workspace.ai.emptyReview")}
-        />
-      ) : (
-        <div className="redux-ai-sessions">
-          {reviewFolders.map((folder) => (
-            <section key={folder.id} className="redux-ai-session" data-ai-session={folder.id}>
-              <header className="redux-ai-session-head">
-                <div className="redux-ai-session-title">
-                  <Icon name="bot" size={16} aria-hidden="true" />
-                  <strong>
-                    {folder.id === "unassigned" ? t("workspace.ai.unassignedSession") : folder.id}
-                  </strong>
-                </div>
-                <span className="redux-ai-session-trailing">
-                  <span className="redux-ai-session-meta">
-                    {t("workspace.ai.reviewCount", {
-                      count: folder.pending.length,
-                    })}
-                  </span>
-                </span>
-              </header>
-              <div className="redux-ai-session-body">
-                <div className="redux-ai-rows">
-                  {folder.pending.map((request, index) => (
-                    <Fragment key={request.id}>
-                      {index > 0 && <Divider axis="x" />}
-                      <RequestCard
-                        record={request}
-                        active={activeProposal?.id === request.id}
-                        chartKey={activeProposal?.id === request.id ? activeProposal.chartKey : ""}
-                      />
-                    </Fragment>
+                    </section>
                   ))}
                 </div>
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
+              </section>
+            )}
+            <McpCallLogPanel />
+          </div>
+        ) : reviewFolders.length === 0 ? (
+          <EmptyState
+            icon="bot"
+            title={t("workspace.ai.emptyReviewTitle")}
+            description={t("workspace.ai.emptyReview")}
+          />
+        ) : (
+          <div className="redux-ai-sessions">
+            {reviewFolders.map((folder) => (
+              <section key={folder.id} className="redux-ai-session" data-ai-session={folder.id}>
+                <header className="redux-ai-session-head">
+                  <div className="redux-ai-session-title">
+                    <Icon name="bot" size={16} aria-hidden="true" />
+                    <strong>
+                      {folder.id === "unassigned" ? t("workspace.ai.unassignedSession") : folder.id}
+                    </strong>
+                  </div>
+                  <span className="redux-ai-session-trailing">
+                    <span className="redux-ai-session-meta">
+                      {t("workspace.ai.reviewCount", {
+                        count: folder.pending.length,
+                      })}
+                    </span>
+                  </span>
+                </header>
+                <div className="redux-ai-session-body">
+                  <div className="redux-ai-rows">
+                    {folder.pending.map((request, index) => (
+                      <Fragment key={request.id}>
+                        {index > 0 && <Divider axis="x" />}
+                        <RequestCard
+                          record={request}
+                          active={activeProposal?.id === request.id}
+                          chartKey={
+                            activeProposal?.id === request.id ? activeProposal.chartKey : ""
+                          }
+                        />
+                      </Fragment>
+                    ))}
+                  </div>
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
