@@ -103,40 +103,45 @@ export function createTemporalAnalysisHost({
     request: TemporalAnalysisWorkerRequest,
   ): Promise<T> => {
     await ensureIndex(chart, revision);
+    // Only an explicit request id opts into superseding an older request of the
+    // same logical caller. Anonymous reads must run independently: concurrent
+    // collection reads are valid and share no identity of their own.
     const requestId =
       request.kind === "read" || request.kind === "read-page"
-        ? (request.options.requestId ?? "anonymous")
+        ? request.options.requestId
         : request.kind === "query-at"
-          ? (request.request.requestId ?? "anonymous")
-          : "anonymous";
-    const previous = activeAnalysis.get(requestId);
+          ? request.request.requestId
+          : undefined;
+    const previous = requestId === undefined ? undefined : activeAnalysis.get(requestId);
     if (previous) {
       previous.reject(staleError("Analysis request was superseded by a newer request"));
     }
     const promise = post<T>(request);
-    activeAnalysis.set(requestId, {
-      id: request.id,
-      reject: (error) => {
-        const current = pending.get(request.id);
-        if (!current) {
-          return;
-        }
-        pending.delete(request.id);
-        current.reject(error);
-      },
-    });
-    void promise.then(
-      () => {
-        if (activeAnalysis.get(requestId)?.id === request.id) {
-          activeAnalysis.delete(requestId);
-        }
-      },
-      () => {
-        if (activeAnalysis.get(requestId)?.id === request.id) {
-          activeAnalysis.delete(requestId);
-        }
-      },
-    );
+    if (requestId !== undefined) {
+      activeAnalysis.set(requestId, {
+        id: request.id,
+        reject: (error) => {
+          const current = pending.get(request.id);
+          if (!current) {
+            return;
+          }
+          pending.delete(request.id);
+          current.reject(error);
+        },
+      });
+      void promise.then(
+        () => {
+          if (activeAnalysis.get(requestId)?.id === request.id) {
+            activeAnalysis.delete(requestId);
+          }
+        },
+        () => {
+          if (activeAnalysis.get(requestId)?.id === request.id) {
+            activeAnalysis.delete(requestId);
+          }
+        },
+      );
+    }
     return promise;
   };
 

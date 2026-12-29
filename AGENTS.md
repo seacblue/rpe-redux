@@ -40,18 +40,20 @@ Each checkout owns one fixed, randomly chosen port set in `.scratch/dev/ports.js
 
 ## Verification
 
-Verify in the browser loop while you edit. Run the focused unit test beside the change, then the source gate before reporting:
+Verify frontend and design work in the browser loop while you edit. Frontend and design modules carry no unit tests: their behavior is checked in the browser loop and proven end to end by the desktop smoke suite. Unit tests stay reserved for host-independent functional contracts under `core/`, the SDK, the Go service, and build tooling, and the static boundary check rejects tests that import or read `frontend/` or `design/` source.
 
 ```powershell
 npm run dev                              # hot reload while editing
-node --test src/test/<topic>/<subject>.test.mjs
+node --test src/test/<topic>/<subject>.test.mjs   # functional unit tests only
 npm run check
 npm run verify
 ```
 
-`npm run check` runs TypeScript, ESLint, style rules, documentation links, icon checks, the SDK type-check, the Extension method registry check, the TypeScript unit suite, and the Go tests. `npm run verify` adds formatting. The stable interaction suite is the smoke suite under `src/test/e2e/`: contract journeys for the API and Extension pipeline, document open/create/save, settings pages, and startup isolation, plus experience journeys that start on the home screen and create, edit, play, and configure through real keyboard and pointer input. Feature-specific regression suites are not part of the default run. The repository has no tracked Git hook. [Testing](docs/testing.md) lists each suite, its command, and where a new test belongs.
+`npm run check` runs TypeScript, ESLint, style rules, documentation links, icon checks, the SDK type-check, the Extension method registry check, the test boundary check, the functional TypeScript unit suite, and the Go tests. `npm run verify` adds formatting. The stable end-to-end suite is the desktop smoke suite under `src/test/e2e/`: contract journeys for the API and Extension pipeline, document open/create/save, settings pages, and startup isolation, plus experience journeys that start on the home screen and create, edit, play, and configure through real keyboard and pointer input. CI builds the debug desktop executable and runs this suite on Windows for every push and pull request. Feature-specific regression suites are not part of the default run. The repository has no tracked Git hook. [Testing](docs/testing.md) lists each suite, its command, and where a new test belongs.
 
-Build only for packaged runtime behavior or final acceptance. `npm run build -- --debug` and `npm run smoke` cover runtime wiring, the Go service, Tauri integration, and behavior that only exists in the packaged application; build the debug executable first. Run `npm run check:native` when a change touches Rust. Inspect the running desktop app for input, rendering, playback, native dialogs, and other behavior that the browser loop cannot reach. `npm run build` is the full release build and belongs at the end of the task, not in the edit loop.
+The `experience-*` journeys also run against the running browser development loop with `npm run smoke:browser -- --scenario=<group>`; the runner needs Chrome or Chromium, locatable through `CHROME_PATH`. Use it for local browser verification; the desktop smoke suite remains the packaged acceptance check.
+
+Use `npm run build -- --debug` and `npm run smoke` locally when you need the packaged window before pushing or for final acceptance; `npm run build -- --debug` builds the executable, and CI also runs this path for every push and pull request. The smoke suite covers runtime wiring, the Go service, Tauri integration, and behavior that only exists in the packaged application. Run `npm run check:native` when a change touches Rust. Inspect the running desktop app for input, rendering, playback, native dialogs, and other behavior that the browser loop cannot reach. `npm run build` is the full release build and belongs at the end of the task, not in the edit loop.
 
 One-off probes, migration snapshots, and temporary tools stay outside the checkout. Build outputs belong in `dist/`, `src-tauri/target/`, or `release/` according to the npm scripts.
 

@@ -587,6 +587,8 @@ export default defineConfig({
         "**/src-tauri/target/**",
         "**/dist/**",
         "**/release/**",
+        "**/.scratch/**",
+        "**/src/test/**",
         "**/.local-tools/**",
         "**/docs/*.png",
       ],

@@ -29,7 +29,7 @@ frontend/   product surfaces and runtime composition
 i18n/       English and Chinese message catalogs
 assets/     build-time packages: Extensions, note skins, and themes
 public/     application-owned runtime resources, served at `assets/`
-test/       full-flow desktop smoke journeys and chart fixtures
+test/       functional unit tests, full-flow desktop smoke journeys, and fixtures
 ```
 
 ## Ownership
@@ -40,6 +40,7 @@ test/       full-flow desktop smoke journeys and chart fixtures
 - `core/global/chart/` contains chart rules and calculations only; it does not import React, Tauri, storage, or the network.
 - `design/` owns reusable primitives and imports no product domain modules.
 - `assets/` holds packaged Extensions, note skins, and theme sources. `public/` holds runtime files served from `assets/`; do not mix the two.
+- `test/` holds functional unit tests for host-independent contracts plus the end-to-end smoke suite. `frontend/` and `design/` modules carry no unit tests; `npm run check:test-boundaries` enforces the split.
 - `test/e2e/` is source-side verification only and is not bundled into the app.
 
 ## Related documents

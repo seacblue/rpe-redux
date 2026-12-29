@@ -9,7 +9,7 @@ import { ensureFixtures } from "./fixtures.mjs";
 import { assertHomeScreen, delay, restartWithSameProfile } from "./journeySupport.mjs";
 
 const isEmpty = (runner) =>
-  runner.evaluate("(await window.redux.document.state()).value.status === 'empty'");
+  runner.evaluate("(async () => (await window.redux.document.state()).value.status === 'empty')()");
 
 /** Waits for the empty home screen and asserts it owns the window. */
 async function waitForEmptyHome(runner, label) {
@@ -27,7 +27,7 @@ async function openFixture(runner) {
     throw new Error(`fixture open failed: ${JSON.stringify(opened)}`);
   }
   await runner.waitFor("fixture document open", () =>
-    runner.evaluate(`(() => {
+    runner.evaluate(`(async () => {
       const state = (await window.redux.document.state()).value;
       return state.status === 'open' && Boolean(state.path);
     })()`),
@@ -38,7 +38,9 @@ export async function startupHome(runner) {
   // The contract group starts with the shared fixture chart already open, which
   // is the state a restart used to reopen.
   runner.assert(
-    await runner.evaluate("(await window.redux.document.state()).value.status === 'open'"),
+    await runner.evaluate(
+      "(async () => (await window.redux.document.state()).value.status === 'open')()",
+    ),
     "the startup chart was not open before the restart",
   );
 

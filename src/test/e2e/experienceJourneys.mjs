@@ -12,7 +12,7 @@
  */
 
 /** Keyboard descriptors for the editor's real shortcut path. */
-const KEYS = {
+export const KEYS = {
   newDocument: { key: "n", code: "KeyN", keyCode: 78, modifiers: 2 },
   undo: { key: "z", code: "KeyZ", keyCode: 90, modifiers: 2 },
   tap: { key: "q", code: "KeyQ", keyCode: 81 },
@@ -25,7 +25,7 @@ const KEYS = {
 };
 
 /** Resolve a page expression to its rounded viewport rectangle, or null. */
-async function boundsOfExpression(runner, expression) {
+export async function boundsOfExpression(runner, expression) {
   return runner.evaluate(`(() => {
     const node = ${expression};
     if (!node) return null;
@@ -43,12 +43,12 @@ async function boundsOfExpression(runner, expression) {
 }
 
 /** Resolve a CSS selector to its rounded viewport rectangle, or null. */
-async function boundsOf(runner, selector) {
+export async function boundsOf(runner, selector) {
   return boundsOfExpression(runner, `document.querySelector(${JSON.stringify(selector)})`);
 }
 
 /** Send one browser-protocol key press through the real keyboard dispatcher. */
-async function pressKey(runner, descriptor) {
+export async function pressKey(runner, descriptor) {
   const event = {
     key: descriptor.key,
     code: descriptor.code,
@@ -61,7 +61,7 @@ async function pressKey(runner, descriptor) {
 }
 
 /** Move the pointer without pressing, so the canvas hover state follows it. */
-async function hover(runner, point) {
+export async function hover(runner, point) {
   await runner.command("Input.dispatchMouseEvent", {
     type: "mouseMoved",
     x: point.x,
@@ -71,7 +71,7 @@ async function hover(runner, point) {
 }
 
 /** Click one viewport point with a plain primary-button press and release. */
-async function clickPoint(runner, point) {
+export async function clickPoint(runner, point) {
   await hover(runner, point);
   await runner.command("Input.dispatchMouseEvent", {
     type: "mousePressed",
@@ -92,7 +92,7 @@ async function clickPoint(runner, point) {
 }
 
 /** Drag a real timeline point through the WebView pointer path. */
-async function dragPoint(runner, from, to) {
+export async function dragPoint(runner, from, to) {
   await hover(runner, from);
   await runner.command("Input.dispatchMouseEvent", {
     type: "mousePressed",
@@ -120,7 +120,7 @@ async function dragPoint(runner, from, to) {
 }
 
 /** Shift-click one real viewport point through the browser input path. */
-async function shiftClickPoint(runner, point) {
+export async function shiftClickPoint(runner, point) {
   await runner.command("Input.dispatchKeyEvent", {
     type: "keyDown",
     key: "Shift",
@@ -137,6 +137,7 @@ async function shiftClickPoint(runner, point) {
     button: "left",
     buttons: 1,
     clickCount: 1,
+    modifiers: 8,
   });
   await runner.command("Input.dispatchMouseEvent", {
     type: "mouseReleased",
@@ -145,6 +146,7 @@ async function shiftClickPoint(runner, point) {
     button: "left",
     buttons: 0,
     clickCount: 1,
+    modifiers: 8,
   });
   await runner.command("Input.dispatchKeyEvent", {
     type: "keyUp",
@@ -157,7 +159,7 @@ async function shiftClickPoint(runner, point) {
 }
 
 /** Click an element, retrying until the follow-up check passes. */
-async function clickExpression(runner, expression, check, attempts = 3) {
+export async function clickExpression(runner, expression, check, attempts = 3) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const bounds = await boundsOfExpression(runner, expression);
     if (bounds) {
@@ -175,7 +177,7 @@ async function clickExpression(runner, expression, check, attempts = 3) {
 }
 
 /** Click a selector's center, retrying until the follow-up check passes. */
-async function clickSelector(runner, selector, check, attempts = 3) {
+export async function clickSelector(runner, selector, check, attempts = 3) {
   return clickExpression(
     runner,
     `document.querySelector(${JSON.stringify(selector)})`,
@@ -185,7 +187,7 @@ async function clickSelector(runner, selector, check, attempts = 3) {
 }
 
 /** Document, chart, and selection snapshot used by the experience assertions. */
-async function readState(runner) {
+export async function readState(runner) {
   return runner.evaluate(`(async () => {
     const doc = (await window.redux.document.state()).value;
     const [notes, events, selection] = await Promise.all([
@@ -205,7 +207,7 @@ async function readState(runner) {
 }
 
 /** Convert the chart's [whole, numerator, denominator] beat tuple to a number. */
-function beatValue(tuple) {
+export function beatValue(tuple) {
   if (!Array.isArray(tuple) || tuple.length < 3) {
     return Number.NaN;
   }
@@ -213,8 +215,32 @@ function beatValue(tuple) {
 }
 
 /** Wait for a settled UI step the journey cannot observe directly. */
-function settle(milliseconds) {
+export function settle(milliseconds) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, milliseconds));
+}
+
+/**
+ * Clear the note selection and click the drawn note body near one placement point.
+ *
+ * The timeline draws a note above the snapped beat row, so the visible body sits
+ * a few pixels above the pointer location used to place it. Probe the nearby rows
+ * and return the viewport point that actually selected the note.
+ */
+export async function selectDrawnNote(runner, point) {
+  await runner.callApi('window.redux.selection.clear("notes")');
+  const offsets = [
+    20, 16, 24, 12, 28, 8, 32, 4, 36, 0, 40, -4, 44, 48, 56, 64, 72, 80, 88, 96, -14, -10, -18, -6,
+    -22, -30, -38, -46, -54, -62, -70, -78, -86,
+  ];
+  for (const offset of offsets) {
+    const target = { x: point.x, y: point.y + offset };
+    await clickPoint(runner, target);
+    await settle(160);
+    if ((await readState(runner)).selection?.notes?.length === 1) {
+      return target;
+    }
+  }
+  throw new Error(`no note body was hit near ${JSON.stringify(point)}`);
 }
 
 /**
@@ -224,7 +250,7 @@ function settle(milliseconds) {
  * still-closing startup surface, so the journey reports the editor state instead
  * of a stray timing failure.
  */
-async function createBlankChart(runner) {
+export async function createBlankChart(runner) {
   await runner.waitFor(
     "home screen",
     () =>
@@ -237,7 +263,10 @@ async function createBlankChart(runner) {
   const opened = await runner
     .waitFor(
       "blank chart open",
-      () => runner.evaluate("(await window.redux.document.state()).value.status === 'open'"),
+      () =>
+        runner.evaluate(
+          "(async () => (await window.redux.document.state()).value.status === 'open')()",
+        ),
       Date.now() + 6000,
     )
     .then(() => true)
@@ -246,7 +275,7 @@ async function createBlankChart(runner) {
     await clickSelector(
       runner,
       '.redux-welcome-floating-new[data-onboarding="new"]',
-      "(await window.redux.document.state()).value.status === 'open'",
+      "(async () => (await window.redux.document.state()).value.status === 'open')()",
     );
   }
   await runner.waitFor(
@@ -254,8 +283,14 @@ async function createBlankChart(runner) {
     () =>
       runner.evaluate(`(async () => {
         const state = (await window.redux.document.state()).value;
+        const notes = await window.redux.chart.read("notes");
+        const events = await window.redux.chart.read("events");
+        const lines = await window.redux.chart.read("lines");
         return (
           state.status === 'open' &&
+          notes.ok === true &&
+          events.ok === true &&
+          lines.ok === true &&
           !document.querySelector('dialog.redux-chart-loading[open]') &&
           !document.querySelector('.redux-modal-scrim') &&
           Boolean(document.querySelector('#notes'))
@@ -266,7 +301,7 @@ async function createBlankChart(runner) {
 }
 
 /** Focus the notes canvas so the following shortcut reaches the timeline. */
-async function focusNotesCanvas(runner, canvas) {
+export async function focusNotesCanvas(runner, canvas) {
   await clickPoint(runner, {
     x: canvas.centerX,
     y: canvas.y + Math.round(canvas.height * 0.2),
@@ -275,7 +310,7 @@ async function focusNotesCanvas(runner, canvas) {
 }
 
 /** Place one note at a canvas-relative height fraction of the visible timeline. */
-async function placeNote(runner, canvas, fraction, descriptor, xFraction = 0.5) {
+export async function placeNote(runner, canvas, fraction, descriptor, xFraction = 0.5) {
   const point = {
     x: canvas.x + Math.round(canvas.width * xFraction),
     y: canvas.y + Math.round(canvas.height * fraction),
@@ -333,7 +368,7 @@ export async function experienceFirstChart(runner) {
   );
   await runner.waitFor("unsaved marker after placement", () =>
     runner.evaluate(
-      "document.title.includes('*') && (await window.redux.document.state()).value.dirty === true",
+      "(async () => document.title.includes('*') && (await window.redux.document.state()).value.dirty === true)()",
     ),
   );
 
@@ -358,14 +393,11 @@ export async function experienceFirstChart(runner) {
 
   // Clicking the drawn note selects it; Delete then empties the chart and returns
   // the document to its saved baseline, so the unsaved marker must disappear.
-  // The timeline snaps the requested pointer row to the nearest beat; the drawn
-  // note is a few pixels above the raw placement point, so hit its rendered body.
-  await clickPoint(runner, { x: placed.x, y: placed.y - 14 });
+  const noteBody = await selectDrawnNote(runner, placed);
   await runner.screenshot("experience-first-chart-note-hit");
-  await runner.waitFor(
-    "note selection",
-    async () => (await readState(runner)).selection?.notes?.length === 1,
-    Date.now() + 5000,
+  runner.assert(
+    (await readState(runner)).selection?.notes?.length === 1,
+    "clicking the drawn note should select it",
   );
   await pressKey(runner, KEYS.delete);
   await runner.waitFor(
@@ -385,7 +417,7 @@ export async function experienceFirstChart(runner) {
   const restored = await readState(runner);
   const restoredBeat = beatValue(restored.notes[0].note.startTime);
   await runner.screenshot("experience-first-chart-note-restored");
-  await dragPoint(runner, { x: placed.x, y: placed.y - 14 }, { x: placed.x, y: placed.y + 70 });
+  await dragPoint(runner, noteBody, { x: noteBody.x, y: noteBody.y + 84 });
   await runner.waitFor(
     "note drag",
     async () => beatValue((await readState(runner)).notes[0]?.note.startTime) !== restoredBeat,

@@ -21,7 +21,7 @@ This guide covers the local workflow, the required checks, and the runtime contr
 npm ci
 npm run dev            # Go service + Vite, hot reload, default browser
 npm run dev:desktop    # Tauri window when the change needs native behaviour
-npm run test:unit      # fast feedback while editing
+npm run test:unit      # functional unit contracts only
 npm run check          # the source gate before you report work
 ```
 
@@ -58,7 +58,7 @@ A good first hour looks like this:
 1. Open the editor and go through the Project document list, create a chart, and press `Ctrl+K` to see the settings pages.
 2. Read [Architecture](architecture.md) for the layers, then `frontend/app/` (`App`, `Shell`, `Workbench`) for how the window is composed.
 3. Follow one feature from registry to surface in [Repository tour](#repository-tour).
-4. Add a focused unit test in the matching `src/test/<topic>/` folder and run `npm run test:unit`; add the desktop check only after the source gate is green.
+4. UI work: verify in the browser loop and add a P0 smoke journey only for a stable packaged path. Functional rules: add a focused unit test in the matching `src/test/<topic>/` folder. Frontend and design modules carry no unit tests.
 
 ## Prerequisites
 
@@ -84,14 +84,16 @@ npm run build:icons          # sync the dark reference theme icon manifest
 npm run build:font           # regenerate the CJK UI subset and lazy slices
 npm run check:font           # validate generated font ranges, files, and budgets
 npm run deps:check           # staged FFmpeg/Cloudflared status, offline
-npm run check                # types, lint, style, docs, icons, SDK, extensions, unit, and Go tests
+npm run check                # types, lint, style, docs, icons, SDK, extensions, test boundaries, unit, and Go tests
 npm run check:native         # Rust formatting and compile check
 npm run verify               # check + formatting
 npm run release:prepare      # bump the shared version, rebuild CHANGELOG.md, consume changesets
-npm run test:unit            # TypeScript unit tests only
+npm run check:test-boundaries # reject unit tests that depend on frontend/design source
+npm run test:unit            # functional TypeScript unit tests only
 npm run test:server          # embedded Go service and room tests
-npm run smoke                # P0 desktop journeys (needs build -- --debug)
+npm run smoke                # P0 desktop journeys (local: needs build -- --debug; CI runs it)
 npm run smoke -- --list      # smoke group names
+npm run smoke:browser        # experience journeys against the running browser loop
 npm run dev:collab           # standalone collaboration room server
 ```
 
@@ -134,11 +136,11 @@ All three paths require `package.json`, `src-tauri/tauri.conf.json`, and `src-ta
 
 A version with a hyphen (for example `1.1.0-beta.1`) is published as a GitHub pre-release. GitHub only surfaces the newest stable release on the repository home page, so an alpha or beta series appears there as a tag count until a stable release exists; the Releases page lists every release. The desktop app filters pre-releases unless **Settings → Help → Beta channel** is enabled.
 
-The release workflow builds the Windows x64, Windows ARM64, Windows x86, and Linux x64 packages and uploads them to the Release. `npm run build -- --debug` is unrelated: it produces the executable the smoke suite drives locally.
+The release workflow builds the Windows x64, Windows ARM64, Windows x86, and Linux x64 packages and uploads them to the Release. `npm run build -- --debug` is unrelated: it produces the executable the smoke suite drives locally and in CI.
 
 The desktop window is the supported product. `npm run dev` starts the browser development loop; `npm run dev:web` runs only the Vite server. Release builds stage the portable application at `release/RPE-Redux-portable/RPE-Redux/`.
 
-`--fast` keeps the release code paths and installer shape but uses thin LTO and parallel codegen. Use it for local acceptance and CI smoke builds; publish with the normal `npm run build`.
+`--fast` keeps the release code paths and installer shape but uses thin LTO and parallel codegen. Use it for local acceptance; publish with the normal `npm run build`.
 
 ## Repository tour
 
@@ -159,7 +161,7 @@ Read in this order; each step narrows from the whole window to one feature.
 | `src/i18n/` | English and Chinese message catalogs; every user-visible string goes here. |
 | `src-tauri/` | Desktop host: window, native files, updater, sidecar lifecycle. |
 | `src/backend/` | Local Go/SQLite service: Project document store, revisions, assets, preferences, rooms. |
-| `src/test/` | Unit suite, P0 smoke journeys, and fixtures (see [Testing](testing.md)). |
+| `src/test/` | Functional unit suite, P0 smoke journeys, and fixtures (see [Testing](testing.md)). |
 | `scripts/` | Build, release, docs, and check tooling. |
 | `docs/` and `docs-sdk/` | Internal engineering contracts and the public Extension site. |
 
@@ -171,7 +173,7 @@ A feature arrives as a registered contribution beside its owner: a toolbar row, 
 
 ## Verification
 
-Use the browser loop for behavior checks while you work; it reloads the editor in place. Run the focused unit test beside the change, then the source gate before reporting:
+Use the browser loop for behavior checks while you work; it reloads the editor in place. Frontend and design modules carry no unit tests: verify them in the browser loop and through the desktop smoke suite. For a host-independent functional rule, run the focused unit test beside the change, then the source gate before reporting:
 
 ```powershell
 node --test src/test/<topic>/<subject>.test.mjs
@@ -179,16 +181,16 @@ npm run check
 npm run verify
 ```
 
-`npm run check` is the source gate: it type-checks incrementally, runs the TypeScript unit suite, reuses the ESLint and Prettier caches, compiles the Less manifest, checks the SDK, and runs the Go tests. `npm run verify` adds formatting.
+`npm run check` is the source gate: it type-checks incrementally, runs the test boundary check and the functional TypeScript unit suite, reuses the ESLint and Prettier caches, compiles the Less manifest, checks the SDK, and runs the Go tests. `npm run verify` adds formatting.
 
-Build the desktop executable only for packaged runtime behavior or final acceptance. The debug build is required when the change touches runtime wiring, the Go service, Tauri integration, or behavior that only exists in the packaged application:
+Build the desktop executable locally when you need packaged runtime behavior or final acceptance. CI builds the debug executable and runs the full smoke suite on Windows for every push and pull request:
 
 ```powershell
 npm run build -- --debug
 npm run smoke
 ```
 
-`npm run smoke` launches the debug application and runs the P0 scenarios in `src/test/e2e/`: API and Extension contract, document open/create/save, settings pages, and startup isolation. Feature-specific regression suites are not part of the default run; [Testing](testing.md) lists the groups and their commands. The harness drives WebView2 over CDP, so the smoke suite runs on Windows only; Linux acceptance is manual until a WebDriver harness exists.
+`npm run smoke` launches the debug application and runs the P0 scenarios in `src/test/e2e/`: API and Extension contract, document open/create/save, settings pages, startup isolation, and experience journeys that start at home and drive the editor and settings through real input. Feature-specific regression suites are not part of the default run; [Testing](testing.md) lists the groups and their commands. The harness drives WebView2 over CDP, so the smoke suite runs on Windows only; Linux acceptance is manual until a WebDriver harness exists.
 
 Source checks verify types, lint, unit behavior, and formatting. Inspect the running desktop app for input, rendering, playback, native dialogs, and other behavior that the browser loop cannot reach. `npm run build` is the full release build and belongs at the end of the task, not in the edit loop.
 

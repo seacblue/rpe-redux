@@ -94,6 +94,11 @@ export function SessionPrompts() {
       return;
     }
     recorded.current = true;
+    // Automation launches must stay deterministic and must not accumulate
+    // milestone counters in a shared development profile.
+    if ((globalThis as { __REDUX_TEST_API__?: unknown }).__REDUX_TEST_API__ === true) {
+      return;
+    }
     const values = storedValues();
     const launchCount = nextLaunchCount(values[LAUNCH_COUNT_KEY]);
     preferences.write(PREFERENCE_SECTIONS.values, {

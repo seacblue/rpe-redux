@@ -32,15 +32,15 @@ npm run dev
 1. 从 `main` 创建聚焦的分支。
 2. 在拥有该行为的模块中修改，再通过现有贡献注册表注册功能。
 3. 同时在 `src/i18n/` 中补充英文和中文文案。
-4. 在行为附近补充或更新测试；[测试说明](docs/testing.md) 说明了改动应落在哪个套件。
-5. 提交 PR 前运行源码检查；改动涉及打包运行时时再运行 debug 构建和 smoke 套件。
+4. 按[测试说明](docs/testing.md)补充或更新验证：界面改动在浏览器循环中检查并由 P0 smoke 套件覆盖，宿主无关的功能规则才写聚焦的单元测试；`frontend/` 与 `design/` 不写单元测试。
+5. 提交 PR 前运行源码检查。CI 也会在 Windows 上构建 debug 桌面可执行文件并运行 smoke 套件；改动涉及打包运行时且需要在推送前本地确认时，再运行 debug 构建和 smoke 套件。
 6. 发布时在 release notes 中记录用户可见变化。
 
 提交信息使用常见前缀，例如 `feat(editor): add curve handles` 或 `fix(desktop): restore window geometry`。标题使用祈使句，正文只描述契约和验证。
 
 ## 验证
 
-编辑时用浏览器循环检查行为，并在改动旁运行聚焦的单元测试：
+编辑时用浏览器循环检查行为。不要为 `frontend/` 或 `design/` 写单元测试；功能单元测试只放在 `src/test/`，覆盖宿主无关的契约：
 
 ```powershell
 npm run dev
@@ -54,7 +54,7 @@ npm run check
 npm run verify
 ```
 
-只有在改动涉及打包运行时，或做最终验收时才构建：
+CI 会在每次 push 和 PR 时构建 debug 可执行文件并运行 smoke 套件。推送前需要确认打包运行时，或做最终验收时，再在本地构建：
 
 ```powershell
 npm run build -- --debug
@@ -62,7 +62,7 @@ npm run smoke
 npm run build
 ```
 
-`npm run check` 覆盖 TypeScript、ESLint、样式规则、文档链接、图标检查、SDK 类型检查、Extension 方法注册表检查、TypeScript 单元测试和 Go 测试；`npm run verify` 额外检查格式。`npm run build -- --debug` 生成 `npm run smoke` 使用的可执行文件，smoke 套件覆盖 P0 桌面路径。`npm run build` 是完整发布构建，放在任务最后执行，不要放进编辑循环。各套件的单独命令见[测试说明](docs/testing.md)。
+`npm run check` 覆盖 TypeScript、ESLint、样式规则、文档链接、图标检查、SDK 类型检查、Extension 方法注册表检查、测试边界检查、功能性 TypeScript 单元测试和 Go 测试；`npm run verify` 额外检查格式。`npm run build -- --debug` 生成 `npm run smoke` 使用的可执行文件，smoke 套件覆盖 P0 桌面路径并在 Windows CI 中运行。`npm run build` 是完整发布构建，放在任务最后执行，不要放进编辑循环。各套件的单独命令见[测试说明](docs/testing.md)。
 
 修改 Rust 时运行 `npm run check:native`；修改 Go 服务或联机房间时运行 `npm run test:server`。
 

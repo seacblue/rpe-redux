@@ -45,6 +45,22 @@
   overflow-y: auto;
 }
 
+// The clone recipe stacks channel sections below two top-level field rows.
+// Scroll the form as one column and keep every recipe block at its natural
+// height; flexing only the first group lets later sections paint over the
+// target and increment inputs.
+.inspector-pane[data-panel="multi"] .multi-edit-form.batch-clone-form {
+  overflow-y: auto;
+}
+
+.inspector-pane[data-panel="multi"] .batch-clone-form > :is(.redux-field-rows, .batch-channel) {
+  flex: 0 0 auto;
+}
+
+.inspector-pane[data-panel="multi"] .batch-clone-form > .redux-field-rows {
+  overflow-y: visible;
+}
+
 // The footer spans the full page width, including the content gutters, and
 // sits on the bottom edge. Its image layer reads the editor-window background
 // settings published by the backdrop; the opaque surface fallback keeps the
