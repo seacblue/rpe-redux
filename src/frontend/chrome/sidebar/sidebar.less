@@ -68,8 +68,8 @@
   flex-direction: column;
   gap: var(--sidebar-item-gap);
   padding: 0;
-  // The rail has no visible scrollbar. Overflow remains reachable through the
-  // shared edge chevrons and normal wheel or touch scrolling.
+  // The rail has no visible scrollbar. Overflow remains reachable through
+  // normal wheel, trackpad, touch, and keyboard scrolling.
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior-y: contain;
@@ -83,9 +83,8 @@
   }
 }
 
-// Match the toolbar's edge treatment: the content itself fades behind the
-// affordance, and the chevron only appears while more rows are hidden beyond
-// that edge.
+// Fade the content itself while more rows are hidden beyond that edge. The
+// rail paints no separate scroll control over the navigation.
 .sidebar-scroll-area > .sidebar-content {
   --sidebar-scroll-fade: calc(40px * var(--ui-scale, 1));
 }
@@ -144,93 +143,6 @@
     var(--foreground) calc(100% - var(--sidebar-scroll-fade)),
     transparent 100%
   );
-}
-
-.redux-app-root .sidebar .redux-sidebar-scroll-affordance {
-  --sidebar-scroll-edge: color-mix(in srgb, var(--foreground) 50%, transparent);
-  --sidebar-scroll-ink: var(--foreground);
-  position: absolute;
-  z-index: var(--z-content-overlay);
-  left: 0;
-  right: 0;
-  width: 100%;
-  min-width: 0;
-  height: calc(30px * var(--ui-scale, 1));
-  min-height: 0;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background-color: transparent;
-  color: var(--sidebar-scroll-ink);
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity var(--design-dur-tint) var(--design-ease-move),
-    color var(--design-dur-tint) var(--design-ease-move);
-
-  &::before {
-    content: "";
-    position: absolute;
-    z-index: 0;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity var(--design-dur-tint) var(--design-ease-move);
-  }
-}
-
-.redux-app-root .sidebar .redux-icon-button.redux-sidebar-scroll-affordance {
-  width: 100%;
-  min-width: 0;
-  height: calc(30px * var(--ui-scale, 1));
-  min-height: 0;
-  padding: 0;
-}
-
-.redux-app-root .sidebar .redux-sidebar-scroll-affordance.is-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.redux-app-root .sidebar .redux-sidebar-scroll-affordance.is-start {
-  top: 0;
-}
-
-.redux-app-root .sidebar .redux-sidebar-scroll-affordance.is-end {
-  bottom: 0;
-}
-
-.redux-app-root .sidebar .redux-sidebar-scroll-affordance.is-start::before {
-  background: linear-gradient(to bottom, var(--sidebar-scroll-edge) 0%, transparent 100%);
-}
-
-.redux-app-root .sidebar .redux-sidebar-scroll-affordance.is-end::before {
-  background: linear-gradient(to top, var(--sidebar-scroll-edge) 0%, transparent 100%);
-}
-
-.redux-app-root .sidebar .redux-sidebar-scroll-affordance:hover:not(:disabled) {
-  color: var(--sidebar-scroll-ink);
-}
-
-.redux-app-root .sidebar .redux-sidebar-scroll-affordance:hover:not(:disabled)::before {
-  opacity: 1;
-}
-
-.redux-app-root .sidebar .redux-sidebar-scroll-affordance:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-// The scroll controls are direct children of the rail, not of the scroll
-// viewport: they span the full sidebar width and sit on its outer top/bottom
-// edges. The bottom slot is shared with the audio footer, so the footer yields
-// while more rows remain below the viewport and returns once the rail is at end.
-.redux-app-root
-  .sidebar:has(> .redux-sidebar-scroll-affordance.is-end.is-visible)
-  .sidebar-audio-volume {
-  visibility: hidden;
 }
 
 .sidebar-content > .sidebar-item {
