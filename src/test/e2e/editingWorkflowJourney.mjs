@@ -13,6 +13,7 @@ import {
   boundsOfExpression,
   clickExpression,
   clickPoint,
+  clickRadioByText,
   clickSelector,
   focusNotesCanvas,
   hover,
@@ -203,14 +204,7 @@ async function setBeatField(runner, selector, parts) {
 
 /** Click one option in a Segmented control by its visible label. */
 async function clickSegmented(runner, groupSelector, label) {
-  const clicked = await clickExpression(
-    runner,
-    `[...document.querySelectorAll(${JSON.stringify(`${groupSelector} button[role="radio"]`)})].find((button) => button.textContent.trim() === ${JSON.stringify(label)})`,
-    `(() => {
-      const button = [...document.querySelectorAll(${JSON.stringify(`${groupSelector} button[role="radio"]`)})].find((entry) => entry.textContent.trim() === ${JSON.stringify(label)});
-      return button?.getAttribute("aria-checked") === "true";
-    })()`,
-  );
+  const clicked = await clickRadioByText(runner, groupSelector, label);
   runner.assert(Boolean(clicked), `could not select segmented option ${label} in ${groupSelector}`);
 }
 

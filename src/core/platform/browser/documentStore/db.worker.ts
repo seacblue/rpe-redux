@@ -1712,63 +1712,96 @@ function bytesParam(params: Record<string, unknown>, key: string): Uint8Array {
   throw new DbError("invalid_request", `${key} must be bytes`);
 }
 
-type Handler = (
+/** Dispatch one worker RPC through a closed method vocabulary. */
+async function dispatchRequest(
+  method: string,
   params: Record<string, unknown>,
-) => Record<string, unknown> | Uint8Array | Promise<Record<string, unknown>>;
-
-const handlers = new Map<string, Handler>([
-  ["init", () => init()],
-  ["list", list],
-  ["get", get],
-  ["create", create],
-  ["update", update],
-  ["remove", remove],
-  ["duplicate", duplicate],
-  ["assets", assets],
-  ["stageAsset", stageAsset],
-  ["asset", asset],
-  ["packageList", packageList],
-  ["packageRead", packageRead],
-  ["packageInstall", packageInstall],
-  ["packageRemove", packageRemove],
-  ["commit", commit],
-  ["revisions", revisions],
-  ["createRevision", createRevision],
-  ["revision", revision],
-  ["removeRevision", removeRevision],
-  ["snapshots", snapshots],
-  ["createSnapshot", createSnapshot],
-  ["snapshot", snapshot],
-  ["removeSnapshot", removeSnapshot],
-  ["restoreSnapshot", restoreSnapshot],
-  ["preferences", preferences],
-  ["savePreferences", savePreferences],
-  ["checkpoint", checkpoint],
-  ["stats", stats],
-  ["export", exportDb],
-  ["import", importDb],
-]);
+): Promise<Record<string, unknown> | Uint8Array> {
+  switch (method) {
+    case "init":
+      return init();
+    case "list":
+      return list(params);
+    case "get":
+      return get(params);
+    case "create":
+      return create(params);
+    case "update":
+      return update(params);
+    case "remove":
+      return remove(params);
+    case "duplicate":
+      return duplicate(params);
+    case "assets":
+      return assets(params);
+    case "stageAsset":
+      return stageAsset(params);
+    case "asset":
+      return asset(params);
+    case "packageList":
+      return packageList(params);
+    case "packageRead":
+      return packageRead(params);
+    case "packageInstall":
+      return packageInstall(params);
+    case "packageRemove":
+      return packageRemove(params);
+    case "commit":
+      return commit(params);
+    case "revisions":
+      return revisions(params);
+    case "createRevision":
+      return createRevision(params);
+    case "revision":
+      return revision(params);
+    case "removeRevision":
+      return removeRevision(params);
+    case "snapshots":
+      return snapshots(params);
+    case "createSnapshot":
+      return createSnapshot(params);
+    case "snapshot":
+      return snapshot(params);
+    case "removeSnapshot":
+      return removeSnapshot(params);
+    case "restoreSnapshot":
+      return restoreSnapshot(params);
+    case "preferences":
+      return preferences();
+    case "savePreferences":
+      return savePreferences(params);
+    case "checkpoint":
+      return checkpoint();
+    case "stats":
+      return stats();
+    case "export":
+      return exportDb();
+    case "import":
+      return importDb(params);
+    default:
+      throw new DbError("unsupported", `unknown method: ${method}`);
+  }
+}
 
 scope.onmessage = async (event: MessageEvent<Request>) => {
   const request = event.data;
+  const requestId = typeof request?.id === "number" ? request.id : -1;
   try {
-    const handler = handlers.get(request.method);
-    if (!handler) {
-      throw new DbError("unsupported", `unknown method: ${request.method}`);
-    }
-    const result = await runExclusive(() => handler(request.params ?? {}));
-    if (request.method === "asset") {
+    const method = typeof request?.method === "string" ? request.method : "";
+    const params = isRecord(request?.params) ? request.params : {};
+    const result = await runExclusive(() => dispatchRequest(method, params));
+    if (method === "asset") {
       const bytes = result as Uint8Array;
       const buffer = new Uint8Array(bytes).buffer as ArrayBuffer;
-      scope.postMessage({ id: request.id, ok: true, bytes: buffer }, [buffer]);
+      scope.postMessage({ id: requestId, ok: true, bytes: buffer }, [buffer]);
       return;
     }
-    if (request.method === "export") {
+    if (method === "export") {
       const bytes = result as Uint8Array;
       const buffer = new Uint8Array(bytes).buffer as ArrayBuffer;
       scope.postMessage(
         {
-          id: request.id,
+          id: requestId,
           ok: true,
           result: { size: bytes.byteLength },
           bytes: buffer,
@@ -1777,10 +1810,10 @@ scope.onmessage = async (event: MessageEvent<Request>) => {
       );
       return;
     }
-    scope.postMessage({ id: request.id, ok: true, result });
+    scope.postMessage({ id: requestId, ok: true, result });
   } catch (error) {
     const code = error instanceof DbError ? error.code : "browser_documentStore_error";
     const message = errorMessage(error);
-    scope.postMessage({ id: request.id, ok: false, error: { code, message } });
+    scope.postMessage({ id: requestId, ok: false, error: { code, message } });
   }
 };

@@ -98,6 +98,7 @@ import {
   applyShaderEvents,
 } from "./advancedOps.ts";
 import { errorMessage } from "../../utils/errors.ts";
+import { setOwnProperty } from "../../utils/safeProperty.ts";
 
 const NOTE_PATCH_BLOCKLIST = new Set(["id"]);
 const EVENT_PATCH_BLOCKLIST = new Set(["id", "line", "lineIndex", "eventType", "layer"]);
@@ -343,10 +344,13 @@ function adjustNoteCount(line: JudgeLine, delta: number): void {
   if (!delta) {
     return;
   }
-  line.numOfNotes =
+  setOwnProperty(
+    line,
+    "numOfNotes",
     typeof line.numOfNotes === "number"
       ? Math.max(0, line.numOfNotes + delta)
-      : countScoringNotes(line.notes);
+      : countScoringNotes(line.notes),
+  );
 }
 
 /** Private audit origins and Extension owners: request tag, then the plan chart its preview commits. */

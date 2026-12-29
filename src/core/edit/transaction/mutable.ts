@@ -29,6 +29,7 @@ import {
   inheritValueContentFingerprint,
   markValueContentFingerprintDirty,
 } from "../../global/chart/chartContentHash.ts";
+import { setOwnProperty } from "../../utils/safeProperty.ts";
 
 /** Mutable state shared by the transaction apply kernel and its helpers. */
 export interface MutableTransactionState {
@@ -115,14 +116,15 @@ export function mutableNotes(
   const cloned = (state.clonedNoteLines ??= new Set<number>());
   if (!cloned.has(lineIndex)) {
     const source = line.notes;
-    line.notes = [...(source ?? [])];
+    const notes = [...(source ?? [])];
+    setOwnProperty(line, "notes", notes);
     if (source) {
-      inheritValueContentFingerprint(source, line.notes);
+      inheritValueContentFingerprint(source, notes);
     }
     addRetainedBytes(state, (source?.length ?? 0) * 8 + 128);
     cloned.add(lineIndex);
-    setLineNotesRef(state.chart, lineIndex, line.notes);
-    markChartObjectCollectionNormalized(line.notes);
+    setLineNotesRef(state.chart, lineIndex, notes);
+    markChartObjectCollectionNormalized(notes);
   }
   line.notes ??= [];
   return line.notes;
@@ -145,13 +147,14 @@ function mutableEventLayerArray(
   const cloned = (state.clonedEventLayerArrays ??= new Set<number>());
   if (!cloned.has(lineIndex)) {
     const source = line.eventLayers;
-    line.eventLayers = [...(source ?? [])];
+    const eventLayers = [...(source ?? [])];
+    setOwnProperty(line, "eventLayers", eventLayers);
     if (source) {
-      inheritValueContentFingerprint(source, line.eventLayers);
+      inheritValueContentFingerprint(source, eventLayers);
     }
     // Replacing a layer object changes this array even though its length does
     // not, so the inherited seed must reconcile before it is reused.
-    markValueContentFingerprintDirty(line.eventLayers);
+    markValueContentFingerprintDirty(eventLayers);
     addRetainedBytes(state, (source?.length ?? 0) * 8 + 128);
     cloned.add(lineIndex);
   }
@@ -192,9 +195,10 @@ function mutableExtendedLayer(
   const cloned = (state.clonedExtendedLayers ??= new Set<number>());
   if (!cloned.has(lineIndex)) {
     const source = line.extended;
-    line.extended = { ...(source ?? {}) };
+    const extended = { ...(source ?? {}) };
+    setOwnProperty(line, "extended", extended);
     if (source) {
-      inheritValueContentFingerprint(source, line.extended);
+      inheritValueContentFingerprint(source, extended);
     }
     addRetainedBytes(state, 128);
     cloned.add(lineIndex);
@@ -210,6 +214,9 @@ export function mutableEventTrack(
   layerIndex: number,
   eventType: string,
 ): Record<string, unknown>[] {
+  if (!isEventTrack(eventType)) {
+    throw new TypeError(`Unsupported event track "${eventType}"`);
+  }
   const layer =
     layerIndex === -1
       ? mutableExtendedLayer(state, line, lineIndex)
@@ -221,7 +228,7 @@ export function mutableEventTrack(
     const source = (layer[eventType] as JudgeLineEvent[] | undefined) ?? [];
     events = [...source] as unknown as Record<string, unknown>[];
     inheritValueContentFingerprint(source, events);
-    (layer as Record<string, unknown>)[eventType] = events;
+    setOwnProperty(layer, eventType, events);
     tracks.set(key, events);
     markChartObjectCollectionNormalized(events);
     markValueContentFingerprintDirty(events);

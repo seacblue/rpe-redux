@@ -94,6 +94,7 @@ import {
 } from "../../edit/transaction/contract.ts";
 import { isRecord } from "../../utils/guards.ts";
 import { errorMessage } from "../../utils/errors.ts";
+import { setOwnProperty } from "../../utils/safeProperty.ts";
 import { freshRandomSeed } from "../../utils/random.ts";
 import { parseEventKey } from "../../edit/events/eventTracks.ts";
 import { previewMultiEdit } from "../../edit/multiEdit/plan.ts";
@@ -4139,7 +4140,7 @@ class Machine {
       if (isUnsafePropertyKey(key)) {
         throw new RuntimeRefusal(`Unsafe property key "${key}" is not allowed`);
       }
-      receiver[key] = value;
+      setOwnProperty(receiver, key, value);
       return;
     }
     throw new RuntimeRefusal("Assignment index did not address an array element or record field");
@@ -4235,7 +4236,9 @@ class Machine {
         }
         this.applyLinePatchField(patch, entry.field, itemValue);
         if (entry.id === undefined) {
-          Object.assign(entry.record, patch);
+          for (const [key, patchValue] of Object.entries(patch)) {
+            setOwnProperty(entry.record, key, patchValue);
+          }
           continue;
         }
         updates.lines.push({ id: entry.id, patch });
@@ -4281,7 +4284,7 @@ class Machine {
         entry.eventType,
       );
       if (entry.id === undefined) {
-        entry.record[entry.field] = coerced;
+        setOwnProperty(entry.record, entry.field, coerced);
         continue;
       }
       updates[entry.object].push({ id: entry.id, patch: { [entry.field]: coerced } });
