@@ -84,7 +84,11 @@
 }
 
 .inspector[data-mode-surface="true"] .line-panel .line-panel-detail-column {
-  flex: 1 1 0;
+  // Keep the property face wide while the Inspector retracts. The parent frame
+  // clips the overflow, so the whole face travels out to the right instead of
+  // squeezing its fields and labels into an unreadable sliver.
+  flex: 1 0 var(--inspector-detail-column-width, 760px);
+  min-width: var(--inspector-detail-column-width, 760px);
   border-left: 1px solid var(--edge-divider);
 }
 
