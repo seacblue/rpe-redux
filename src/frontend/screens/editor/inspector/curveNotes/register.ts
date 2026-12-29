@@ -13,6 +13,7 @@ import { INSPECTOR_TUTORIALS } from "../tutorials.ts";
 const disposePanel = registerInspectorPanel({
   id: "curve",
   component: CurvePanel,
+  layout: "custom",
   label: "chrome.inspector.curveTitle",
   icon: "curve",
   tutorial: INSPECTOR_TUTORIALS.curve,

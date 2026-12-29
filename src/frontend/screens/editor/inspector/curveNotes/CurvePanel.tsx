@@ -1,6 +1,6 @@
 /**
- * Frame for the curve-note pane: the start/end capture buttons, the preview
- * toggle, and the shared curve form.
+ * Frame for the curve-note pane: the shared curve form, its bottom endpoint
+ * picker, and the pinned generation footer.
  *
  * Capture mode and field values come from runtime state; the panel never
  * computes the curve or builds events.
@@ -18,6 +18,8 @@ import {
 } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 import type { CurveFieldSnapshot, CurvePickMode } from "./model.ts";
 import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
+import { InspectorPage } from "../../../../chrome/inspectorPage/InspectorPage.tsx";
+import { CurveEndpointDock } from "./CurveEndpointDock.tsx";
 
 /** Renders the curve-note pane controls and the shared form. */
 export function CurvePanel() {
@@ -88,37 +90,25 @@ export function CurvePanel() {
     reportValidationIssues(anchor, [{ control: target, message }]);
   };
   return (
-    <>
-      {/* Both picks are ordinary secondary actions: the explicit edge keeps the
-          buttons distinct from the panel background in every state. */}
-      <div className="curve-pick-actions">
-        <Button
-          variant="outlined"
-          onClick={() => curveActions.captureCurveStart()}
-          aria-pressed={curvePickMode === "start"}
-        >
-          {t("chrome.inspector.curveStart")}
-        </Button>
-        <Button
-          variant="outlined"
-          onClick={() => curveActions.captureCurveEnd()}
-          aria-pressed={curvePickMode === "end"}
-        >
-          {t("chrome.inspector.curveEnd")}
-        </Button>
-      </div>
+    <InspectorPage
+      className="curve-note-page"
+      contentClassName="curve-note-content"
+      footer={
+        <FooterBar className="curve-actions">
+          <FooterActions>
+            <Button
+              variant="solid"
+              data-validation-state={submitIncomplete ? "incomplete" : undefined}
+              onClick={(event) => submit(event.currentTarget)}
+            >
+              {t("chrome.inspector.curveGenerate")}
+            </Button>
+          </FooterActions>
+        </FooterBar>
+      }
+    >
       {curveFields && <CurveFieldsView {...curveFields} />}
-      <FooterBar className="curve-actions">
-        <FooterActions>
-          <Button
-            variant="solid"
-            data-validation-state={submitIncomplete ? "incomplete" : undefined}
-            onClick={(event) => submit(event.currentTarget)}
-          >
-            {t("chrome.inspector.curveGenerate")}
-          </Button>
-        </FooterActions>
-      </FooterBar>
-    </>
+      <CurveEndpointDock pickMode={curvePickMode} />
+    </InspectorPage>
   );
 }
