@@ -41,7 +41,6 @@ import {
 } from "../chrome/transport/TransportDomSurface.tsx";
 import { ModalScrimPortal } from "../../design/components/modal/ModalScrimPortal.tsx";
 import { ModalHost } from "../overlays/modals/ModalHost.tsx";
-import { SessionPrompts } from "../overlays/SessionPrompts.tsx";
 import { ToastHost } from "../../design/patterns/ToastHost.tsx";
 import { ScriptGuideHost } from "../platform/ScriptGuideHost.tsx";
 import { OnboardingHost } from "../onboarding/OnboardingHost.tsx";
@@ -62,14 +61,11 @@ import { NOTE_SKIN_EVENT } from "../platform/noteSkinEvents.ts";
 import { refreshExternalNoteSkins } from "../../core/platform/desktop/noteSkinPackages.ts";
 import { installLoadingPaint } from "../screens/editor/workspace/document/loading/loadingPaint.ts";
 import { registerDeferredCatalogs } from "../../i18n/deferred.ts";
-import { loadUiFont } from "../platform/uiFont.ts";
 import type { Theme } from "../../core/theme/themes.ts";
 
-// Register the product-page text with the shell's chunk, start the CJK face
-// without blocking the first shell paint, and install the note-skin
-// bridge/loading paint with the surfaces they serve.
+// Register the product-page text with the shell's chunk and install the
+// note-skin bridge/loading paint with the surfaces they serve.
 registerDeferredCatalogs();
-void loadUiFont();
 installNoteSkinBridge();
 installLoadingPaint();
 
@@ -230,7 +226,6 @@ function EditorShellContent({
                 <ExtensionOverlays scope="window" />
                 <PrefixSequenceHud />
                 <ModalHost />
-                <SessionPrompts />
                 <ScriptGuideHost />
                 {ready && <OnboardingHost />}
                 <SettingsWindow theme={theme} setTheme={setTheme} />

@@ -27,6 +27,10 @@ export interface PermissionPromptProps {
   actionLabel?: ReactNode;
   /** Optional callback for the primary action while the prompt is open. */
   onAction?(): void;
+  /** Optional secondary action rendered beside the primary action. */
+  secondaryActionLabel?: ReactNode;
+  /** Optional callback for the secondary action while the prompt is open. */
+  onSecondaryAction?(): void;
   /** Disables the primary action while its caller is waiting for a result. */
   actionDisabled?: boolean;
   /** Accessible label for the top-right close button. */
@@ -48,6 +52,8 @@ export function PermissionPrompt({
   description,
   actionLabel,
   onAction,
+  secondaryActionLabel,
+  onSecondaryAction,
   actionDisabled = false,
   closeLabel,
   onClose,
@@ -73,7 +79,9 @@ export function PermissionPrompt({
     return null;
   }
 
-  const hasAction = actionLabel != null && onAction != null;
+  const hasAction =
+    (actionLabel != null && onAction != null) ||
+    (secondaryActionLabel != null && onSecondaryAction != null);
   const handleAnimationEnd: AnimationEventHandler<HTMLElement> = (event) => {
     if (phase === "closing" && event.animationName === "redux-permission-prompt-out") {
       setPhase("hidden");
@@ -110,15 +118,29 @@ export function PermissionPrompt({
           </div>
         </div>
         {hasAction && (
-          <Button
-            variant="solid"
-            size="sm"
-            className="redux-permission-prompt-action"
-            disabled={actionDisabled}
-            onClick={onAction}
-          >
-            {actionLabel}
-          </Button>
+          <div className="redux-permission-prompt-actions">
+            {secondaryActionLabel != null && onSecondaryAction != null && (
+              <Button
+                variant="outlined"
+                size="sm"
+                className="redux-permission-prompt-secondary-action"
+                onClick={onSecondaryAction}
+              >
+                {secondaryActionLabel}
+              </Button>
+            )}
+            {actionLabel != null && onAction != null && (
+              <Button
+                variant="solid"
+                size="sm"
+                className="redux-permission-prompt-action"
+                disabled={actionDisabled}
+                onClick={onAction}
+              >
+                {actionLabel}
+              </Button>
+            )}
+          </div>
         )}
       </section>
     </div>

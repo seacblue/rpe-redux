@@ -28,6 +28,7 @@ import type { WindowDisplayMode } from "../../platform/desktop/windowDisplay.ts"
 import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
 import { ThemeRegionComposer } from "../../platform/ThemeRegionComposer.tsx";
 import { ClipboardPermissionBanner } from "./ClipboardPermissionBanner.tsx";
+import { SessionPrompts } from "../../overlays/SessionPrompts.tsx";
 
 /** Custom title row: brand mark, menu, and background-task badges. */
 export function TitleBar() {
@@ -80,6 +81,7 @@ export function TitleBar() {
       />
       <ThemeRegion region="titlebar" />
       <ClipboardPermissionBanner />
+      <SessionPrompts />
     </div>
   );
 }
