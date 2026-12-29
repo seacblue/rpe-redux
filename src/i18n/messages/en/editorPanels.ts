@@ -241,6 +241,8 @@ export default {
   "editorPanels.metadata.notSelected": "Not selected",
   "editorPanels.metadata.selectBackground": "Choose a background image",
   "editorPanels.metadata.selectAudio": "Choose an audio track",
+  "editorPanels.metadata.drop.background": "Release to replace the background",
+  "editorPanels.metadata.drop.audio": "Release to replace the audio track",
   "editorPanels.newChart.unavailable":
     "The editor is no longer available. Reopen the creation dialog.",
   "editorPanels.inspector.form.bpm.title": "BPM list",

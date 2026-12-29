@@ -221,6 +221,8 @@ export default {
   "editorPanels.metadata.notSelected": "未选择",
   "editorPanels.metadata.selectBackground": "选择背景图片",
   "editorPanels.metadata.selectAudio": "选择音频",
+  "editorPanels.metadata.drop.background": "松开即可替换背景",
+  "editorPanels.metadata.drop.audio": "松开即可替换音频",
   "editorPanels.newChart.unavailable": "编辑器已不可用，请重新打开新建谱面窗口。",
   "editorPanels.inspector.form.bpm.title": "BPM 列表",
 

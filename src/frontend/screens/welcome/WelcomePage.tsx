@@ -20,10 +20,12 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type DragEvent,
 } from "react";
 import { useTranslation } from "../../../i18n/react.ts";
 import { Icon } from "../../../design/components/icon/Icon.tsx";
-import { FILE_DRAG_EVENT } from "../../../core/shell/shellEventNames.ts";
+import { FILE_DRAG_EVENT, type FileDragEventDetail } from "../../../core/shell/shellEventNames.ts";
+import { isDesktop } from "../../../core/platform/environment.ts";
 import { WelcomeSettings } from "./WelcomeSettings.tsx";
 import { WelcomeJoin } from "./WelcomeJoin.tsx";
 import { RpeImportReviewDialog } from "./RpeImportReviewDialog.tsx";
@@ -41,6 +43,8 @@ import {
   getEditorVisibility,
   subscribeToEditorVisibility,
 } from "../../../core/edit/state/visibility.ts";
+import { createNewChartFromMedia } from "../editor/workspace/document/lifecycle/service.ts";
+import { mediaKindForFileName } from "../editor/chartMetadata/mediaFile.ts";
 
 /** Wait briefly before replacing the full-window welcome backdrop during key repeat. */
 const WELCOME_COVER_SETTLE_MS = 180;
@@ -101,11 +105,42 @@ export function WelcomePage({ onCoverUrlChange }: { onCoverUrlChange: (url: stri
   }, [onCoverUrlChange, selected?.cover]);
   useEffect(() => {
     const onDragState = (event: Event): void => {
-      const state = (event as CustomEvent<string>).detail;
+      const detail = (event as CustomEvent<FileDragEventDetail | string>).detail;
+      const state = typeof detail === "string" ? detail : detail?.type;
       setDraggingFiles(state === "enter" || state === "over");
     };
     window.addEventListener(FILE_DRAG_EVENT, onDragState);
     return () => window.removeEventListener(FILE_DRAG_EVENT, onDragState);
+  }, []);
+  /** Accept browser file drags when the page is running without the desktop host. */
+  const handleBrowserDragOver = useCallback((event: DragEvent<HTMLElement>) => {
+    if (isDesktop()) {
+      return;
+    }
+    if (!event.dataTransfer.types.includes("Files")) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDraggingFiles(true);
+  }, []);
+  /** Creates a chart from the first browser-dropped media file. */
+  const handleBrowserDrop = useCallback((event: DragEvent<HTMLElement>) => {
+    if (isDesktop()) {
+      return;
+    }
+    if (!event.dataTransfer.types.includes("Files")) {
+      return;
+    }
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    setDraggingFiles(false);
+    if (!file || !mediaKindForFileName(file.name)) {
+      return;
+    }
+    void createNewChartFromMedia(file).catch((error: unknown) => {
+      console.error("Could not create a chart from dropped media", error);
+    });
   }, []);
   /** Opens the selected entry through the page-level floating action. */
   const openEntry = (entry: ProjectEntry) => {
@@ -120,7 +155,18 @@ export function WelcomePage({ onCoverUrlChange }: { onCoverUrlChange: (url: stri
     cards?.onDelete(entry.source.project);
   };
   return (
-    <main id="home" className="redux-home-page" hidden={!editorVisibility.atHome}>
+    <main
+      id="home"
+      className="redux-home-page"
+      hidden={!editorVisibility.atHome}
+      onDragOver={handleBrowserDragOver}
+      onDragLeave={() => {
+        if (!isDesktop()) {
+          setDraggingFiles(false);
+        }
+      }}
+      onDrop={handleBrowserDrop}
+    >
       <div className="redux-welcome">
         <header className="redux-welcome-header">
           <div className="redux-welcome-actions">

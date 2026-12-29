@@ -14,6 +14,8 @@ export default {
   "common.action.finish": "Finish",
   "common.action.apply": "Apply",
   "common.action.confirm": "Confirm",
+  "common.action.no": "No",
+  "common.action.yes": "Yes",
   "common.action.close": "Close",
 
   "common.action.save": "Save",

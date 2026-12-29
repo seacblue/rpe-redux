@@ -44,11 +44,28 @@
 }
 
 .metadata-resource-card {
+  position: relative;
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--edge-divider);
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
+}
+
+.metadata-resource-card[data-drop-active="true"]::after {
+  position: absolute;
+  z-index: var(--z-content-overlay);
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--surface-sunken) 78%, transparent);
+  color: var(--foreground);
+  content: attr(data-drop-label);
+  font-size: var(--type-label);
+  font-weight: 600;
+  pointer-events: none;
+  text-align: center;
 }
 
 .metadata-resource-visual {

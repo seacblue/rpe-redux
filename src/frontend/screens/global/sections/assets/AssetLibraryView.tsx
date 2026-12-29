@@ -23,7 +23,10 @@ import { useActiveWorkspaceModeId } from "../../../editor/workspace/container/wo
 import { InspectorPage } from "../../../../chrome/inspectorPage/InspectorPage.tsx";
 import type { ShaderParameterOverrides } from "../../../../../core/global/chart/shader/shaderEvents.ts";
 import { tokenizeShader } from "./shaderSyntax.ts";
-import { FILE_DRAG_EVENT } from "../../../../../core/shell/shellEventNames.ts";
+import {
+  FILE_DRAG_EVENT,
+  type FileDragEventDetail,
+} from "../../../../../core/shell/shellEventNames.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { GlobalView } from "../../globalView.ts";
 import { AssetDialogs } from "./AssetDialogs.tsx";
@@ -346,7 +349,8 @@ export function AssetLibraryView({
   };
   useEffect(() => {
     const onDragState = (event: Event): void => {
-      const state = (event as CustomEvent<string>).detail;
+      const detail = (event as CustomEvent<FileDragEventDetail | string>).detail;
+      const state = typeof detail === "string" ? detail : detail?.type;
       setImportDragging(state === "enter" || state === "over");
     };
     window.addEventListener(FILE_DRAG_EVENT, onDragState);

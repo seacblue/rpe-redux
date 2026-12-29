@@ -13,6 +13,19 @@ export const EXPORT_DOCUMENT_EVENT = "redux:export-document";
 export const IMPORT_CHART_EVENT = "redux:import-chart";
 /** Requests chart import followed by an explicit open action for one result. */
 export const IMPORT_AND_OPEN_CHART_EVENT = "redux:import-and-open-chart";
+/** One native file-drag position in logical CSS pixels relative to the webview. */
+export interface FileDragPosition {
+  readonly x: number;
+  readonly y: number;
+}
+/** Mutable detail broadcast for one native file-drag phase. */
+export interface FileDragEventDetail {
+  readonly type: "enter" | "over" | "drop" | "leave";
+  readonly paths: readonly string[];
+  readonly position?: FileDragPosition;
+  /** A mounted field can claim a drop before the generic importer sees it. */
+  handled?: boolean;
+}
 /** Broadcasts the window's file-drag phase so the active surface can answer it. */
 export const FILE_DRAG_EVENT = "redux:file-drag";
 /** Requests the mounted workspace to activate one inspector pane. */

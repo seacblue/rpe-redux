@@ -1414,6 +1414,11 @@ export function createDocumentRuntime(options: {
       openNativeDocument: () => chooseNativeChart(),
       guardReplace,
       createBlankChart: createBlankChartDocument,
+      replaceMedia: async (kind, prepared) => {
+        if (await media.replace(kind, prepared)) {
+          options.document.assetDirty = true;
+        }
+      },
       hasUnsavedChanges: () =>
         options.hasDocument() && (getSession().history.dirty || options.document.assetDirty),
       loadCandidate,

@@ -23,7 +23,6 @@ import type { DocumentRef } from "../../../../../../core/global/documentStore/ty
 import { openPane } from "../../../inspector/controller.ts";
 import { showNoBackups, openRestorePrompt } from "../restore/restorePrompt.ts";
 import { appendSnapshot } from "../save/snapshots.ts";
-import { OPEN_METADATA_EVENT } from "../../../../../../core/shell/shellEventNames.ts";
 import {
   CHART_BROWSER_FILE_ACCEPT,
   CHART_FILE_ACCEPT,
@@ -31,6 +30,11 @@ import {
 } from "../open/chartFiles.ts";
 import { requestChoice, requestConfirm } from "../../../../../overlays/modals/prompts.ts";
 import type { MediaKind } from "../../../chartMetadata/MediaFields.tsx";
+import {
+  mediaKindForFileName,
+  prepareMediaFile,
+  type PreparedMedia,
+} from "../../../chartMetadata/mediaFile.ts";
 import { pickFiles } from "../../../../../platform/filePicker.ts";
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import { createLateBound } from "../../../../../../core/utils/lateBound.ts";
@@ -43,6 +47,7 @@ import {
   writeTimingDetectionPreference,
 } from "./newChartDetectionPreference.ts";
 import { openTimingDetection } from "../../timingDetection/timingDetectionState.ts";
+import { getEditorVisibility } from "../../../../../../core/edit/state/visibility.ts";
 
 /** The images the asset pane picks up from the project folder. */
 const PROJECT_IMAGE_PATTERN = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
@@ -54,6 +59,8 @@ export interface DocumentServiceBindings {
   guardReplace(action: () => unknown): Promise<boolean>;
   /** Create a blank chart; timing detection waits for its first audio file. */
   createBlankChart(trigger?: NewChartDetectionTrigger): Promise<void>;
+  /** Replace one metadata resource with already validated media bytes. */
+  replaceMedia(kind: MediaKind, prepared: PreparedMedia): Promise<void>;
   hasUnsavedChanges(): boolean;
   loadCandidate(
     candidate: EditorCandidate,
@@ -90,6 +97,7 @@ export interface DocumentServiceBindings {
 export type DocumentLoadReason = "open" | "create" | "restore";
 
 const service = createLateBound<DocumentServiceBindings>();
+let mediaCreationRequest = 0;
 
 /** Hands the mounted editor's document pieces to the verbs below. */
 export function connectDocumentService(bindings: DocumentServiceBindings): () => void {
@@ -114,43 +122,81 @@ export async function resolveNewChartDetectionAfterAudio(session: EditorSession)
   }
 }
 
-/** Create a blank Project document and send the user to the metadata editor. */
-export function newDocument(): void {
+/** Create a blank Project document and send the user to the metadata inspector. */
+export async function newDocument(): Promise<boolean> {
   const bound = service.value();
   if (!bound) {
-    return;
+    return false;
   }
-  const install = (trigger: NewChartDetectionTrigger) => {
-    void bound
-      .createBlankChart(trigger)
-      .then(() => {
-        if (service.value() === bound) {
-          // A new chart has no metadata yet; unfolding the toolbar row puts its
-          // name and composer fields in front of the author without covering the
-          // timeline with a page.
-          window.dispatchEvent(new Event(OPEN_METADATA_EVENT));
-        }
-      })
-      .catch(bound.reportError);
+  const install = async (trigger: NewChartDetectionTrigger): Promise<boolean> => {
+    try {
+      await bound.createBlankChart(trigger);
+      if (service.value() !== bound) {
+        return false;
+      }
+      openPane("metadata");
+      return true;
+    } catch (error) {
+      bound.reportError(error);
+      return false;
+    }
   };
-  const installWithPreference = (): void => {
-    install(newChartDetectionTrigger(readTimingDetectionPreference()));
+  const installWithPreference = (): Promise<boolean> => {
+    return install(newChartDetectionTrigger(readTimingDetectionPreference()));
   };
   if (!bound.hasUnsavedChanges()) {
-    installWithPreference();
-    return;
+    return installWithPreference();
   }
-  void requestConfirm({
+  const confirmed = await requestConfirm({
     title: t("chrome.menu.file.new"),
     description: t("editor.dialogs.dialog.unsavedChanges"),
     destructive: true,
-  })
-    .then((confirmed) => {
-      if (confirmed && service.value() === bound) {
-        installWithPreference();
-      }
-    })
-    .catch(bound.reportError);
+  }).catch((error: unknown) => {
+    bound.reportError(error);
+    return false;
+  });
+  return confirmed && service.value() === bound ? installWithPreference() : false;
+}
+
+/** Validate external media, ask for confirmation, and create a chart using it. */
+export async function createNewChartFromMedia(file: File): Promise<boolean> {
+  const bound = service.value();
+  const kind = mediaKindForFileName(file.name);
+  if (!bound || !kind) {
+    return false;
+  }
+  const request = ++mediaCreationRequest;
+  let prepared: PreparedMedia;
+  try {
+    prepared = await prepareMediaFile(file, kind);
+  } catch (error) {
+    bound.reportError(error);
+    return true;
+  }
+  const accepted = await requestConfirm({
+    title: t("workspace.welcome.mediaDrop.confirmTitle", { name: file.name }),
+    label: t("common.action.yes"),
+    cancelLabel: t("common.action.no"),
+  }).catch((error: unknown) => {
+    bound.reportError(error);
+    return false;
+  });
+  if (!accepted || service.value() !== bound) {
+    return true;
+  }
+  if (request !== mediaCreationRequest || !getEditorVisibility().atHome) {
+    return true;
+  }
+  if (!(await newDocument()) || service.value() !== bound) {
+    return true;
+  }
+  try {
+    await bound.replaceMedia(kind, prepared);
+    await bound.save();
+  } catch (error) {
+    bound.reportError(error);
+  }
+  return true;
 }
 
 /** Offers the parsed candidates from picked files and loads the chosen one. */
@@ -328,6 +374,7 @@ export const documents = Object.freeze({
   saveAsDocument,
   pickBackground,
   pickMusic,
+  createNewChartFromMedia,
   openAssets,
   restoreBackup,
   hasUnsavedChanges,

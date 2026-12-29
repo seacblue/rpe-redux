@@ -9,7 +9,11 @@ import {
 } from "../../../../../../core/global/document/resources.ts";
 import { mediaType } from "../../../../../../core/media/mime.ts";
 import { pickFiles } from "../../../../../platform/filePicker.ts";
-import { mediaResourceName, prepareMediaFile } from "../../../chartMetadata/mediaFile.ts";
+import {
+  mediaResourceName,
+  prepareMediaFile,
+  type PreparedMedia,
+} from "../../../chartMetadata/mediaFile.ts";
 import type { CoverSource, MediaKind } from "../../../chartMetadata/MediaFields.tsx";
 import { t } from "../../../../../../i18n/index.ts";
 
@@ -78,23 +82,44 @@ export function createMetadataMedia(options: MetadataMediaOptions) {
     if (!files?.[0] || options.getSession() !== session || request !== requests[kind]) {
       return;
     }
-    const prepared = await prepareMediaFile(files[0], kind);
+    await replace(kind, files[0], session, request);
+  }
+  /** Validates one file and commits it to the requested metadata resource. */
+  async function replace(
+    kind: MediaKind,
+    file: File | PreparedMedia,
+    session = options.getSession(),
+    requestToken?: number,
+  ): Promise<boolean> {
+    const request = requestToken ?? ++requests[kind];
+    const prepared = file instanceof File ? await prepareMediaFile(file, kind) : file;
     if (options.getSession() !== session || request !== requests[kind]) {
-      return;
+      return false;
     }
     const assets = options.getAssets();
     const name = mediaResourceName(prepared, assets.keys());
+    const previous = assets.get(name);
     assets.set(name, prepared.bytes);
-    session.commitChart(
-      t(kind === "song" ? "editor.app.commit.selectMusic" : "editor.app.commit.selectCover"),
-      {
-        ...session.chart,
-        META: { ...session.chart.META, [kind]: name },
-      },
-      session.selectionState(),
-      undefined,
-      { normalized: true },
-    );
+    try {
+      session.commitChart(
+        t(kind === "song" ? "editor.app.commit.selectMusic" : "editor.app.commit.selectCover"),
+        {
+          ...session.chart,
+          META: { ...session.chart.META, [kind]: name },
+        },
+        session.selectionState(),
+        undefined,
+        { normalized: true },
+      );
+    } catch (error) {
+      if (previous === undefined) {
+        assets.delete(name);
+      } else {
+        assets.set(name, previous);
+      }
+      throw error;
+    }
+    return true;
   }
   /** Applies chart media-reference changes made by undo, history, or scripts. */
   function sync(): void {
@@ -137,5 +162,5 @@ export function createMetadataMedia(options: MetadataMediaOptions) {
         .catch(options.reportError);
     }
   }
-  return { reset, describe, pick, sync, dispose: reset };
+  return { reset, describe, pick, replace, sync, dispose: reset };
 }

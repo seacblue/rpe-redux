@@ -9,6 +9,8 @@ export default {
   "common.action.finish": "完成",
   "common.action.apply": "应用",
   "common.action.confirm": "确认",
+  "common.action.no": "否",
+  "common.action.yes": "是",
   "common.action.close": "关闭",
 
   "common.action.save": "保存",

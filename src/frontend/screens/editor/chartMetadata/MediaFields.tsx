@@ -52,6 +52,7 @@ export function MediaFields({
   background,
   busy,
   errors,
+  dropTarget,
   disabled = false,
   onPick,
 }: {
@@ -61,6 +62,8 @@ export function MediaFields({
   background: CoverSource | null;
   busy?: MediaKind | null;
   errors?: Partial<Record<MediaKind, string>>;
+  /** The resource card currently under a compatible external file drag. */
+  dropTarget?: MediaKind | null;
   disabled?: boolean;
   onPick(kind: MediaKind): void;
 }) {
@@ -72,6 +75,11 @@ export function MediaFields({
       <section
         className="metadata-resource-card metadata-resource-visual"
         aria-label={t("editorPanels.metadata.background")}
+        data-media-drop-kind="background"
+        data-drop-active={dropTarget === "background" ? "true" : undefined}
+        data-drop-label={
+          dropTarget === "background" ? t("editorPanels.metadata.drop.background") : undefined
+        }
       >
         <Button
           variant="plain"
@@ -121,6 +129,9 @@ export function MediaFields({
       <section
         className="metadata-resource-card metadata-resource-audio"
         aria-label={t("editorPanels.metadata.audioTrack")}
+        data-media-drop-kind="song"
+        data-drop-active={dropTarget === "song" ? "true" : undefined}
+        data-drop-label={dropTarget === "song" ? t("editorPanels.metadata.drop.audio") : undefined}
       >
         <div className="metadata-resource-footer">
           <div className="metadata-resource-copy">
