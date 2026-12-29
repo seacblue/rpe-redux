@@ -338,7 +338,7 @@ async function startPlayback(client, durationSeconds) {
   }
   await evaluate(
     client,
-    `(async()=>{window.__benchManualStop=false;let t=${Number.isFinite(startSeconds) ? Math.max(0, startSeconds) : 0};window.__benchManualTimer=setInterval(()=>{if(window.__benchManualStop){clearInterval(window.__benchManualTimer);return;}t+=0.016;if(t>${Math.max(0.1, durationSeconds)})t=0;window.redux.playback.play(t);},16);})()`,
+    `(async()=>{window.__benchManualStop=false;window.__benchManualPlayError=null;window.__benchManualPlayPromise=Promise.resolve();let busy=false;let t=${Number.isFinite(startSeconds) ? Math.max(0, startSeconds) : 0};const tick=async()=>{if(window.__benchManualStop||busy)return;busy=true;t+=0.016;if(t>${Math.max(0.1, durationSeconds)})t=0;try{await window.redux.playback.play(t);}catch(error){window.__benchManualPlayError=String(error?.message??error);clearInterval(window.__benchManualTimer);}finally{busy=false;}};window.__benchManualTimer=setInterval(()=>{if(!window.__benchManualStop&&!busy){window.__benchManualPlayPromise=tick();}},16);})()`,
   );
   return { result, mode: "manual-seek-fallback" };
 }
@@ -346,7 +346,7 @@ async function startPlayback(client, durationSeconds) {
 async function stopPlayback(client) {
   await evaluate(
     client,
-    `(()=>{window.__benchManualStop=true;if(window.__benchManualTimer)clearInterval(window.__benchManualTimer);window.redux.playback.pause();return true;})()`,
+    `(async()=>{window.__benchManualStop=true;if(window.__benchManualTimer)clearInterval(window.__benchManualTimer);await (window.__benchManualPlayPromise??Promise.resolve());window.redux.playback.pause();const error=window.__benchManualPlayError;window.__benchManualPlayError=null;window.__benchManualPlayPromise=null;if(error)throw new Error("Manual playback fallback failed: "+error);return true;})()`,
   );
 }
 

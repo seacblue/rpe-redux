@@ -8,7 +8,7 @@
  * style path; a style element is the fallback for older hosts.
  */
 import { extensionRuntime } from "../../core/extensions/extensionRuntime.ts";
-import { scopedExtensionCss } from "./extensionStyleScope.ts";
+import { scopedExtensionCss } from "../../core/extensions/extensionStyleScope.ts";
 
 /** True when the host can install a constructable, removable style sheet. */
 function canAdoptStyles(): boolean {

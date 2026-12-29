@@ -38,6 +38,7 @@ import {
   writeExtensionBootMarker,
   type ExtensionStartupFailure,
 } from "../../core/extensions/extensionRuntimeSupport.ts";
+import { createExtensionStartupPassRunner } from "../../core/extensions/extensionStartupPass.ts";
 import { preferences } from "../../core/state/preferences.ts";
 import { errorMessage } from "../../core/utils/errors.ts";
 import { utf8ByteLength } from "../../core/utils/text.ts";
@@ -128,10 +129,7 @@ let startupState: ExtensionStartupState = Object.freeze({
   activations: EMPTY_EXTENSION_STARTUP_DIAGNOSTICS.activations,
 });
 let startupComplete = false;
-/** True only between the start and end of one `loadPackagedExtensions()` pass. */
-let startupPassActive = false;
-/** In-flight startup or safe-mode exit pass shared by re-entrant callers. */
-let startupPassPromise: Promise<void> | null = null;
+const startupPass = createExtensionStartupPassRunner();
 let startupResults: ExtensionOperationResult[] = [];
 let startupCaughtFailures: ExtensionStartupFailure[] = [];
 
@@ -150,14 +148,14 @@ function updateStartupState(next: ExtensionStartupState): void {
 
 /** Record one operation result while the startup pass is collecting evidence. */
 function recordStartupResult(result: ExtensionOperationResult): void {
-  if (startupPassActive) {
+  if (startupPass.isActive()) {
     startupResults.push(result);
   }
 }
 
 /** Record a package load error the runtime did not turn into a result. */
 function recordStartupFailure(failure: ExtensionStartupFailure): void {
-  if (startupPassActive) {
+  if (startupPass.isActive()) {
     startupCaughtFailures.push(failure);
   }
 }
@@ -1191,13 +1189,12 @@ export async function readUserExtension(file: File): Promise<DeferredExtensionMo
  * and keeps the pass metadata-only.
  */
 export function loadPackagedExtensions(): Promise<void> {
-  if (startupPassPromise || startupPassActive) {
-    return startupPassPromise ?? Promise.resolve();
+  if (startupPass.current() || startupPass.isActive()) {
+    return startupPass.current() ?? Promise.resolve();
   }
   const previousSafeMode = startupState.safeMode;
   const previousSafeReason = startupState.reason;
-  startupPassActive = true;
-  const pass = (async () => {
+  return startupPass.run(async () => {
     try {
       resetStartupDiagnostics();
       pruneRetiredExtensionPreferences(preferences);
@@ -1289,15 +1286,8 @@ export function loadPackagedExtensions(): Promise<void> {
       clearExtensionBootMarker(preferences);
       void preferences.flush();
       startupComplete = true;
-      startupPassActive = false;
-    }
-  })().finally(() => {
-    if (startupPassPromise === pass) {
-      startupPassPromise = null;
     }
   });
-  startupPassPromise = pass;
-  return pass;
 }
 
 /**
@@ -1307,14 +1297,13 @@ export function loadPackagedExtensions(): Promise<void> {
  * restores persisted user-managed packages without requiring an application restart.
  */
 export function exitExtensionSafeMode(): Promise<void> {
-  if (startupPassPromise || startupPassActive) {
-    return startupPassPromise ?? Promise.resolve();
+  if (startupPass.current() || startupPass.isActive()) {
+    return startupPass.current() ?? Promise.resolve();
   }
   if (!startupState.safeMode) {
     return Promise.resolve();
   }
-  startupPassActive = true;
-  const pass = (async () => {
+  return startupPass.run(async () => {
     try {
       clearExtensionBootMarker(preferences);
       void preferences.flush();
@@ -1342,19 +1331,12 @@ export function exitExtensionSafeMode(): Promise<void> {
       clearExtensionBootMarker(preferences);
       void preferences.flush();
       startupComplete = true;
-      startupPassActive = false;
-    }
-  })().finally(() => {
-    if (startupPassPromise === pass) {
-      startupPassPromise = null;
     }
   });
-  startupPassPromise = pass;
-  return pass;
 }
 
 const packagedRefreshQueue = createRefreshQueue(async (batchForceIds) => {
-  if (startupState.safeMode || startupPassActive || !startupComplete) {
+  if (startupState.safeMode || startupPass.isActive() || !startupComplete) {
     return;
   }
   try {
@@ -1398,7 +1380,7 @@ const packagedRefreshQueue = createRefreshQueue(async (batchForceIds) => {
  * callers resolve only once the pass carrying their forced reloads completes.
  */
 export function refreshPackagedExtensions(forceIds: readonly string[] = []): Promise<void> {
-  if (startupState.safeMode || startupPassActive || !startupComplete) {
+  if (startupState.safeMode || startupPass.isActive() || !startupComplete) {
     return Promise.resolve();
   }
   return packagedRefreshQueue.schedule(forceIds);

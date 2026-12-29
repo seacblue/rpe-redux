@@ -155,6 +155,11 @@ test("pruneRetiredExtensionPreferences removes retired built-in keys idempotentl
     "mod:builtin.official:cache": "legacy",
     "extension:demo.keep:cache": "fresh",
   });
+  store.write(PREFERENCE_SECTIONS.shortcuts, {
+    "extension.builtin.official.script.mirror-y": ["CTRL+M"],
+    "mod.builtin.official.script.to-tap": ["CTRL+T"],
+    "extension.demo.keep.script.hello": ["CTRL+H"],
+  });
 
   let writes = 0;
   const originalWrite = store.write.bind(store);
@@ -164,7 +169,7 @@ test("pruneRetiredExtensionPreferences removes retired built-in keys idempotentl
   };
 
   assert.equal(pruneRetiredExtensionPreferences(store), true);
-  assert.equal(writes, 2);
+  assert.equal(writes, 3);
 
   const settings = store.read(PREFERENCE_SECTIONS.settings, {});
   assert.equal("extension:builtin.official@1.0.0" in settings, false);
@@ -184,9 +189,14 @@ test("pruneRetiredExtensionPreferences removes retired built-in keys idempotentl
   assert.equal("mod:builtin.official:cache" in values, false);
   assert.equal(values["extension:demo.keep:cache"], "fresh");
 
+  const shortcuts = store.read(PREFERENCE_SECTIONS.shortcuts, {});
+  assert.equal("extension.builtin.official.script.mirror-y" in shortcuts, false);
+  assert.equal("mod.builtin.official.script.to-tap" in shortcuts, false);
+  assert.deepEqual(shortcuts["extension.demo.keep.script.hello"], ["CTRL+H"]);
+
   // Second pass must be a no-op with zero writes.
   assert.equal(pruneRetiredExtensionPreferences(store), false);
-  assert.equal(writes, 2);
+  assert.equal(writes, 3);
 });
 
 test("pruneRetiredExtensionPreferences drops empty removal list and skips untouched stores", () => {

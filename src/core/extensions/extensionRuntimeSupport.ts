@@ -200,6 +200,16 @@ function isRetiredExtensionPreferenceKey(key: string): boolean {
   return false;
 }
 
+/** Whether a shortcut key belongs to a retired built-in Extension namespace. */
+function isRetiredExtensionShortcutKey(key: string): boolean {
+  for (const id of RETIRED_BUILTIN_EXTENSION_IDS) {
+    if (key.startsWith(`extension.${id}.`) || key.startsWith(`mod.${id}.`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Whether a removal-marker entry refers to a retired built-in extension. */
 function isRetiredRemovedEntry(entry: unknown): boolean {
   if (typeof entry === "string") {
@@ -211,8 +221,8 @@ function isRetiredRemovedEntry(entry: unknown): boolean {
 }
 
 /**
- * Remove persisted state, values, order entries, and removal markers left
- * behind by retired built-in extensions.
+ * Remove persisted state, values, shortcut bindings, order entries, and removal
+ * markers left behind by retired built-in extensions.
  *
  * Writes each affected preference section at most once and leaves untouched
  * sections alone so repeated startup passes stay idempotent.
@@ -222,6 +232,7 @@ export function pruneRetiredExtensionPreferences(store: PreferenceStore): boolea
   const sections: readonly PreferenceSection[] = [
     PREFERENCE_SECTIONS.settings,
     PREFERENCE_SECTIONS.values,
+    PREFERENCE_SECTIONS.shortcuts,
   ];
   for (const section of sections) {
     const raw = store.read<unknown>(section, null);
@@ -232,7 +243,10 @@ export function pruneRetiredExtensionPreferences(store: PreferenceStore): boolea
     let next: Record<string, unknown> | null = null;
     const ensureNext = (): Record<string, unknown> => (next ??= { ...raw });
     for (const key of Object.keys(raw)) {
-      if (isRetiredExtensionPreferenceKey(key)) {
+      if (
+        isRetiredExtensionPreferenceKey(key) ||
+        (section === PREFERENCE_SECTIONS.shortcuts && isRetiredExtensionShortcutKey(key))
+      ) {
         delete ensureNext()[key];
         sectionChanged = true;
       }
