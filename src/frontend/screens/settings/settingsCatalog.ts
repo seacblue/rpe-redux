@@ -20,8 +20,37 @@ import "../../../core/settings/features/index.ts";
 import { settingsPageFor } from "./settingsContributions.ts";
 import { matchesSettingsSearch } from "./settingsSearch.ts";
 
+/** Built-in catalog entries kept for runtime compatibility but never exposed in Settings. */
+const HIDDEN_SETTINGS_KEYS = new Set([
+  "general.projectBackup",
+  "project-backup-auto",
+  "project-backup-interval-seconds",
+]);
+
 /** Whether a schema row or page has an effect on the current host. */
-function availableOnHost(hosts: readonly SettingHost[] | undefined): boolean {
+function availableOnHost(hosts: readonly SettingHost[] | undefined, key?: string): boolean {
+  if (key !== undefined && HIDDEN_SETTINGS_KEYS.has(key)) {
+    return false;
+  }
+  // The browser development loop uses the local sidecar instead of the OPFS
+  // documentStore. Its web-storage page would therefore only render an
+  // "unavailable" message; keep that dead-end page and the native data-folder
+  // action out of the browser settings catalog altogether.
+  if (hostKind() === "web" && browserDevPorts()) {
+    if (key === "web.storage" || key === "files.open-data-folder") {
+      return false;
+    }
+  }
+  // Production web hosts need the OPFS API before the browser-storage page is
+  // useful. This synchronous capability check avoids exposing a page that can
+  // never open in browsers without OPFS support.
+  if (hostKind() === "web" && key === "web.storage") {
+    const storage = globalThis.navigator?.storage as
+      (StorageManager & { getDirectory?: unknown }) | undefined;
+    if (typeof storage?.getDirectory !== "function") {
+      return false;
+    }
+  }
   if (hosts === undefined || hosts.includes(hostKind())) {
     return true;
   }
@@ -32,10 +61,12 @@ function availableOnHost(hosts: readonly SettingHost[] | undefined): boolean {
 
 /** Registry navigation readers bound for the settings UI and current host. */
 export const settingsNavigations = (): readonly SettingsNavigation[] =>
-  settingsRegistry.navigations().filter((entry) => availableOnHost(entry.hosts));
+  settingsRegistry.navigations().filter((entry) => availableOnHost(entry.hosts, entry.key));
 /** Child navigation entries for one category key on the current host. */
 export const settingsNavigationChildren = (key: string): readonly SettingsNavigation[] =>
-  settingsRegistry.navigationChildren(key).filter((entry) => availableOnHost(entry.hosts));
+  settingsRegistry
+    .navigationChildren(key)
+    .filter((entry) => availableOnHost(entry.hosts, entry.key));
 /** Every registered setting definition. */
 export const settingsDefinitions = settingsRegistry.definitions.bind(settingsRegistry);
 /** Subscribe to catalog registration changes. */
@@ -199,7 +230,8 @@ export function settingsFields(navigation: string): SettingDefinition[] {
   return settingsRegistry
     .definitions()
     .filter(
-      (definition) => definition.navigation === navigation && availableOnHost(definition.hosts),
+      (definition) =>
+        definition.navigation === navigation && availableOnHost(definition.hosts, definition.key),
     );
 }
 
@@ -208,7 +240,7 @@ export function searchSettings(query: unknown): SettingDefinition[] {
   const text = String(query ?? "");
   const definitions = settingsRegistry
     .definitions()
-    .filter((definition) => availableOnHost(definition.hosts));
+    .filter((definition) => availableOnHost(definition.hosts, definition.key));
   if (!text.trim()) {
     return [...definitions];
   }

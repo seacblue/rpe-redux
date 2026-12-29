@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import { Button } from "../../../../../design/components/button/Button.tsx";
+import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
@@ -226,9 +227,11 @@ export function ExpressionPalette({
             ))}
           </div>
         ) : (
-          <p className="redux-expression-palette-empty">
-            {t("workspace.scripts.studio.expression.palette.noMatches" as never)}
-          </p>
+          <EmptyState
+            variant="inline"
+            title={t("workspace.scripts.studio.expression.palette.noMatches" as never)}
+            className="redux-expression-palette-empty"
+          />
         )
       ) : (
         <>

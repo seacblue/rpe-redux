@@ -203,6 +203,12 @@ export function ProjectPanel({
     (cards.phase === "ready" || cards.phase === "degraded") &&
     entries.length === 0 &&
     !needle;
+  const projectFilterEmpty =
+    cards !== null &&
+    (cards.phase === "ready" || cards.phase === "degraded") &&
+    entries.length > 0 &&
+    visibleEntries.length === 0 &&
+    !needle;
   /** Applies and persists a new presentation mode. */
   const chooseView = (next: ProjectView) => {
     setView(next);
@@ -379,8 +385,8 @@ export function ProjectPanel({
         </p>
       )}
       {cards && cards.phase === "failed" && (
-        <div className="redux-project-empty" role="alert">
-          <span className="redux-project-empty-icon" aria-hidden="true">
+        <div className="redux-project-error" role="alert">
+          <span className="redux-project-error-icon" aria-hidden="true">
             <Icon name="folder" size={22} />
           </span>
           <strong>{t("workspace.welcome.project.unavailable")}</strong>
@@ -409,20 +415,25 @@ export function ProjectPanel({
         />
       )}
       {projectEmpty && (
-        <div className="redux-project-empty">
-          <span className="redux-project-empty-icon" aria-hidden="true">
-            <Icon name="folder" size={22} />
-          </span>
-          <strong>{t("workspace.welcome.project.empty")}</strong>
-          <span className="redux-project-empty-copy">
-            {t("workspace.welcome.project.emptyDescription")}
-          </span>
-        </div>
+        <EmptyState
+          icon="folder"
+          title={t("workspace.welcome.project.empty")}
+          description={t("workspace.welcome.project.emptyDescription")}
+          className="redux-project-empty"
+        />
       )}
       {needle && !visibleEntries.length && (
         <EmptyState
           variant="inline"
           title={t("workspace.welcome.search.empty")}
+          className="redux-project-search-empty"
+        />
+      )}
+      {projectFilterEmpty && (
+        <EmptyState
+          variant="inline"
+          title={t("workspace.welcome.project.filter.noResults")}
+          description={t("workspace.welcome.project.filter.noResultsDescription")}
           className="redux-project-search-empty"
         />
       )}

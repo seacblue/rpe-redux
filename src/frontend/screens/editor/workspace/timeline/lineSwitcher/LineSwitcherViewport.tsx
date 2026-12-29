@@ -6,6 +6,7 @@
  * actions.
  */
 import { useTranslation } from "../../../../../../i18n/react.ts";
+import { EmptyState } from "../../../../../../design/components/empty-state/EmptyState.tsx";
 import { LineSwitcherCard } from "./LineSwitcherCard.tsx";
 import type {
   LineSwitcherContentActions,
@@ -45,9 +46,12 @@ export function LineSwitcherViewport({
           ))}
         </div>
       </div>
-      <div className="line-switcher-empty" hidden={!viewport.empty} role="status">
-        {t("editorPanels.lineSwitcher.empty")}
-      </div>
+      <EmptyState
+        variant="inline"
+        title={t("editorPanels.lineSwitcher.empty")}
+        className="line-switcher-empty"
+        hidden={!viewport.empty}
+      />
     </div>
   );
 }

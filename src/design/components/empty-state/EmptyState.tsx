@@ -24,6 +24,7 @@ export function EmptyState({
   actions,
   variant = "full",
   className = "",
+  hidden,
 }: {
   icon?: IconName;
   illustration?: ReactNode;
@@ -32,29 +33,35 @@ export function EmptyState({
   actions?: ReactNode;
   variant?: "full" | "inline";
   className?: string;
+  hidden?: boolean;
 }): React.JSX.Element {
   if (variant === "inline") {
     return (
       <div
         className={`redux-empty-state redux-empty-state-inline ${className}`.trim()}
+        hidden={hidden}
         role="status"
       >
-        <strong>{title}</strong>
-        {description && <p>{description}</p>}
+        <div className="redux-empty-state-content">
+          <strong>{title}</strong>
+          {description && <p>{description}</p>}
+        </div>
       </div>
     );
   }
   return (
-    <div className={`redux-empty-state ${className}`.trim()} role="status">
-      {illustration ??
-        (icon && (
-          <span className="redux-empty-state-icon" aria-hidden="true">
-            <Icon name={icon} size={22} />
-          </span>
-        ))}
-      <strong>{title}</strong>
-      {description && <p>{description}</p>}
-      {actions && <div className="redux-empty-state-actions">{actions}</div>}
+    <div className={`redux-empty-state ${className}`.trim()} hidden={hidden} role="status">
+      <div className="redux-empty-state-content">
+        {illustration ??
+          (icon && (
+            <span className="redux-empty-state-icon" aria-hidden="true">
+              <Icon name={icon} size={22} />
+            </span>
+          ))}
+        <strong>{title}</strong>
+        {description && <p>{description}</p>}
+        {actions && <div className="redux-empty-state-actions">{actions}</div>}
+      </div>
     </div>
   );
 }

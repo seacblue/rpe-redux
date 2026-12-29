@@ -6,6 +6,7 @@ import { useState, type PointerEvent as ReactPointerEvent } from "react";
 import { SCRIPT_NODE_REGISTRY } from "../../../../../core/scripts/scriptNodeRegistry.ts";
 import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
+import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { SearchField } from "../../../../../design/components/input/SearchField.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
@@ -249,9 +250,11 @@ export function ScriptActionLibrary({
           );
         })}
         {visibleEntries.length === 0 && (
-          <p className="redux-script-action-empty">
-            {t("workspace.scripts.studio.library.noActions")}
-          </p>
+          <EmptyState
+            variant="inline"
+            title={t("workspace.scripts.studio.library.noActions")}
+            className="redux-script-action-empty"
+          />
         )}
       </div>
     </section>

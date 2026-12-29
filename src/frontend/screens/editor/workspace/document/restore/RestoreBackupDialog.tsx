@@ -10,6 +10,7 @@
 import { useSyncExternalStore } from "react";
 import { Button } from "../../../../../../design/components/button/Button.tsx";
 import { InlineAlert } from "../../../../../../design/components/alert/InlineAlert.tsx";
+import { EmptyState } from "../../../../../../design/components/empty-state/EmptyState.tsx";
 import { useTranslation } from "../../../../../../i18n/react.ts";
 import { formatChartingTime } from "../../../../welcome/projects/projectFormat.ts";
 import { editorChromeCommands } from "../../../../../contracts/editorCommands.ts";
@@ -85,13 +86,19 @@ function BackupList({ restore }: { restore: RestoreState }) {
       <p className="redux-restore-backup-empty">{t("editor.dialogs.restoreBackup.loading")}</p>
     );
   }
-  if (!restore.snapshots.length) {
+  if (!restore.snapshots.length && !restore.error) {
     return (
       <>
-        <p className="redux-restore-backup-empty">{t("editor.dialogs.restoreBackup.none")}</p>
-        {restore.error ? <InlineAlert>{restore.error}</InlineAlert> : null}
+        <EmptyState
+          variant="inline"
+          title={t("editor.dialogs.restoreBackup.none")}
+          className="redux-restore-backup-empty"
+        />
       </>
     );
+  }
+  if (!restore.snapshots.length && restore.error) {
+    return <InlineAlert>{restore.error}</InlineAlert>;
   }
   return (
     <>

@@ -26,6 +26,16 @@
   font-size: var(--type-label);
 }
 
+// EmptyState's shared inline reset comes after editor styles; keep this overlay
+// a full-viewport grid so its measured content remains vertically centered.
+.line-switcher-empty.redux-empty-state-inline {
+  display: grid;
+  place-items: center;
+  width: auto;
+  min-height: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
 // The switcher body is the viewport directly; it carries its own scroll state.
 
 .line-switcher-viewport {

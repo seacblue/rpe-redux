@@ -8,6 +8,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
 import { Disclosure } from "../../../design/components/disclosure/Disclosure.tsx";
+import { EmptyState } from "../../../design/components/empty-state/EmptyState.tsx";
 import { Icon } from "../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
 import {
@@ -233,7 +234,15 @@ export function DevDetector() {
 
       <div className="redux-dev-detector-list">
         {shown.length === 0 ? (
-          <p className="redux-dev-detector-empty">{t("chrome.devDetector.empty")}</p>
+          <EmptyState
+            variant="inline"
+            title={t(
+              findings.length === 0
+                ? "chrome.devDetector.empty"
+                : "chrome.devDetector.emptyFiltered",
+            )}
+            className="redux-dev-detector-empty"
+          />
         ) : (
           shown.map((finding) => <FindingRow key={finding.id} finding={finding} />)
         )}

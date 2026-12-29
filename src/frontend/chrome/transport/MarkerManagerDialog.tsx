@@ -8,6 +8,7 @@
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
 import { ColorField } from "../../../design/components/input/ColorField.tsx";
+import { EmptyState } from "../../../design/components/empty-state/EmptyState.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
 import { ListRow } from "../../../design/components/list/ListRow.tsx";
 import { Modal } from "../../../design/components/modal/Modal.tsx";
@@ -286,7 +287,11 @@ export function MarkerManagerDialog() {
     >
       <div className="marker-manager">
         {markerCount === 0 ? (
-          <p className="marker-manager-empty">{t("chrome.transport.markerManager.empty")}</p>
+          <EmptyState
+            variant="inline"
+            title={t("chrome.transport.markerManager.empty")}
+            className="marker-manager-empty"
+          />
         ) : (
           <>
             <div className="marker-manager-head" aria-hidden="true">

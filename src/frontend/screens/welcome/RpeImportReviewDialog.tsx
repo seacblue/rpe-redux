@@ -7,6 +7,7 @@
  */
 import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
+import { EmptyState } from "../../../design/components/empty-state/EmptyState.tsx";
 import { Icon } from "../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
 import { Modal } from "../../../design/components/modal/Modal.tsx";
@@ -179,7 +180,11 @@ function ReviewBody({ request, open }: { request: RpeImportReviewRequest; open: 
               ))}
             </div>
           ) : (
-            <p className="rpe-review-empty">{t("workspace.welcome.rpe.review.settingsEmpty")}</p>
+            <EmptyState
+              variant="inline"
+              title={t("workspace.welcome.rpe.review.settingsEmpty")}
+              className="rpe-review-empty"
+            />
           )}
         </section>
 
@@ -202,7 +207,11 @@ function ReviewBody({ request, open }: { request: RpeImportReviewRequest; open: 
               ))}
             </div>
           ) : (
-            <p className="rpe-review-empty">{t("workspace.welcome.rpe.review.chartsEmpty")}</p>
+            <EmptyState
+              variant="inline"
+              title={t("workspace.welcome.rpe.review.chartsEmpty")}
+              className="rpe-review-empty"
+            />
           )}
         </section>
       </div>
