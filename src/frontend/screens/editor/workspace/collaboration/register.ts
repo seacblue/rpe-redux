@@ -8,6 +8,7 @@ import { RoomPanel } from "./RoomPanel.tsx";
 const disposePanel = registerInspectorPanel({
   id: "collaboration",
   component: RoomPanel,
+  layout: "custom",
   label: "workspace.collaboration.title",
   icon: "users",
   tutorial: INSPECTOR_TUTORIALS.collaboration,

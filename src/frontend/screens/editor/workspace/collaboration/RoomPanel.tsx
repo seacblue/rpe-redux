@@ -41,6 +41,7 @@ import { useCollaboration } from "./collaborationRuntime.tsx";
 import { isDesktop } from "../../../../../core/platform/environment.ts";
 import { MaxMembersControl } from "./MaxMembersControl.tsx";
 import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
+import { InspectorPage } from "../../../../chrome/inspectorPage/InspectorPage.tsx";
 
 const ROLE_KEYS = {
   host: "workspace.collaboration.role.host",
@@ -302,475 +303,475 @@ function RoomPanelBody() {
     const blob = new Blob([JSON.stringify(recovery, null, 2)], { type: "application/json" });
     download(blob, `collaboration-recovery-${Date.now()}.json`);
   };
+  const panelFooter = inRoom ? (
+    <FooterBar>
+      <FooterActions>
+        {state.role === "host" ? (
+          <Button variant="danger" className="urgent" onClick={() => void closeRoomWithConfirm()}>
+            {t("workspace.collaboration.closeRoom")}
+          </Button>
+        ) : (
+          <Button variant="danger" className="urgent" onClick={() => void leaveRoomWithConfirm()}>
+            {t("workspace.collaboration.leave")}
+          </Button>
+        )}
+      </FooterActions>
+    </FooterBar>
+  ) : effectiveMode === "create" ? (
+    <FooterBar>
+      <FooterActions>
+        <Button
+          variant="solid"
+          disabled={startingRoom}
+          data-validation-state={createIncomplete ? "incomplete" : undefined}
+          onClick={(event) => submitCreate(event.currentTarget)}
+        >
+          {startingRoom
+            ? t("workspace.collaboration.startingRoom")
+            : t("workspace.collaboration.create")}
+        </Button>
+      </FooterActions>
+    </FooterBar>
+  ) : (
+    <FooterBar>
+      <FooterActions>
+        <Button
+          variant="solid"
+          disabled={joiningRoom}
+          data-validation-state={joinIncomplete ? "incomplete" : undefined}
+          onClick={(event) => submitJoin(event.currentTarget)}
+        >
+          {joiningRoom
+            ? t("workspace.collaboration.joiningRoom")
+            : t("workspace.collaboration.join")}
+        </Button>
+      </FooterActions>
+    </FooterBar>
+  );
 
   return (
-    <div className="collab-panel">
-      {inRoom ? (
-        <div className="collab-room">
-          <div className="collab-room-info">
-            <FieldRow
-              label={t("workspace.collaboration.statusLabel")}
-              control={
-                <span className={`collab-status is-${state.status}`} role="status">
-                  {statusText}
-                </span>
-              }
-            />
-            {state.role === "host" && state.serverUrl && (
-              <CollaborationConnectionAddress
-                address={state.serverUrl}
-                onCopy={() => void copyConnectionAddress()}
+    <InspectorPage footer={panelFooter}>
+      <div className="collab-panel">
+        {inRoom ? (
+          <div className="collab-room">
+            <div className="collab-room-info">
+              <FieldRow
+                label={t("workspace.collaboration.statusLabel")}
+                control={
+                  <span className={`collab-status is-${state.status}`} role="status">
+                    {statusText}
+                  </span>
+                }
               />
-            )}
-            <FieldRow
-              label={t("workspace.collaboration.password")}
-              control={
-                <SecretValue
-                  key={state.roomId}
-                  value={state.invite}
-                  action={
-                    state.role === "host" ? (
-                      <IconButton
-                        size="small"
-                        icon="pencil"
-                        label={t("workspace.collaboration.changePassword")}
-                        onClick={openPasswordEditor}
-                      />
-                    ) : undefined
-                  }
-                />
-              }
-            />
-            <FieldRow
-              htmlFor="collab-max-members"
-              label={t("workspace.collaboration.maxMembers")}
-              control={
-                state.role === "host" ? (
-                  <MaxMembersControl
-                    key={state.maxMembers}
-                    value={state.maxMembers}
-                    memberCount={onlineMembers.length}
-                    onChange={setMaxMembers}
-                  />
-                ) : (
-                  <code className="collab-field-value">{state.maxMembers}</code>
-                )
-              }
-            />
-            <FieldRow
-              label={t("workspace.collaboration.inviteLink")}
-              control={
-                <Button variant="outlined" onClick={() => void copyInvite()}>
-                  {t("workspace.collaboration.copyInviteLink")}
-                </Button>
-              }
-            />
-          </div>
-          {state.queued > 0 && (
-            <p className="hint">{t("workspace.collaboration.queued", { count: state.queued })}</p>
-          )}
-          {state.error && <InlineAlert className="collab-error">{state.error}</InlineAlert>}
-          <section className="collab-section">
-            <h3>{t("workspace.collaboration.members")}</h3>
-            <ul className="collab-member-list">
-              {onlineMembers.map((member) => {
-                const isSelf = member.id === state.memberId;
-                const canManage = state.role === "host" && member.role !== "host" && !isSelf;
-                return (
-                  <li key={member.id} className="collab-member">
-                    <span
-                      className="collab-member-swatch"
-                      style={{ background: member.profile.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="collab-member-name">
-                      {member.profile.name}
-                      {isSelf ? ` (${t("workspace.collaboration.you")})` : ""}
-                      <small className="collab-member-location">
-                        {locationText(state.presence.find((entry) => entry.memberId === member.id))}
-                      </small>
-                    </span>
-                    {canManage && (
-                      <MemberActionsMenu
-                        memberName={member.profile.name}
-                        onChangeAccess={() => openAccess(member)}
-                        onKick={() => void kickMember(member)}
-                      />
-                    )}
-                    <span className="collab-member-role">{t(ROLE_KEYS[member.role])}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-          {state.locks.length > 0 && (
-            <section className="collab-section">
-              <h3>{t("workspace.collaboration.locks")}</h3>
-              <RoomLocks
-                locks={state.locks}
-                members={state.members}
-                chart={runtime?.getSession().chart}
-              />
-            </section>
-          )}
-          {state.role === "host" && state.pending.length > 0 && (
-            <section className="collab-section">
-              <h3>{t("workspace.collaboration.pending")}</h3>
-              <ul className="collab-pending-list">
-                {state.pending.map((request) => (
-                  <li key={request.requestId} className="collab-pending">
-                    <span>{request.profile.name}</span>
-                    <FooterActions>
-                      <Button
-                        variant="solid"
-                        onClick={() => approve(request.requestId, true, "editor")}
-                      >
-                        {t("workspace.collaboration.approveEditor")}
-                      </Button>
-                      <Button
-                        variant="outlined"
-                        onClick={() => approve(request.requestId, true, "viewer")}
-                      >
-                        {t("workspace.collaboration.approveViewer")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        className="urgent"
-                        onClick={() => approve(request.requestId, false)}
-                      >
-                        {t("workspace.collaboration.reject")}
-                      </Button>
-                    </FooterActions>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {unsent.length > 0 && (
-            <section className="collab-section">
-              <h3>{t("workspace.collaboration.unsent")}</h3>
-              <p className="hint">{t("workspace.collaboration.unsentHint")}</p>
-              <ul className="collab-unsent">
-                {unsent.map((item) => (
-                  <li key={item.transactionId}>
-                    <div className="collab-unsent-text">
-                      <strong>{item.label}</strong>
-                      <small>{item.message}</small>
-                    </div>
-                    <FooterActions>
-                      <Button
-                        variant="outlined"
-                        onClick={() => void retryUnsent(item.transactionId)}
-                      >
-                        {t("workspace.collaboration.unsentRetry")}
-                      </Button>
-                      <Button variant="outlined" onClick={() => rebaseUnsent(item.transactionId)}>
-                        {t("workspace.collaboration.unsentRebase")}
-                      </Button>
-                      <Button variant="ghost" onClick={() => discardUnsent(item.transactionId)}>
-                        {t("workspace.collaboration.unsentDiscard")}
-                      </Button>
-                    </FooterActions>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {Boolean(recovery) && (
-            <section className="collab-section">
-              <h3>{t("workspace.collaboration.recovery")}</h3>
-              <p className="hint">{t("workspace.collaboration.recoveryHint")}</p>
-              <FooterActions>
-                <Button variant="outlined" onClick={applyRecovery}>
-                  {t("workspace.collaboration.reapplyMine")}
-                </Button>
-                <Button variant="outlined" onClick={downloadRecovery}>
-                  {t("workspace.collaboration.downloadRecovery")}
-                </Button>
-                <Button variant="outlined" onClick={clearRecovery}>
-                  {t("workspace.collaboration.clearRecovery")}
-                </Button>
-              </FooterActions>
-            </section>
-          )}
-          <FooterBar>
-            <FooterActions>
-              {state.role === "host" ? (
-                <Button
-                  variant="danger"
-                  className="urgent"
-                  onClick={() => void closeRoomWithConfirm()}
-                >
-                  {t("workspace.collaboration.closeRoom")}
-                </Button>
-              ) : (
-                <Button
-                  variant="danger"
-                  className="urgent"
-                  onClick={() => void leaveRoomWithConfirm()}
-                >
-                  {t("workspace.collaboration.leave")}
-                </Button>
-              )}
-            </FooterActions>
-          </FooterBar>
-        </div>
-      ) : (
-        <div className="collab-forms">
-          {(joiningRoom ||
-            (!startingRoom && state.status === "connecting") ||
-            state.status === "reconnecting") && (
-            <p
-              className={`collab-status is-${startingRoom || joiningRoom ? "connecting" : state.status}`}
-              role="status"
-            >
-              {joiningRoom ? t("workspace.collaboration.joiningRoom") : statusText}...
-            </p>
-          )}
-          {canHost && (
-            <Segmented<"create" | "join">
-              className="is-block collab-mode-switch"
-              ariaLabel={t("workspace.collaboration.title")}
-              value={effectiveMode}
-              options={[
-                { value: "create", label: t("workspace.collaboration.createTab") },
-                { value: "join", label: t("workspace.collaboration.joinTab") },
-              ]}
-              onChange={setMode}
-            />
-          )}
-          <FieldRow
-            label={t("workspace.collaboration.displayName")}
-            control={(id) => (
-              <Input
-                id={id}
-                value={displayName}
-                onChange={(event) => {
-                  const next = event.currentTarget.value;
-                  setDisplayName(next);
-                  updateSettings({ displayName: next });
-                }}
-              />
-            )}
-          />
-          <FieldRow
-            label={t("workspace.collaboration.color")}
-            control={
-              <ColorField
-                value={color}
-                onChange={(next) => {
-                  setColor(next);
-                  updateSettings({ color: next });
-                }}
-              />
-            }
-          />
-          {state.error && <InlineAlert className="collab-error">{state.error}</InlineAlert>}
-          {effectiveMode === "create" ? (
-            <>
-              {isDesktop() ? (
-                <CollaborationHostFields
-                  hostMode={hostMode}
-                  lanPort={lanPort}
-                  lanPortInputRef={lanPortInput}
-                  onHostModeChange={(next) => {
-                    setHostMode(next);
-                    updateSettings({ hostMode: next });
-                  }}
-                  onLanPortChange={(next) => {
-                    setLanPort(next);
-                    updateSettings({ lanPort: next });
-                  }}
-                />
-              ) : (
-                <RoomServerField
-                  value={serverUrl}
-                  onChange={setStoredServerUrl}
-                  showDescription
-                  addressInputRef={serverAddressInput}
-                  portInputRef={serverPortInput}
+              {state.role === "host" && state.serverUrl && (
+                <CollaborationConnectionAddress
+                  address={state.serverUrl}
+                  onCopy={() => void copyConnectionAddress()}
                 />
               )}
               <FieldRow
                 label={t("workspace.collaboration.password")}
-                control={(id) => (
-                  <SecretInput
-                    inputRef={createPasswordInput}
-                    id={id}
-                    value={password}
-                    minLength={8}
-                    maxLength={64}
-                    autoComplete="off"
-                    onChange={setPassword}
-                  />
-                )}
-              />
-              <FieldRow
-                htmlFor="collab-auto-approve"
-                label={t("workspace.collaboration.autoApproveEditor")}
-                reset={
-                  <FieldReset
-                    field="auto-approve-editor"
-                    label={t("workspace.collaboration.autoApproveEditor")}
-                    dirty={!autoApproveEditor}
-                    onReset={() => setAutoApproveEditor(true)}
+                control={
+                  <SecretValue
+                    key={state.roomId}
+                    value={state.invite}
+                    action={
+                      state.role === "host" ? (
+                        <IconButton
+                          size="small"
+                          icon="pencil"
+                          label={t("workspace.collaboration.changePassword")}
+                          onClick={openPasswordEditor}
+                        />
+                      ) : undefined
+                    }
                   />
                 }
-                control={(id) => (
-                  <Input
-                    id={id}
-                    type="checkbox"
-                    checked={autoApproveEditor}
-                    onChange={(event) => setAutoApproveEditor(event.currentTarget.checked)}
-                  />
-                )}
               />
-              <FooterBar>
+              <FieldRow
+                htmlFor="collab-max-members"
+                label={t("workspace.collaboration.maxMembers")}
+                control={
+                  state.role === "host" ? (
+                    <MaxMembersControl
+                      key={state.maxMembers}
+                      value={state.maxMembers}
+                      memberCount={onlineMembers.length}
+                      onChange={setMaxMembers}
+                    />
+                  ) : (
+                    <code className="collab-field-value">{state.maxMembers}</code>
+                  )
+                }
+              />
+              <FieldRow
+                label={t("workspace.collaboration.inviteLink")}
+                control={
+                  <Button variant="outlined" onClick={() => void copyInvite()}>
+                    {t("workspace.collaboration.copyInviteLink")}
+                  </Button>
+                }
+              />
+            </div>
+            {state.queued > 0 && (
+              <p className="hint">{t("workspace.collaboration.queued", { count: state.queued })}</p>
+            )}
+            {state.error && <InlineAlert className="collab-error">{state.error}</InlineAlert>}
+            <section className="collab-section">
+              <h3>{t("workspace.collaboration.members")}</h3>
+              <ul className="collab-member-list">
+                {onlineMembers.map((member) => {
+                  const isSelf = member.id === state.memberId;
+                  const canManage = state.role === "host" && member.role !== "host" && !isSelf;
+                  return (
+                    <li key={member.id} className="collab-member">
+                      <span
+                        className="collab-member-swatch"
+                        style={{ background: member.profile.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="collab-member-name">
+                        {member.profile.name}
+                        {isSelf ? ` (${t("workspace.collaboration.you")})` : ""}
+                        <small className="collab-member-location">
+                          {locationText(
+                            state.presence.find((entry) => entry.memberId === member.id),
+                          )}
+                        </small>
+                      </span>
+                      {canManage && (
+                        <MemberActionsMenu
+                          memberName={member.profile.name}
+                          onChangeAccess={() => openAccess(member)}
+                          onKick={() => void kickMember(member)}
+                        />
+                      )}
+                      <span className="collab-member-role">{t(ROLE_KEYS[member.role])}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+            {state.locks.length > 0 && (
+              <section className="collab-section">
+                <h3>{t("workspace.collaboration.locks")}</h3>
+                <RoomLocks
+                  locks={state.locks}
+                  members={state.members}
+                  chart={runtime?.getSession().chart}
+                />
+              </section>
+            )}
+            {state.role === "host" && state.pending.length > 0 && (
+              <section className="collab-section">
+                <h3>{t("workspace.collaboration.pending")}</h3>
+                <ul className="collab-pending-list">
+                  {state.pending.map((request) => (
+                    <li key={request.requestId} className="collab-pending">
+                      <span>{request.profile.name}</span>
+                      <FooterActions>
+                        <Button
+                          variant="solid"
+                          onClick={() => approve(request.requestId, true, "editor")}
+                        >
+                          {t("workspace.collaboration.approveEditor")}
+                        </Button>
+                        <Button
+                          variant="outlined"
+                          onClick={() => approve(request.requestId, true, "viewer")}
+                        >
+                          {t("workspace.collaboration.approveViewer")}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          className="urgent"
+                          onClick={() => approve(request.requestId, false)}
+                        >
+                          {t("workspace.collaboration.reject")}
+                        </Button>
+                      </FooterActions>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {unsent.length > 0 && (
+              <section className="collab-section">
+                <h3>{t("workspace.collaboration.unsent")}</h3>
+                <p className="hint">{t("workspace.collaboration.unsentHint")}</p>
+                <ul className="collab-unsent">
+                  {unsent.map((item) => (
+                    <li key={item.transactionId}>
+                      <div className="collab-unsent-text">
+                        <strong>{item.label}</strong>
+                        <small>{item.message}</small>
+                      </div>
+                      <FooterActions>
+                        <Button
+                          variant="outlined"
+                          onClick={() => void retryUnsent(item.transactionId)}
+                        >
+                          {t("workspace.collaboration.unsentRetry")}
+                        </Button>
+                        <Button variant="outlined" onClick={() => rebaseUnsent(item.transactionId)}>
+                          {t("workspace.collaboration.unsentRebase")}
+                        </Button>
+                        <Button variant="ghost" onClick={() => discardUnsent(item.transactionId)}>
+                          {t("workspace.collaboration.unsentDiscard")}
+                        </Button>
+                      </FooterActions>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {Boolean(recovery) && (
+              <section className="collab-section">
+                <h3>{t("workspace.collaboration.recovery")}</h3>
+                <p className="hint">{t("workspace.collaboration.recoveryHint")}</p>
                 <FooterActions>
-                  <Button
-                    variant="solid"
-                    disabled={startingRoom}
-                    data-validation-state={createIncomplete ? "incomplete" : undefined}
-                    onClick={(event) => submitCreate(event.currentTarget)}
-                  >
-                    {startingRoom
-                      ? t("workspace.collaboration.startingRoom")
-                      : t("workspace.collaboration.create")}
+                  <Button variant="outlined" onClick={applyRecovery}>
+                    {t("workspace.collaboration.reapplyMine")}
+                  </Button>
+                  <Button variant="outlined" onClick={downloadRecovery}>
+                    {t("workspace.collaboration.downloadRecovery")}
+                  </Button>
+                  <Button variant="outlined" onClick={clearRecovery}>
+                    {t("workspace.collaboration.clearRecovery")}
                   </Button>
                 </FooterActions>
-              </FooterBar>
-            </>
-          ) : (
-            <>
-              <Segmented<"link" | "custom">
+              </section>
+            )}
+          </div>
+        ) : (
+          <div className="collab-forms">
+            {(joiningRoom ||
+              (!startingRoom && state.status === "connecting") ||
+              state.status === "reconnecting") && (
+              <p
+                className={`collab-status is-${startingRoom || joiningRoom ? "connecting" : state.status}`}
+                role="status"
+              >
+                {joiningRoom ? t("workspace.collaboration.joiningRoom") : statusText}...
+              </p>
+            )}
+            {canHost && (
+              <Segmented<"create" | "join">
                 className="is-block collab-mode-switch"
-                ariaLabel={t("workspace.collaboration.joinMethod")}
-                value={joinMethod}
+                ariaLabel={t("workspace.collaboration.title")}
+                value={effectiveMode}
                 options={[
-                  { value: "link", label: t("workspace.collaboration.joinMethod.link") },
-                  { value: "custom", label: t("workspace.collaboration.joinMethod.custom") },
+                  { value: "create", label: t("workspace.collaboration.createTab") },
+                  { value: "join", label: t("workspace.collaboration.joinTab") },
                 ]}
-                onChange={(next) => {
-                  setJoinMethod(next);
-                  updateSettings({ joinMethod: next });
-                }}
+                onChange={setMode}
               />
-              {joinMethod === "link" ? (
-                <>
-                  <FieldRow
-                    label={t("workspace.collaboration.inviteLink")}
-                    control={(id) => (
-                      <SecretInput
-                        inputRef={joinLinkInput}
-                        id={id}
-                        value={joinLink}
-                        placeholder={t("workspace.collaboration.inviteLinkPlaceholder")}
-                        onChange={(next) => {
-                          setJoinLink(next);
-                          updateSettings({ joinLink: next });
-                        }}
-                      />
-                    )}
+            )}
+            <FieldRow
+              label={t("workspace.collaboration.displayName")}
+              control={(id) => (
+                <Input
+                  id={id}
+                  value={displayName}
+                  onChange={(event) => {
+                    const next = event.currentTarget.value;
+                    setDisplayName(next);
+                    updateSettings({ displayName: next });
+                  }}
+                />
+              )}
+            />
+            <FieldRow
+              label={t("workspace.collaboration.color")}
+              control={
+                <ColorField
+                  value={color}
+                  onChange={(next) => {
+                    setColor(next);
+                    updateSettings({ color: next });
+                  }}
+                />
+              }
+            />
+            {state.error && <InlineAlert className="collab-error">{state.error}</InlineAlert>}
+            {effectiveMode === "create" ? (
+              <>
+                {isDesktop() ? (
+                  <CollaborationHostFields
+                    hostMode={hostMode}
+                    lanPort={lanPort}
+                    lanPortInputRef={lanPortInput}
+                    onHostModeChange={(next) => {
+                      setHostMode(next);
+                      updateSettings({ hostMode: next });
+                    }}
+                    onLanPortChange={(next) => {
+                      setLanPort(next);
+                      updateSettings({ lanPort: next });
+                    }}
                   />
-                </>
-              ) : (
-                <>
+                ) : (
                   <RoomServerField
                     value={serverUrl}
                     onChange={setStoredServerUrl}
+                    showDescription
                     addressInputRef={serverAddressInput}
                     portInputRef={serverPortInput}
                   />
-                  <FieldRow
-                    label={t("workspace.collaboration.password")}
-                    control={(id) => (
-                      <SecretInput
-                        inputRef={joinPasswordInput}
-                        id={id}
-                        value={joinPassword}
-                        minLength={4}
-                        maxLength={64}
-                        autoComplete="off"
-                        onChange={(next) => {
-                          setJoinPassword(next);
-                          updateSettings({ joinPassword: next });
-                        }}
-                      />
-                    )}
-                  />
-                </>
-              )}
-              <FooterBar>
-                <FooterActions>
-                  <Button
-                    variant="solid"
-                    disabled={joiningRoom}
-                    data-validation-state={joinIncomplete ? "incomplete" : undefined}
-                    onClick={(event) => submitJoin(event.currentTarget)}
-                  >
-                    {joiningRoom
-                      ? t("workspace.collaboration.joiningRoom")
-                      : t("workspace.collaboration.join")}
-                  </Button>
-                </FooterActions>
-              </FooterBar>
-            </>
-          )}
-        </div>
-      )}
-      <MemberAccessDialog
-        open={Boolean(activeAccessTarget)}
-        memberName={activeAccessTarget?.profile.name ?? ""}
-        role={accessRole}
-        onRoleChange={setAccessRole}
-        onClose={closeAccess}
-        onSave={saveAccess}
-      />
-      <Modal
-        open={passwordOpen}
-        onClose={closePasswordEditor}
-        label={t("workspace.collaboration.changePassword")}
-        description={t("workspace.collaboration.changePasswordHint")}
-        className="redux-prompt-dialog collab-password-dialog"
-        actions={
-          <>
-            <Button variant="outlined" onClick={closePasswordEditor}>
-              {t("common.action.cancel")}
-            </Button>
-            <Button
-              variant="solid"
-              data-validation-state={newPasswordIncomplete ? "incomplete" : undefined}
-              onClick={(event) => submitPassword(event.currentTarget)}
-            >
-              {t("workspace.collaboration.updatePassword")}
-            </Button>
-          </>
-        }
-      >
-        <FieldRow
-          layout="inline"
-          htmlFor="collab-new-password"
-          label={t("workspace.collaboration.newPassword")}
-          control={
-            <SecretInput
-              id="collab-new-password"
-              value={newPassword}
-              minLength={8}
-              maxLength={64}
-              autoComplete="new-password"
-              inputRef={passwordInput}
-              placeholder={t("workspace.collaboration.changePasswordPlaceholder")}
-              onChange={setNewPassword}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  submitPassword(event.currentTarget);
-                }
-              }}
-            />
-          }
+                )}
+                <FieldRow
+                  label={t("workspace.collaboration.password")}
+                  control={(id) => (
+                    <SecretInput
+                      inputRef={createPasswordInput}
+                      id={id}
+                      value={password}
+                      minLength={8}
+                      maxLength={64}
+                      autoComplete="off"
+                      onChange={setPassword}
+                    />
+                  )}
+                />
+                <FieldRow
+                  htmlFor="collab-auto-approve"
+                  label={t("workspace.collaboration.autoApproveEditor")}
+                  reset={
+                    <FieldReset
+                      field="auto-approve-editor"
+                      label={t("workspace.collaboration.autoApproveEditor")}
+                      dirty={!autoApproveEditor}
+                      onReset={() => setAutoApproveEditor(true)}
+                    />
+                  }
+                  control={(id) => (
+                    <Input
+                      id={id}
+                      type="checkbox"
+                      checked={autoApproveEditor}
+                      onChange={(event) => setAutoApproveEditor(event.currentTarget.checked)}
+                    />
+                  )}
+                />
+              </>
+            ) : (
+              <>
+                <Segmented<"link" | "custom">
+                  className="is-block collab-mode-switch"
+                  ariaLabel={t("workspace.collaboration.joinMethod")}
+                  value={joinMethod}
+                  options={[
+                    { value: "link", label: t("workspace.collaboration.joinMethod.link") },
+                    { value: "custom", label: t("workspace.collaboration.joinMethod.custom") },
+                  ]}
+                  onChange={(next) => {
+                    setJoinMethod(next);
+                    updateSettings({ joinMethod: next });
+                  }}
+                />
+                {joinMethod === "link" ? (
+                  <>
+                    <FieldRow
+                      label={t("workspace.collaboration.inviteLink")}
+                      control={(id) => (
+                        <SecretInput
+                          inputRef={joinLinkInput}
+                          id={id}
+                          value={joinLink}
+                          placeholder={t("workspace.collaboration.inviteLinkPlaceholder")}
+                          onChange={(next) => {
+                            setJoinLink(next);
+                            updateSettings({ joinLink: next });
+                          }}
+                        />
+                      )}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <RoomServerField
+                      value={serverUrl}
+                      onChange={setStoredServerUrl}
+                      addressInputRef={serverAddressInput}
+                      portInputRef={serverPortInput}
+                    />
+                    <FieldRow
+                      label={t("workspace.collaboration.password")}
+                      control={(id) => (
+                        <SecretInput
+                          inputRef={joinPasswordInput}
+                          id={id}
+                          value={joinPassword}
+                          minLength={4}
+                          maxLength={64}
+                          autoComplete="off"
+                          onChange={(next) => {
+                            setJoinPassword(next);
+                            updateSettings({ joinPassword: next });
+                          }}
+                        />
+                      )}
+                    />
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )}
+        <MemberAccessDialog
+          open={Boolean(activeAccessTarget)}
+          memberName={activeAccessTarget?.profile.name ?? ""}
+          role={accessRole}
+          onRoleChange={setAccessRole}
+          onClose={closeAccess}
+          onSave={saveAccess}
         />
-      </Modal>
-    </div>
+        <Modal
+          open={passwordOpen}
+          onClose={closePasswordEditor}
+          label={t("workspace.collaboration.changePassword")}
+          description={t("workspace.collaboration.changePasswordHint")}
+          className="redux-prompt-dialog collab-password-dialog"
+          actions={
+            <>
+              <Button variant="outlined" onClick={closePasswordEditor}>
+                {t("common.action.cancel")}
+              </Button>
+              <Button
+                variant="solid"
+                data-validation-state={newPasswordIncomplete ? "incomplete" : undefined}
+                onClick={(event) => submitPassword(event.currentTarget)}
+              >
+                {t("workspace.collaboration.updatePassword")}
+              </Button>
+            </>
+          }
+        >
+          <FieldRow
+            layout="inline"
+            htmlFor="collab-new-password"
+            label={t("workspace.collaboration.newPassword")}
+            control={
+              <SecretInput
+                id="collab-new-password"
+                value={newPassword}
+                minLength={8}
+                maxLength={64}
+                autoComplete="new-password"
+                inputRef={passwordInput}
+                placeholder={t("workspace.collaboration.changePasswordPlaceholder")}
+                onChange={setNewPassword}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    submitPassword(event.currentTarget);
+                  }
+                }}
+              />
+            }
+          />
+        </Modal>
+      </div>
+    </InspectorPage>
   );
 }

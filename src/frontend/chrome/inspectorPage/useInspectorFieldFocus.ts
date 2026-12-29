@@ -1,8 +1,8 @@
 /**
- * Keeps Inspector keyboard focus on its editable fields.
+ * Keeps Inspector keyboard focus on its interactive controls.
  *
  * The Inspector keeps inactive panes mounted for fast route changes, so this
- * hook discovers fields from the visible DOM rather than from React children.
+ * hook discovers controls from the visible DOM rather than from React children.
  * It owns only the shared focus policy; individual panes still own values,
  * commits, and any local keyboard surface inside a field.
  */
@@ -13,49 +13,47 @@ import {
   type RefObject,
 } from "react";
 
-const INSPECTOR_FIELD_SELECTOR = "input, select, textarea, [contenteditable='true']";
-const NON_VALUE_INPUT_TYPES = new Set(["hidden", "button", "submit", "reset", "image", "file"]);
+const INSPECTOR_FOCUS_TARGET_SELECTOR =
+  "button, input, select, textarea, a[href], [contenteditable='true'], [tabindex]";
+const NON_FOCUSABLE_INPUT_TYPES = new Set(["hidden"]);
 const LOCAL_KEYBOARD_SURFACE_SELECTOR =
   "[data-redux-local-shortcuts='true'], [data-editor-card='true'], [role='dialog'], [role='alertdialog'], .redux-script-canvas, .redux-script-node-palette, .redux-script-canvas-controls";
+const INSPECTOR_CHROME_SELECTOR =
+  ".inspector-status, .inspector-navigation, .inspector-navigation-item";
 
 /** Whether an element is inside a pane or control that owns its own keyboard loop. */
 function isLocalKeyboardSurface(element: Element): boolean {
   return element.closest(LOCAL_KEYBOARD_SURFACE_SELECTOR) !== null;
 }
 
-/** Whether the field is disabled, read-only, hidden, or explicitly removed from tab order. */
-function isUnavailableField(element: HTMLElement): boolean {
+/** Whether the control is unavailable or outside the pane's body focus order. */
+function isUnavailableFocusTarget(element: HTMLElement): boolean {
+  const style = getComputedStyle(element);
   if (
     element.closest("[hidden], [inert], [aria-hidden='true']") !== null ||
+    element.closest(INSPECTOR_CHROME_SELECTOR) !== null ||
     element.getAttribute("tabindex") === "-1" ||
-    element.getAttribute("aria-disabled") === "true"
+    element.getAttribute("aria-disabled") === "true" ||
+    element.matches(":disabled") ||
+    element.hasAttribute("readonly") ||
+    style.display === "none" ||
+    style.visibility === "hidden" ||
+    element.getClientRects().length === 0
   ) {
     return true;
   }
   const tagName = element.tagName.toLowerCase();
   if (tagName === "input") {
     const input = element as HTMLInputElement;
-    return (
-      NON_VALUE_INPUT_TYPES.has(input.type.toLowerCase()) ||
-      input.disabled ||
-      input.readOnly ||
-      input.hasAttribute("readonly")
-    );
-  }
-  if (tagName === "select") {
-    return (element as HTMLSelectElement).disabled;
-  }
-  if (tagName === "textarea") {
-    const textarea = element as HTMLTextAreaElement;
-    return textarea.disabled || textarea.readOnly || textarea.hasAttribute("readonly");
+    return NON_FOCUSABLE_INPUT_TYPES.has(input.type.toLowerCase());
   }
   return element.getAttribute("contenteditable") === "false";
 }
 
-/** Return editable fields in their DOM/tab order, excluding hidden mounted panes. */
-export function readInspectorFields(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(INSPECTOR_FIELD_SELECTOR)).filter(
-    (element) => !isUnavailableField(element) && !isLocalKeyboardSurface(element),
+/** Return available Inspector controls in their DOM/tab order. */
+export function readInspectorFocusTargets(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(INSPECTOR_FOCUS_TARGET_SELECTOR)).filter(
+    (element) => !isUnavailableFocusTarget(element) && !isLocalKeyboardSurface(element),
   );
 }
 
@@ -136,24 +134,14 @@ export function useInspectorFieldFocus({
   scopeKey,
   disabled = false,
 }: InspectorFieldFocusOptions): InspectorFieldFocusHandlers {
-  const focusFieldAt = useCallback((root: HTMLElement, index: number) => {
-    const fields = readInspectorFields(root);
-    const field = fields[index];
-    if (!field) {
-      return false;
-    }
-    focusInspectorField(field);
-    return true;
-  }, []);
-
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || disabled || root.hidden) {
       return undefined;
     }
-    let firstField = readInspectorFields(root)[0] ?? null;
-    if (firstField && mayAutofocus(root)) {
-      focusInspectorField(firstField);
+    let firstTarget = readInspectorFocusTargets(root)[0] ?? null;
+    if (firstTarget && mayAutofocus(root)) {
+      focusInspectorField(firstTarget);
     }
     let focusFrame = 0;
     let pointerInteraction = false;
@@ -163,12 +151,12 @@ export function useInspectorFieldFocus({
         focusFrame = 0;
       }
     };
-    const scheduleFocus = (field: HTMLElement) => {
+    const scheduleFocus = (target: HTMLElement) => {
       cancelFocusFrame();
       focusFrame = window.requestAnimationFrame(() => {
         focusFrame = 0;
-        if (field === firstField && !pointerInteraction && !root.hidden && mayAutofocus(root)) {
-          focusInspectorField(field);
+        if (target === firstTarget && !pointerInteraction && !root.hidden && mayAutofocus(root)) {
+          focusInspectorField(target);
         }
       });
     };
@@ -176,11 +164,11 @@ export function useInspectorFieldFocus({
       typeof MutationObserver === "undefined"
         ? null
         : new MutationObserver(() => {
-            const nextFirst = readInspectorFields(root)[0] ?? null;
-            if (nextFirst === firstField) {
+            const nextFirst = readInspectorFocusTargets(root)[0] ?? null;
+            if (nextFirst === firstTarget) {
               return;
             }
-            firstField = nextFirst;
+            firstTarget = nextFirst;
             if (nextFirst) {
               scheduleFocus(nextFirst);
             }
@@ -234,33 +222,37 @@ export function useInspectorFieldFocus({
       if (disabled || event.key !== "Tab" || event.defaultPrevented) {
         return;
       }
-      const root = rootRef.current;
+      const root =
+        event.currentTarget instanceof HTMLElement ? event.currentTarget : rootRef.current;
       const target = event.target;
       if (!root || !(target instanceof Element) || !root.contains(target)) {
         return;
       }
-      if (
-        isLocalKeyboardSurface(target) ||
-        target.closest(".inspector-status, [aria-expanded='true']") !== null
-      ) {
+      if (isLocalKeyboardSurface(target) || target.closest(INSPECTOR_CHROME_SELECTOR) !== null) {
         return;
       }
-      const fields = readInspectorFields(root);
-      if (fields.length === 0) {
+      const targets = readInspectorFocusTargets(root);
+      if (targets.length === 0) {
         return;
       }
-      const current = fields.findIndex((field) => field === target || field.contains(target));
+      const current = targets.findIndex(
+        (candidate) => candidate === target || candidate.contains(target),
+      );
       const direction = event.shiftKey ? -1 : 1;
       const nextIndex =
         current < 0
           ? event.shiftKey
-            ? fields.length - 1
+            ? targets.length - 1
             : 0
-          : (current + direction + fields.length) % fields.length;
+          : (current + direction + targets.length) % targets.length;
+      const nextTarget = targets[nextIndex];
+      if (!nextTarget) {
+        return;
+      }
       event.preventDefault();
-      focusFieldAt(root, nextIndex);
+      focusInspectorField(nextTarget);
     },
-    [disabled, focusFieldAt, rootRef],
+    [disabled, rootRef],
   );
 
   return { onKeyDownCapture };
