@@ -677,6 +677,8 @@ export default {
   "editorPanels.multiEdit.applicationMode.global": "Apply globally in time order",
   "editorPanels.multiEdit.eventType": "Event type",
   "editorPanels.multiEdit.eventType.none": "No event type selected",
+  "editorPanels.multiEdit.eventType.moveX": "X events",
+  "editorPanels.multiEdit.eventType.moveY": "Y events",
   "editorPanels.multiEdit.eventTypeRequired": "Choose at least one event type.",
   "editorPanels.multiEdit.field": "Value field",
   "editorPanels.multiEdit.operation": "Operation",
@@ -697,7 +699,7 @@ export default {
   "editorPanels.multiEdit.tools.traceShort": "Trace",
   "editorPanels.multiEdit.tools.traceTooltip": "Trace",
   "editorPanels.multiEdit.tools.traceHint":
-    "Select one moveX or moveY event and one speed event, then infer the speed event from the displacement event",
+    "Select one X or Y movement event and one speed event, then infer the speed event from the displacement event",
   "editorPanels.multiEdit.tools.fit": "Fit",
   "editorPanels.multiEdit.tools.fitShort": "Fit",
   "editorPanels.multiEdit.tools.fitTooltip": "Fit event curve",
@@ -721,7 +723,7 @@ export default {
   "editorPanels.multiEdit.tools.traceApplied": "Derived the selected speed from displacement",
   "editorPanels.multiEdit.tools.traceRequiresPair":
     "Select exactly one X/Y movement event and one speed event",
-  "editorPanels.multiEdit.tools.traceRequiresMovement": "Select exactly one moveX or moveY event",
+  "editorPanels.multiEdit.tools.traceRequiresMovement": "Select exactly one X or Y movement event",
   "editorPanels.multiEdit.tools.traceRequiresSpeed": "Select exactly one speed event",
   "editorPanels.multiEdit.tools.traceRequiresSingleLine":
     "Trace requires both events to be on the same line",

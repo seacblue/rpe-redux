@@ -31,7 +31,9 @@
   min-width: 0;
   height: var(--layout-toolbar-height);
   min-height: var(--layout-toolbar-height);
-  padding: var(--space-1-5) var(--space-3);
+  // Horizontal inset belongs to the individual controls, not the scroll frame:
+  // a toolbar row must clip flush at its own edges while it scrolls.
+  padding: var(--space-1-5) 0;
   background: var(--panel-header);
   border-bottom: 1px solid var(--edge-divider);
 }
