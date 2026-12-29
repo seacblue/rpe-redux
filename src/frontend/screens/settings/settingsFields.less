@@ -119,6 +119,7 @@
   height: var(--space-5);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--edge-divider));
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
   font-size: var(--type-micro);
@@ -419,7 +420,7 @@
   display: grid;
   gap: var(--space-3);
   margin-top: var(--space-4);
-  box-shadow: 0 6px 20px var(--shadow-color);
+  box-shadow: var(--shadow-raised);
 }
 
 .redux-theme-preview-heading {
@@ -491,6 +492,17 @@
   --preview-radius: var(--space-2-5);
 }
 
+.redux-theme-preview-layout[data-corner-continuity="g0"] {
+  --preview-radius: 0;
+}
+
+@supports (corner-shape: superellipse(1.2)) {
+  .redux-theme-preview-layout[data-corner-continuity="g2"],
+  .redux-theme-preview-layout[data-corner-continuity="g2"] > * {
+    corner-shape: superellipse(1.2);
+  }
+}
+
 .redux-theme-preview-layout::before {
   content: "";
   position: absolute;
@@ -552,7 +564,7 @@
     .redux-theme-preview-inspector,
     .redux-theme-preview-sidebar
   ) {
-  box-shadow: 0 2px 8px var(--shadow-color);
+  box-shadow: var(--shadow-raised);
 }
 
 .redux-theme-preview-layout[data-material="glass"]
@@ -651,6 +663,7 @@
   width: var(--space-2);
   height: var(--space-2);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--accent);
   animation: redux-theme-preview-pulse 1.8s ease-in-out infinite;
 }
@@ -946,7 +959,7 @@
   top: var(--space-1);
   right: var(--space-1);
   background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
-  box-shadow: 0 1px 4px var(--shadow-color);
+  box-shadow: var(--shadow-raised);
   color: var(--foreground);
 }
 
@@ -1015,4 +1028,94 @@
 
 .redux-setting-pair-input > .redux-setting-reset {
   flex: 0 0 var(--control-height-compact);
+}
+
+// Settings use the platform-like control language: range values sit beside a
+// thumb rail, while booleans use a compact switch instead of a standalone tick
+// box. The native inputs remain in the DOM so keyboard, automation, and the
+// existing settings commit path keep the same contract.
+.redux-settings .redux-setting-slider.is-native {
+  gap: var(--space-2);
+}
+
+.redux-settings .redux-setting-slider.is-native > input[type="range"] {
+  border-radius: 999px;
+}
+
+.redux-settings input[type="number"] {
+  appearance: auto;
+  -webkit-appearance: auto;
+}
+
+.redux-settings input[type="number"]::-webkit-inner-spin-button,
+.redux-settings input[type="number"]::-webkit-outer-spin-button {
+  appearance: auto;
+  -webkit-appearance: auto;
+  margin: 0;
+  opacity: 1;
+}
+
+.redux-settings .redux-checkbox {
+  --settings-switch-width: calc(var(--control-height-compact) + var(--space-2));
+  --settings-switch-height: calc(var(--control-height-compact) - var(--space-2));
+  inline-size: var(--settings-switch-width);
+  block-size: var(--settings-switch-height);
+}
+
+.redux-settings .redux-checkbox > input[type="checkbox"] {
+  width: var(--settings-switch-width);
+  height: var(--settings-switch-height);
+  border-radius: 999px;
+  background: var(--input-surface);
+}
+
+.redux-settings .redux-checkbox::after {
+  position: absolute;
+  inset: var(--space-0-5) auto auto var(--space-0-5);
+  width: calc(var(--settings-switch-height) - var(--space-1));
+  height: calc(var(--settings-switch-height) - var(--space-1));
+  border-radius: 999px;
+  background: var(--foreground-muted);
+  content: "";
+  pointer-events: none;
+  transition:
+    background-color var(--design-dur-tint) var(--design-ease-move),
+    transform var(--design-dur-tint) var(--design-ease-spring);
+}
+
+.redux-settings .redux-checkbox:has(input[type="checkbox"]:checked)::after,
+.redux-settings .redux-checkbox:has(input[type="checkbox"]:indeterminate)::after {
+  background: var(--on-accent);
+  transform: translateX(calc(var(--settings-switch-width) - var(--settings-switch-height)));
+}
+
+.redux-settings .redux-checkbox:has(input[type="checkbox"]:checked) > input[type="checkbox"],
+.redux-settings .redux-checkbox:has(input[type="checkbox"]:indeterminate) > input[type="checkbox"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.redux-settings .redux-checkbox:has(input[type="checkbox"]:disabled)::after {
+  background: var(--field-ink-disabled);
+}
+
+.redux-settings
+  .redux-checkbox:has(input[type="checkbox"]:checked:disabled)
+  > input[type="checkbox"],
+.redux-settings
+  .redux-checkbox:has(input[type="checkbox"]:indeterminate:disabled)
+  > input[type="checkbox"] {
+  border-color: var(--edge-divider);
+  background: color-mix(in srgb, var(--accent) 45%, var(--input-surface-disabled));
+}
+
+.redux-settings .redux-checkbox > .redux-check,
+.redux-settings .redux-checkbox > .redux-check-bar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .redux-settings .redux-checkbox::after {
+    transition: none;
+  }
 }

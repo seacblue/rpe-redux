@@ -240,3 +240,12 @@
   // Balance the stable scrollbar gutter so the search field is centred in the rail.
   transform: translateX(var(--space-1-5));
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .redux-app-root .redux-settings-nav-indicator[data-animate="true"],
+  .redux-app-root .redux-settings-nav-disclosure,
+  .redux-app-root .redux-settings-nav-child {
+    animation: none;
+    transition: none;
+  }
+}

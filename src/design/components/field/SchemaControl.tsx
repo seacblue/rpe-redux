@@ -31,6 +31,8 @@ export interface SchemaControlProps {
   step?: number;
   unit?: string;
   percentage?: boolean;
+  /** Range presentation forwarded to the shared slider field. */
+  rangeAppearance?: "level" | "native";
   placeholder?: string;
   multiline?: boolean;
   rows?: number;
@@ -68,6 +70,7 @@ export function SchemaControl({
   step,
   unit,
   percentage = false,
+  rangeAppearance,
   placeholder,
   multiline = false,
   rows,
@@ -133,6 +136,7 @@ export function SchemaControl({
           step={step}
           value={shown}
           percentage={percentage}
+          appearance={rangeAppearance}
           unit={unit}
           disabled={disabled}
           onChange={commit}
