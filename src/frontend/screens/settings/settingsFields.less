@@ -1030,10 +1030,9 @@
   flex: 0 0 var(--control-height-compact);
 }
 
-// Settings use the platform-like control language: range values sit beside a
-// thumb rail, while booleans use a compact switch instead of a standalone tick
-// box. The native inputs remain in the DOM so keyboard, automation, and the
-// existing settings commit path keep the same contract.
+// Settings keep the shared field controls in place. Number fields expose the
+// browser spinner, while range and checkbox visuals stay owned by the design
+// primitives so every page uses the same interaction language.
 .redux-settings input[type="number"] {
   appearance: auto;
   -webkit-appearance: auto;
@@ -1045,69 +1044,4 @@
   -webkit-appearance: auto;
   margin: 0;
   opacity: 1;
-}
-
-.redux-settings .redux-checkbox {
-  --settings-switch-width: calc(var(--control-height-compact) + var(--space-2));
-  --settings-switch-height: calc(var(--control-height-compact) - var(--space-2));
-  inline-size: var(--settings-switch-width);
-  block-size: var(--settings-switch-height);
-}
-
-.redux-settings .redux-checkbox > input[type="checkbox"] {
-  width: var(--settings-switch-width);
-  height: var(--settings-switch-height);
-  border-radius: 999px;
-  background: var(--input-surface);
-}
-
-.redux-settings .redux-checkbox::after {
-  position: absolute;
-  inset: var(--space-0-5) auto auto var(--space-0-5);
-  width: calc(var(--settings-switch-height) - var(--space-1));
-  height: calc(var(--settings-switch-height) - var(--space-1));
-  border-radius: 999px;
-  background: var(--foreground-muted);
-  content: "";
-  pointer-events: none;
-  transition:
-    background-color var(--design-dur-tint) var(--design-ease-move),
-    transform var(--design-dur-tint) var(--design-ease-spring);
-}
-
-.redux-settings .redux-checkbox:has(input[type="checkbox"]:checked)::after,
-.redux-settings .redux-checkbox:has(input[type="checkbox"]:indeterminate)::after {
-  background: var(--on-accent);
-  transform: translateX(calc(var(--settings-switch-width) - var(--settings-switch-height)));
-}
-
-.redux-settings .redux-checkbox:has(input[type="checkbox"]:checked) > input[type="checkbox"],
-.redux-settings .redux-checkbox:has(input[type="checkbox"]:indeterminate) > input[type="checkbox"] {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-
-.redux-settings .redux-checkbox:has(input[type="checkbox"]:disabled)::after {
-  background: var(--field-ink-disabled);
-}
-
-.redux-settings
-  .redux-checkbox:has(input[type="checkbox"]:checked:disabled)
-  > input[type="checkbox"],
-.redux-settings
-  .redux-checkbox:has(input[type="checkbox"]:indeterminate:disabled)
-  > input[type="checkbox"] {
-  border-color: var(--edge-divider);
-  background: color-mix(in srgb, var(--accent) 45%, var(--input-surface-disabled));
-}
-
-.redux-settings .redux-checkbox > .redux-check,
-.redux-settings .redux-checkbox > .redux-check-bar {
-  display: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .redux-settings .redux-checkbox::after {
-    transition: none;
-  }
 }
