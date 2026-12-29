@@ -37,6 +37,10 @@ async function waitForPreviewPixel(runner, label) {
 
 /** Create a chart with an active block area and verify the preview paints it. */
 export async function experienceNoiseField(runner) {
+  await runner.waitFor("editor document runtime", async () => {
+    const state = await runner.callApi("window.redux.document.state()");
+    return state?.ok === true;
+  });
   const { chart } = await createCanonical(runner, "Noise baseline");
   const baseline = await waitForPreviewPixel(runner, "baseline preview surface painted");
   chart.META.name = "Noise Field Smoke";
