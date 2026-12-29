@@ -156,6 +156,7 @@ export function useInspectorFieldFocus({
       focusInspectorField(firstField);
     }
     let focusFrame = 0;
+    let pointerInteraction = false;
     const cancelFocusFrame = () => {
       if (focusFrame !== 0) {
         window.cancelAnimationFrame(focusFrame);
@@ -166,7 +167,7 @@ export function useInspectorFieldFocus({
       cancelFocusFrame();
       focusFrame = window.requestAnimationFrame(() => {
         focusFrame = 0;
-        if (field === firstField && !root.hidden && mayAutofocus(root)) {
+        if (field === firstField && !pointerInteraction && !root.hidden && mayAutofocus(root)) {
           focusInspectorField(field);
         }
       });
@@ -198,9 +199,33 @@ export function useInspectorFieldFocus({
         "tabindex",
       ],
     });
+    // A DOM refresh can schedule the first field for the next animation frame.
+    // Cancel that pending autofocus as soon as the user begins interacting with
+    // the Inspector, otherwise a pointer press on a later field can be followed
+    // by a stale refocus of the first field before the browser completes click.
+    const markPointerInteraction = () => {
+      pointerInteraction = true;
+      cancelFocusFrame();
+    };
+    const finishPointerInteraction = () => {
+      pointerInteraction = false;
+    };
+    const cancelPendingAutofocus = () => {
+      cancelFocusFrame();
+    };
+    root.addEventListener("pointerdown", markPointerInteraction, true);
+    root.addEventListener("mousedown", markPointerInteraction, true);
+    root.addEventListener("click", finishPointerInteraction, true);
+    root.addEventListener("pointercancel", finishPointerInteraction, true);
+    root.addEventListener("focusin", cancelPendingAutofocus, true);
     return () => {
       observer?.disconnect();
       cancelFocusFrame();
+      root.removeEventListener("pointerdown", markPointerInteraction, true);
+      root.removeEventListener("mousedown", markPointerInteraction, true);
+      root.removeEventListener("click", finishPointerInteraction, true);
+      root.removeEventListener("pointercancel", finishPointerInteraction, true);
+      root.removeEventListener("focusin", cancelPendingAutofocus, true);
     };
   }, [disabled, rootRef, scopeKey]);
 

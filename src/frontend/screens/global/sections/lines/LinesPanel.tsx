@@ -4,10 +4,12 @@
  * The compact Inspector shows only one face at a time: the list is the default,
  * and a plain row click, a folder selection, or the multi-selection edit action
  * swaps the surface to its detail page. The expanded task reveals the list
- * column beside the detail column. The revision keys the detail face, so its
- * uncontrolled fields remount instead of reconciling stale default values. The
- * list stays mounted across commits: folder disclosure, the add-group form, and
- * drag state must survive adding, renaming, or moving lines.
+ * column beside the detail column. The property face stays mounted while one
+ * selected line is being edited, so a chart commit cannot interrupt a pointer
+ * press on the next field; changing the selected line still remounts its
+ * uncontrolled fields with fresh defaults. The list stays mounted across
+ * commits: folder disclosure, the add-group form, and drag state must survive
+ * adding, renaming, or moving lines.
  *
  * The selection itself is shared with the toolbar (`editor.lineSelection`); a
  * selected folder uses `editor.lineFolderGroup` instead and leaves the line

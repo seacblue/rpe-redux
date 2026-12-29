@@ -737,7 +737,7 @@ export function LinePanelView({
         <section
           className="line-panel-properties"
           aria-label={t("editorPanels.linePanel.properties")}
-          key={`properties:${snapshotRevision}:${selectionKey}:${session.lineIndex}`}
+          key={`properties:${selectionKey}:${session.lineIndex}`}
         >
           {renderLineProperties()}
         </section>
