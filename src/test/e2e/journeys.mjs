@@ -97,7 +97,7 @@ export async function openResourceChart(runner) {
     ),
   );
   const fields = ["name", "composer", "charter", "illustration", "level"];
-  const metadata = await runner.evaluate(`(() => {
+  const metadata = await runner.evaluate(`(async () => {
     const value = (result) => {
       if (!result?.ok) throw new Error(JSON.stringify(result));
       return result.value;

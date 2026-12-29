@@ -19,7 +19,7 @@ export async function restartWithSameProfile(runner, beforeStart, { crash = fals
   runner.assert(Boolean(profileDir), "profile restart needs an owned profile directory");
   await runner.close({ preserveProfile: true, crash });
   await beforeStart?.(profileDir);
-  const restarted = new SmokeRunner({ profileDir });
+  const restarted = new SmokeRunner({ profileDir, startAtHome: true });
   try {
     await restarted.start();
   } catch (error) {
