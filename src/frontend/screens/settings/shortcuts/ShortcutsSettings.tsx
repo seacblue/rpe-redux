@@ -24,6 +24,7 @@ import {
   useShortcutCaptureSession,
 } from "./ShortcutBindingControl.tsx";
 import type { ShortcutView } from "../../../../core/shortcuts/types.ts";
+import { SettingsSection } from "../../../../design/components/section/SettingsSection.tsx";
 
 /** The developer section is open when the host enables it or the About page revealed it. */
 const developerAvailableNow = (): boolean => developerMode.get() || isDeveloperRevealed();
@@ -80,7 +81,7 @@ export function ShortcutsSettings({ query }: SettingsPageContext) {
     .filter((group) => group.entries.length > 0);
 
   return (
-    <div className="redux-setting-group redux-shortcuts">
+    <SettingsSection className="redux-shortcuts">
       {groups.map(({ category, entries }) => (
         <section key={category.id} className="redux-shortcut-category">
           <h3>{tRaw(category.title)}</h3>
@@ -97,7 +98,7 @@ export function ShortcutsSettings({ query }: SettingsPageContext) {
         </section>
       ))}
       <ShortcutCaptureDialog session={captureSession} />
-    </div>
+    </SettingsSection>
   );
 }
 

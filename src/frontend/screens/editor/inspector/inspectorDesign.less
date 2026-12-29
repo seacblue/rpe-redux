@@ -108,23 +108,20 @@
   margin-inline: 0;
 }
 
-// The export pane follows the recording/rendering pane anatomy: the form and
-// warning share the scroll face, while the action footer stays pinned below it.
+// The export page uses `InspectorPage` with a pinned `FooterBar`. Its content
+// keeps the shared field rhythm while this class only spaces the form body.
 .redux-export-panel {
   --field-control-width: 64%;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  height: 100%;
 }
 
-.redux-export-scroll {
+.redux-export-content {
+  gap: var(--space-3);
+}
+
+.redux-export-body {
   display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
   flex-direction: column;
   gap: var(--space-3);
-  overflow: auto;
 }
 
 .redux-export-options {
@@ -141,7 +138,6 @@
 
 .redux-export-actions {
   flex: none;
-  margin-top: var(--space-3);
 }
 
 .redux-export-actions .redux-footer-actions {

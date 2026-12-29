@@ -33,6 +33,14 @@
   padding: var(--space-4) var(--inspector-gutter) var(--inspector-gutter);
 }
 
+// Pinned footer below the scroll region. The content layer keeps the horizontal
+// gutter; the footer content stays aligned with the page body.
+.inspector-page-footer {
+  flex: none;
+  min-width: 0;
+  padding: 0 var(--inspector-gutter) var(--inspector-gutter);
+}
+
 // A split page divides the body into two scroll regions with one fixed rule
 // between them. The split is not adjustable: the two faces keep the authored
 // share of the body height. The upper share is a flex basis rather than a grid
@@ -213,8 +221,8 @@
   margin-inline: auto;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .inspector {
-    transition: none;
-  }
+.inspector[data-mode-surface="true"] .inspector-page > .inspector-page-footer {
+  width: 100%;
+  max-width: var(--inspector-detail-column-width, 760px);
+  margin-inline: auto;
 }

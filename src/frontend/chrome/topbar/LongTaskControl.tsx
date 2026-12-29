@@ -99,7 +99,7 @@ export function LongTaskControl() {
     }
     playTaskCompletionChime();
     const button = trigger.current;
-    if (button && !globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (button) {
       button.animate(
         [
           { transform: "scale(1)" },

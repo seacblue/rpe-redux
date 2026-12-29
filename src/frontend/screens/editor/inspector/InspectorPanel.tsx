@@ -78,6 +78,7 @@ import {
 } from "../../../chrome/drawer/drawerPanes.ts";
 import { DrawerPaneView } from "../../../chrome/drawer/DrawerPaneView.tsx";
 import { InspectorPage } from "../../../chrome/inspectorPage/InspectorPage.tsx";
+import { useInspectorFieldFocus } from "../../../chrome/inspectorPage/useInspectorFieldFocus.ts";
 import {
   collapseWorkspaceMode,
   expandWorkspaceMode,
@@ -183,8 +184,8 @@ const InspectorPaneSlot = memo(
  *
  * Both phase numbers are registered through `@property`, so `getComputedStyle`
  * returns the interpolated values while the transitions run. A missing or
- * malformed value is reported as the requested endpoint, which makes the
- * reduced-motion and non-animating paths settle on the next frame.
+ * malformed value is reported as the requested endpoint, which makes
+ * non-animating paths settle on the next frame.
  */
 function readInspectorPhase(
   element: HTMLElement | null,
@@ -446,8 +447,8 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
 
   // The two phase numbers are the motion clock: the phase settles only when the
   // last beat lands, so both arrangement and fill must reach their endpoint.
-  // Polling the registered values also covers the reduced motion path, where the
-  // transitions complete in the first style flush.
+  // Polling the registered values also covers transitions that complete before
+  // the first style flush.
   useEffect(() => {
     if (modePhase !== "opening" && modePhase !== "closing") {
       return undefined;
@@ -569,9 +570,10 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
       closeInspector(runtime.ui.activeInspector);
     }
   }, [activeDrawerPane, activePane, activeWorkspaceMode, landCompact, runtime]);
-  // The mode keeps its page visible even if another pane becomes active behind
-  // the expanded surface; that page is the one the mode record names.
+  // Keep the mode's page visible even when another pane becomes active behind the expanded surface.
   const shownPane = modeSurface && modeDefinition ? modeDefinition.id : activePane;
+  // prettier-ignore
+  const inspectorFieldFocus = useInspectorFieldFocus({ rootRef: inspector, disabled: hidden, scopeKey: `${hidden}|${activePane}|${shownPane}|${activeDrawerPane?.id ?? ""}|${modeSurface}` });
   const visitedPanes = runtime ? visitedPaneIds(runtime) : null;
   if (visitedPanes && activeDrawerPane === null && shownPane !== "") {
     visitedPanes.add(shownPane);
@@ -674,6 +676,7 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
       aria-label={t("chrome.inspector.label")}
       aria-readonly={readOnly || undefined}
       hidden={hidden}
+      onKeyDownCapture={inspectorFieldFocus.onKeyDownCapture}
     >
       {showHeader && (
         <div className="inspector-status">

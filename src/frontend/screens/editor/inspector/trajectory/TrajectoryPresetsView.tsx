@@ -30,6 +30,7 @@ import {
 } from "./trajectoryPanelControls.ts";
 import { t } from "../../../../../i18n/index.ts";
 import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 /** A built-in or custom trajectory preset. */
 export type TrajectoryPreset = CurvePreset | ValidatedCurvePreset;
@@ -536,8 +537,8 @@ export function TrajectoryPresetsView({
           role="img"
           aria-label={t("editorPanels.trajectory.previewLabel")}
         />
-        <div className="trajectory-custom-actions redux-footer-bar">
-          <div className="redux-footer-actions">
+        <FooterBar className="trajectory-custom-actions">
+          <FooterActions>
             {customCopyVisible && (
               <Button
                 type="button"
@@ -576,8 +577,8 @@ export function TrajectoryPresetsView({
                 ? t("editorPanels.trajectory.saveChanges")
                 : t("editorPanels.trajectory.addCustom")}
             </Button>
-          </div>
-        </div>
+          </FooterActions>
+        </FooterBar>
       </Disclosure>
     </>
   );

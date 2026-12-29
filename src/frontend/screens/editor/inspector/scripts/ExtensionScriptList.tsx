@@ -30,6 +30,7 @@ import {
   type ScriptTreeCreatePromptState,
 } from "./ScriptTreeCreatePrompt.tsx";
 import { listScriptWorkbenchItems, type ScriptWorkbenchItem } from "./scriptWorkbenchItems.ts";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 const EXPANDED_FOLDERS_KEY = "scripts.expandedFolders";
 const LOCAL_ROOT_GROUP_ID = "local-root";
@@ -360,7 +361,7 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ScriptListPro
           />
         </div>
       )}
-      <div className="redux-script-tree-footer redux-footer-bar redux-footer-bar-compact">
+      <FooterBar variant="compact" className="redux-script-tree-footer">
         <Button
           type="button"
           variant="solid"
@@ -373,7 +374,7 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ScriptListPro
             {t("workspace.scripts.studio.library.newScript")}
           </span>
         </Button>
-        <div className="redux-script-tree-footer-actions redux-footer-actions">
+        <FooterActions className="redux-script-tree-footer-actions">
           <Button
             type="button"
             variant="outlined"
@@ -385,8 +386,8 @@ export function ExtensionScriptList({ selectedId = null, onOpen }: ScriptListPro
               {t("workspace.scripts.studio.library.newFolder")}
             </span>
           </Button>
-        </div>
-      </div>
+        </FooterActions>
+      </FooterBar>
       <ScriptTreeCreatePrompt
         prompt={createPrompt}
         incomplete={createPromptIncomplete}

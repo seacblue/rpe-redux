@@ -7,7 +7,7 @@
  * same entries as a vertical tool rail inside its own column, with the transport
  * card as a separately laid-out part and popover field triggers when requested.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
+import { useRef, useSyncExternalStore, type ComponentType } from "react";
 import { Splitter } from "../../../design/components/splitter/Splitter.tsx";
 import { toolbar, type ToolbarEntry } from "../../../core/shell/registries/toolbar.ts";
 import { values } from "../../../core/state/values.ts";
@@ -15,8 +15,7 @@ import { useTranslation } from "../../../i18n/react.ts";
 import { useLayoutRegion, useViewportSize } from "../../app/layout/useLayoutProportions.ts";
 import { TransportHost } from "../transport/TransportHost.tsx";
 import { DefaultToolbarRows } from "./DefaultToolbarRows.tsx";
-import { ToolbarScrollControls } from "./ToolbarScrollControls.tsx";
-import type { ToolbarOverflowState } from "./toolbarOverflow.ts";
+import { ToolbarScrollSync } from "./ToolbarScrollSync.tsx";
 import { ThemeRegion } from "../../platform/ThemeRegion.tsx";
 import { ThemeRegionComposer } from "../../platform/ThemeRegionComposer.tsx";
 import { useThemeUi } from "../../app/useThemeUi.ts";
@@ -35,7 +34,7 @@ type ToolbarRows = ComponentType<{
  * Rows come from the registry, so a feature or plugin adds to them by
  * registering rather than by editing this file. Commands that live in a menu
  * draw no toolbar node. A top toolbar that overflows scrolls as one surface
- * through the left/right chevrons at its edges; the left rail scrolls vertically.
+ * through the wheel at its edges; the left rail scrolls vertically.
  */
 export function Toolbar({
   hidden = false,
@@ -46,37 +45,8 @@ export function Toolbar({
   rows?: ToolbarRows;
 }) {
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const [toolbarOverflow, setToolbarOverflow] = useState<ToolbarOverflowState>({
-    isNarrow: false,
-    canScrollStart: false,
-    canScrollEnd: false,
-  });
   const entries = useSyncExternalStore(toolbar.subscribe, toolbar.getSnapshot);
   useSyncExternalStore(values.byId.subscribeAll, values.getVersion);
-  // A horizontal run has no vertical scroll to give a normal wheel to, so the
-  // toolbar maps the wheel onto its own axis. Both rows move together because
-  // they are one synchronized scroll surface.
-  useEffect(() => {
-    const node = toolbarRef.current;
-    if (!node) {
-      return undefined;
-    }
-    const onWheel = (event: WheelEvent) => {
-      if (node.dataset.toolbarOverflow !== "true") {
-        return;
-      }
-      const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-      if (delta === 0) {
-        return;
-      }
-      event.preventDefault();
-      for (const line of node.querySelectorAll<HTMLElement>(".redux-toolbar-line")) {
-        line.scrollLeft += delta;
-      }
-    };
-    node.addEventListener("wheel", onWheel, { passive: false });
-    return () => node.removeEventListener("wheel", onWheel);
-  }, []);
   const row1 = entries.some((entry) => entry.row === 1);
   const row2 = entries.some((entry) => entry.row === 2);
   const rows = Number(row1) + Number(row2);
@@ -165,10 +135,6 @@ export function Toolbar({
         data-surface-dividers={surface.dividers}
         data-surface-transport={surface.transport}
         data-surface-cells={surface.cells}
-        data-toolbar-narrow={toolbarOverflow.isNarrow ? "true" : "false"}
-        data-toolbar-overflow={toolbarOverflow.isNarrow ? "true" : "false"}
-        data-toolbar-scroll-start={toolbarOverflow.canScrollStart ? "true" : "false"}
-        data-toolbar-scroll-end={toolbarOverflow.canScrollEnd ? "true" : "false"}
       >
         {policy ? (
           <ThemeRegionComposer
@@ -193,7 +159,7 @@ export function Toolbar({
             invert
           />
         )}
-        <ToolbarScrollControls toolbarRef={toolbarRef} onStateChange={setToolbarOverflow} />
+        <ToolbarScrollSync toolbarRef={toolbarRef} />
         <ThemeRegion region="toolbar" />
       </div>
     </ToolbarSurfaceProvider>

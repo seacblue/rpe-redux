@@ -73,6 +73,13 @@
   color: var(--field-ink);
 }
 
+.redux-app-root
+  .redux-toolbar-line
+  .redux-extension-picker
+  .redux-split-action-toggle[aria-expanded="true"] {
+  background: var(--design-fill-selected);
+}
+
 .redux-extension-picker-required {
   flex: none;
   color: var(--danger);
@@ -104,11 +111,5 @@
 
   to {
     transform: translateX(calc(-1 * var(--extension-marquee-distance)));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .redux-extension-picker-name.is-overflowing > span {
-    animation: none;
   }
 }

@@ -235,7 +235,7 @@
   }
 
   &[data-active="true"] {
-    background: var(--active-accent-fill);
+    background: var(--design-fill-selected);
     color: var(--active-accent);
   }
 
@@ -367,18 +367,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .redux-app-menu-sheet,
-  .redux-app-menu-popup,
-  .redux-app-menu-submenu {
-    animation: none;
-  }
-
-  .redux-app-menu-section-button .redux-menu-row-chevron {
-    transition: none;
-  }
-}
-
 // ------------------------------------------------------------- mode tabs
 
 .workspace-mode-tabs {
@@ -406,7 +394,7 @@
   }
 
   &.is-active {
-    background: var(--active-accent-fill);
+    background: var(--design-fill-selected);
     color: var(--active-accent);
   }
 
@@ -450,7 +438,7 @@
   }
 
   &[aria-expanded="true"] {
-    background: var(--active-accent-fill);
+    background: var(--design-fill-selected);
     color: var(--active-accent);
   }
 

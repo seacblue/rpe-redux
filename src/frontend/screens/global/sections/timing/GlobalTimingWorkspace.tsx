@@ -30,6 +30,7 @@ import {
 } from "./timingSelection.ts";
 import { selectTimingPoint } from "./timingActions.ts";
 import { errorMessage } from "../../../../../core/utils/errors.ts";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 /** The list a chart without timing points renders; shared to keep the memo stable. */
 const EMPTY_TIMING_POINTS: Chart["BPMList"] = [];
@@ -230,7 +231,7 @@ export function GlobalTimingWorkspace({
         </div>
       </div>
       {error && <InlineAlert className="global-timing-error">{error}</InlineAlert>}
-      <div className="global-timing-footer redux-footer-bar redux-footer-bar-compact">
+      <FooterBar variant="compact" className="global-timing-footer">
         <Button
           type="button"
           variant="solid"
@@ -241,7 +242,7 @@ export function GlobalTimingWorkspace({
           <Icon name="plus" size={14} />
           <span className="redux-button-label">{t("editorPanels.inspector.form.bpm.add")}</span>
         </Button>
-        <div className="redux-footer-actions">
+        <FooterActions>
           <Button
             type="button"
             variant="danger"
@@ -254,8 +255,8 @@ export function GlobalTimingWorkspace({
               {t("editorPanels.inspector.form.bpm.delete")}
             </span>
           </Button>
-        </div>
-      </div>
+        </FooterActions>
+      </FooterBar>
     </div>
   );
 }

@@ -127,11 +127,6 @@ function useSmoothRatio(target: number, active: boolean): number {
       const frame = requestAnimationFrame(() => setValue(target));
       return () => cancelAnimationFrame(frame);
     }
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      current.current = target;
-      const frame = requestAnimationFrame(() => setValue(target));
-      return () => cancelAnimationFrame(frame);
-    }
     const start = current.current;
     const boundedTarget = active ? Math.max(target, start) : target;
     if (Math.abs(boundedTarget - start) < 0.001) {

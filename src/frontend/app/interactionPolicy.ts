@@ -19,6 +19,11 @@ function isInsideDialogSurface(target: EventTarget | null): boolean {
   return target instanceof Element && isDialogSurface(target);
 }
 
+/** Whether the Inspector owns the field-level Tab policy for this target. */
+function isInsideInspectorSurface(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(".inspector") !== null;
+}
+
 /**
  * Own application-wide input policy for the lifetime of the desktop shell.
  *
@@ -88,9 +93,13 @@ export function installInteractionPolicy(): () => void {
       event.preventDefault();
     }
     // Modal settings and command surfaces rely on native focus traversal. The
-    // editor canvas still keeps Tab out of the global shortcut path, but an
-    // open dialog or an ARIA dialog/listbox owns its own keyboard navigation.
-    if (event.key === "Tab" && !isInsideDialogSurface(event.target)) {
+    // editor Inspector also owns a local field order; let its React boundary
+    // consume Tab before the browser-level editor policy stops propagation.
+    if (
+      event.key === "Tab" &&
+      !isInsideDialogSurface(event.target) &&
+      !isInsideInspectorSurface(event.target)
+    ) {
       event.preventDefault();
       event.stopImmediatePropagation();
     }

@@ -676,7 +676,7 @@
 }
 
 .reduxScriptExpressionFxButton.active:not(:disabled) {
-  background: var(--active-accent-fill);
+  background: var(--design-fill-selected);
   color: var(--active-accent);
 }
 
@@ -970,9 +970,12 @@
 }
 
 .reduxScriptExpressionCompletion .reduxScriptExpressionCompletionItem:hover,
-.reduxScriptExpressionCompletion .reduxScriptExpressionCompletionItem:focus-visible,
-.reduxScriptExpressionCompletion .reduxScriptExpressionCompletionItem.is-active {
+.reduxScriptExpressionCompletion .reduxScriptExpressionCompletionItem:focus-visible {
   background: var(--surface-hover);
+}
+
+.reduxScriptExpressionCompletion .reduxScriptExpressionCompletionItem.is-active {
+  background: var(--design-fill-selected);
 }
 
 .reduxScriptExpressionCompletionIcon {
@@ -1330,10 +1333,14 @@
 
 .redux-script-expression-token:hover,
 .redux-script-expression-token:focus-visible,
-.redux-script-expression-token.is-selected,
 .redux-script-expression-token.is-drag-over {
   border-color: var(--accent);
   background: var(--surface-hover);
+}
+
+.redux-script-expression-token.is-selected {
+  border-color: var(--accent);
+  background: var(--design-fill-selected);
 }
 
 .redux-script-expression-punctuation,

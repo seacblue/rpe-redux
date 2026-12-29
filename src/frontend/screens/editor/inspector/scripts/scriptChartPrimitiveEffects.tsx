@@ -11,6 +11,7 @@ import { ColorField } from "../../../../../design/components/input/ColorField.ts
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { colorHex } from "./scriptFlowNodes.tsx";
+import { fallbackLabel } from "../../../../../design/patterns/fallbackLabel.ts";
 import {
   clearPrimitiveSlots,
   lineCandidatesOf,
@@ -369,7 +370,7 @@ export function ShaderEffectEditor({
                 }}
               >
                 <option value="">
-                  {t("workspace.scripts.studio.editor.primitive.unspecified")}
+                  {fallbackLabel(t("workspace.scripts.studio.editor.primitive.unspecified"))}
                 </option>
                 <option value="true">{t("workspace.scripts.studio.editor.booleanTrue")}</option>
                 <option value="false">{t("workspace.scripts.studio.editor.booleanFalse")}</option>

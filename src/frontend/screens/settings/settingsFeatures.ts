@@ -6,6 +6,7 @@
  * render path then queries the registries rather than naming a category or key.
  */
 import "./appearance/ThemeControl.tsx";
+import "./nativeControlsSpike.tsx";
 import "./language/LanguageControl.tsx";
 import "./skin/SkinSettings.tsx";
 import "./files/FilesSettingsPage.tsx";

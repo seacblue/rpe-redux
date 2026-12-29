@@ -22,6 +22,8 @@ import type { EditorSession } from "../../../../../core/edit/session/session.ts"
 import { currentDocumentStore } from "../../../../platform/documentStoreHandle.ts";
 import { download } from "../../../../platform/download.ts";
 import { showToast } from "../../../../../design/patterns/ToastHost.tsx";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
+import { InspectorPage } from "../../../../chrome/inspectorPage/InspectorPage.tsx";
 
 interface LoadedExportWarnings {
   key: string;
@@ -180,8 +182,20 @@ export function ExportPanel() {
     }
   };
   return (
-    <div className="redux-export-panel" aria-busy={warningPending}>
-      <div className="redux-export-scroll">
+    <InspectorPage
+      className="redux-export-panel"
+      contentClassName="redux-export-content"
+      footer={
+        <FooterBar className="redux-export-actions">
+          <FooterActions>
+            <Button variant="solid" onClick={() => void run()} disabled={busy}>
+              {t("editor.dialogs.exportDialog.export")}
+            </Button>
+          </FooterActions>
+        </FooterBar>
+      }
+    >
+      <div className="redux-export-body" aria-busy={warningPending}>
         <div className="redux-export-options">
           <FieldRow
             layout="inline"
@@ -228,13 +242,6 @@ export function ExportPanel() {
           </p>
         )}
       </div>
-      <div className="redux-export-actions redux-footer-bar">
-        <div className="redux-footer-actions">
-          <Button variant="solid" onClick={() => void run()} disabled={busy}>
-            {t("editor.dialogs.exportDialog.export")}
-          </Button>
-        </div>
-      </div>
-    </div>
+    </InspectorPage>
   );
 }

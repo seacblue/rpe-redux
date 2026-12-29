@@ -27,6 +27,7 @@ import {
 } from "../../../../../core/edit/multiEdit/parameters.ts";
 import { loadHistoryIndex } from "./historyNavigation.ts";
 import { MultiEditToolDock, type MultiEditToolAction } from "./MultiEditToolDock.tsx";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 /** Localized short name for each channel section. */
 const CHANNEL_LABEL_KEYS: Readonly<Record<CloneChannelType, MessageKey>> = {
@@ -338,8 +339,8 @@ export function EventCloneForm({
               onClick={() => loadHistory(activeIndex + 1)}
             />
           </div>
-          <div className="batch-apply redux-footer-bar">
-            <div className="redux-footer-actions">
+          <FooterBar className="batch-apply">
+            <FooterActions>
               <Button type="button" variant="ghost" onClick={reset}>
                 {t("editorPanels.multiEdit.clone.reset")}
               </Button>
@@ -379,8 +380,8 @@ export function EventCloneForm({
               >
                 {t("editorPanels.multiEdit.clone.apply")}
               </Button>
-            </div>
-          </div>
+            </FooterActions>
+          </FooterBar>
         </div>
       </div>
     </div>

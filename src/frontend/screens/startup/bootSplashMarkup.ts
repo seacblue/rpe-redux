@@ -197,14 +197,5 @@ body {
     transform: translateX(250%);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .redux-boot-progress-fill {
-    transition: none;
-  }
-  .redux-boot-progress[data-boot-indeterminate="true"] .redux-boot-progress-fill {
-    width: 100%;
-    animation: none;
-  }
-}
 `;
 }

@@ -32,37 +32,3 @@
     border-block-end: 1px solid var(--edge-divider);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .redux-script-library-back,
-  .redux-script-library-edit,
-  .redux-script-package-row,
-  .redux-script-row,
-  .redux-script-flow-group,
-  .redux-script-main-flow-topbar,
-  .redux-script-procedure-topbar,
-  .redux-script-step-surface,
-  .redux-script-flow-node,
-  .redux-script-insertion-slot,
-  .redux-script-collapsible-body,
-  .redux-script-scope-disclosure {
-    transition: none;
-  }
-
-  .redux-script-editor-card,
-  .redux-script-floating-window,
-  .redux-script-floating-window.is-active-surface,
-  .redux-script-floating-window.is-active-surface::after,
-  .redux-script-editor-card.is-entered,
-  .redux-script-editor-card.is-closing {
-    animation: none;
-    transition: none;
-  }
-
-  .redux-script-connector-layer > path,
-  .redux-script-connector-mask-path,
-  .reduxScriptExpressionFxConnector path {
-    animation: none;
-    stroke-dashoffset: 0;
-  }
-}

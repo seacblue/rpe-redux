@@ -1,0 +1,53 @@
+// Shared chrome for anchored popovers, dropdowns, and confirmations.
+// `FloatingPanel` is the separate draggable editor window; this shell is for
+// transient surfaces positioned by `useAnchoredPopover` or a menu owner.
+
+.redux-floating-surface {
+  position: fixed;
+  z-index: var(--z-popover);
+  box-sizing: border-box;
+  max-width: calc(100vw - 2 * var(--space-2));
+  max-height: calc(100vh - 2 * var(--space-2));
+  margin: 0;
+  border: 1px solid var(--popover-border);
+  border-radius: var(--radius-panel);
+  background: var(--popover-surface);
+  color: var(--foreground);
+  box-shadow: var(--popover-shadow);
+  transform-origin: var(--popover-origin-x, 50%) var(--popover-origin-y, 100%);
+  animation: redux-floating-surface-in var(--design-dur-tint) var(--design-ease-enter) both;
+
+  &[data-variant="panel"] {
+    padding: var(--space-3);
+  }
+
+  &[data-variant="menu"] {
+    padding: var(--space-1) 0;
+  }
+
+  &[data-variant="confirm"] {
+    width: min(300px, calc(100vw - 2 * var(--space-2)));
+    padding: var(--space-3);
+  }
+
+  &[data-state="closing"] {
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(0.97);
+    transition:
+      opacity var(--design-dur-exit) var(--design-ease-exit),
+      transform var(--design-dur-exit) var(--design-ease-exit);
+  }
+}
+
+@keyframes redux-floating-surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.97);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

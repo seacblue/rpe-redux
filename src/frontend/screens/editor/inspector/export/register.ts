@@ -9,6 +9,7 @@ const disposePanel = registerInspectorPanel({
   label: "editor.dialogs.exportDialog.title",
   icon: "export",
   editsChart: false,
+  layout: "custom",
 });
 const disposeTool = registerInspectorTool({
   id: "editor.export.open",

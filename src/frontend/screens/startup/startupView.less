@@ -82,12 +82,6 @@ body:has(.redux-app-root dialog.redux-startup-safe-mode[open]) > .redux-modal-sc
     transform: translateX(250%);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .redux-startup-progress::after {
-    animation: none;
-    width: 100%;
-  }
-}
 
 .redux-startup-report-details {
   width: min(840px, calc(100% - 64px));

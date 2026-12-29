@@ -130,8 +130,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  --line-selection-tint: var(--active-accent-fill);
-  --line-selection-tint-hover: color-mix(in srgb, var(--accent) 28%, var(--surface-raised));
+  --line-selection-tint: var(--design-fill-selected);
+  --line-selection-tint-hover: var(--design-fill-selected);
 }
 
 .line-selection-marquee {
@@ -241,12 +241,5 @@
   to {
     opacity: 0;
     transform: translateY(-2px) scale(0.97);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .line-selection-popover,
-  .line-selection-popover[data-closing="true"] {
-    animation: none;
   }
 }

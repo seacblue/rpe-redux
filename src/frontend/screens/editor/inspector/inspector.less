@@ -140,11 +140,6 @@
 
 // The surface rule carries the transitions, so it also carries their reduced
 // motion switch; the phase clock settles on the first style flush either way.
-@media (prefers-reduced-motion: reduce) {
-  .inspector[data-mode-surface="true"] {
-    transition: none;
-  }
-}
 
 .inspector-status {
   display: flex;
@@ -240,7 +235,7 @@
   .inspector
   .inspector-status-actions
   > .inspector-status-expand:hover:not(:disabled) {
-  background: var(--active-accent-fill);
+  background: var(--surface-hover);
   color: var(--accent);
 }
 
@@ -248,7 +243,7 @@
   .inspector
   .inspector-status-actions
   > .inspector-status-expand[aria-expanded="true"] {
-  background: var(--active-accent-fill);
+  background: var(--design-fill-selected);
   color: var(--accent);
 }
 

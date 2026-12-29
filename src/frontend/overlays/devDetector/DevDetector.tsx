@@ -7,6 +7,7 @@
  */
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
+import { Disclosure } from "../../../design/components/disclosure/Disclosure.tsx";
 import { Icon } from "../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
 import {
@@ -95,10 +96,9 @@ function FindingRow({ finding }: { finding: DevFinding }) {
         })}
       </small>
       {finding.stack && finding.stack.length > 0 && (
-        <details className="redux-dev-detector-stack">
-          <summary>{t("chrome.devDetector.stack")}</summary>
+        <Disclosure className="redux-dev-detector-stack" summary={t("chrome.devDetector.stack")}>
           <pre>{finding.stack.join("\n")}</pre>
-        </details>
+        </Disclosure>
       )}
     </article>
   );

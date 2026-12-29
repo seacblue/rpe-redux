@@ -12,6 +12,7 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
 import { Modal } from "../../../../../design/components/modal/Modal.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
+import { fallbackLabel } from "../../../../../design/patterns/fallbackLabel.ts";
 import {
   reportValidationIssues,
   type ValidationIssue,
@@ -39,6 +40,8 @@ import {
 import { useCollaboration } from "./collaborationRuntime.tsx";
 import { isDesktop } from "../../../../../core/platform/environment.ts";
 import { MaxMembersControl } from "./MaxMembersControl.tsx";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
+
 const ROLE_KEYS = {
   host: "workspace.collaboration.role.host",
   editor: "workspace.collaboration.role.editor",
@@ -145,7 +148,7 @@ function RoomPanelBody() {
   };
   const locationText = (presence: (typeof state.presence)[number] | undefined) => {
     if (!presence) {
-      return t("workspace.collaboration.location.none");
+      return fallbackLabel(t("workspace.collaboration.location.none"));
     }
     if (presence.area === "global") {
       return t("workspace.collaboration.location.global", { section: presence.section ?? "" });
@@ -417,7 +420,7 @@ function RoomPanelBody() {
                 {state.pending.map((request) => (
                   <li key={request.requestId} className="collab-pending">
                     <span>{request.profile.name}</span>
-                    <div className="redux-footer-actions">
+                    <FooterActions>
                       <Button
                         variant="solid"
                         onClick={() => approve(request.requestId, true, "editor")}
@@ -437,7 +440,7 @@ function RoomPanelBody() {
                       >
                         {t("workspace.collaboration.reject")}
                       </Button>
-                    </div>
+                    </FooterActions>
                   </li>
                 ))}
               </ul>
@@ -454,7 +457,7 @@ function RoomPanelBody() {
                       <strong>{item.label}</strong>
                       <small>{item.message}</small>
                     </div>
-                    <div className="redux-footer-actions">
+                    <FooterActions>
                       <Button
                         variant="outlined"
                         onClick={() => void retryUnsent(item.transactionId)}
@@ -467,7 +470,7 @@ function RoomPanelBody() {
                       <Button variant="ghost" onClick={() => discardUnsent(item.transactionId)}>
                         {t("workspace.collaboration.unsentDiscard")}
                       </Button>
-                    </div>
+                    </FooterActions>
                   </li>
                 ))}
               </ul>
@@ -477,7 +480,7 @@ function RoomPanelBody() {
             <section className="collab-section">
               <h3>{t("workspace.collaboration.recovery")}</h3>
               <p className="hint">{t("workspace.collaboration.recoveryHint")}</p>
-              <div className="redux-footer-actions">
+              <FooterActions>
                 <Button variant="outlined" onClick={applyRecovery}>
                   {t("workspace.collaboration.reapplyMine")}
                 </Button>
@@ -487,11 +490,11 @@ function RoomPanelBody() {
                 <Button variant="outlined" onClick={clearRecovery}>
                   {t("workspace.collaboration.clearRecovery")}
                 </Button>
-              </div>
+              </FooterActions>
             </section>
           )}
-          <div className="redux-footer-bar">
-            <div className="redux-footer-actions">
+          <FooterBar>
+            <FooterActions>
               {state.role === "host" ? (
                 <Button
                   variant="danger"
@@ -509,8 +512,8 @@ function RoomPanelBody() {
                   {t("workspace.collaboration.leave")}
                 </Button>
               )}
-            </div>
-          </div>
+            </FooterActions>
+          </FooterBar>
         </div>
       ) : (
         <div className="collab-forms">
@@ -622,8 +625,8 @@ function RoomPanelBody() {
                   />
                 )}
               />
-              <div className="redux-footer-bar">
-                <div className="redux-footer-actions">
+              <FooterBar>
+                <FooterActions>
                   <Button
                     variant="solid"
                     disabled={startingRoom}
@@ -634,8 +637,8 @@ function RoomPanelBody() {
                       ? t("workspace.collaboration.startingRoom")
                       : t("workspace.collaboration.create")}
                   </Button>
-                </div>
-              </div>
+                </FooterActions>
+              </FooterBar>
             </>
           ) : (
             <>
@@ -697,8 +700,8 @@ function RoomPanelBody() {
                   />
                 </>
               )}
-              <div className="redux-footer-bar">
-                <div className="redux-footer-actions">
+              <FooterBar>
+                <FooterActions>
                   <Button
                     variant="solid"
                     disabled={joiningRoom}
@@ -709,8 +712,8 @@ function RoomPanelBody() {
                       ? t("workspace.collaboration.joiningRoom")
                       : t("workspace.collaboration.join")}
                   </Button>
-                </div>
-              </div>
+                </FooterActions>
+              </FooterBar>
             </>
           )}
         </div>

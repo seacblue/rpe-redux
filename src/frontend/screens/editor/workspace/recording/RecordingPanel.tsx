@@ -42,6 +42,7 @@ import {
   estimateRecording,
   resolveVideoBitrateMbps,
 } from "./recordingEstimate.ts";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 /** Format names shown in the selector; every entry exists in both catalogs. */
 const FORMAT_LABEL_KEYS = {
@@ -648,8 +649,8 @@ export function RecordingPanel() {
         </InlineAlert>
       )}
       {error && <InlineAlert className="recording-error">{error}</InlineAlert>}
-      <div className="recording-actions redux-footer-bar">
-        <div className="redux-footer-actions">
+      <FooterBar className="recording-actions">
+        <FooterActions>
           {busy ? (
             <Button variant="outlined" onClick={() => controller.current?.abort()}>
               {t("editor.recording.cancel")}
@@ -664,8 +665,8 @@ export function RecordingPanel() {
               {t("editor.recording.export")}
             </Button>
           )}
-        </div>
-      </div>
+        </FooterActions>
+      </FooterBar>
     </div>
   );
 }

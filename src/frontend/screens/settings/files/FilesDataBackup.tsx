@@ -20,6 +20,8 @@ import { preferences } from "../../../../core/state/preferences.ts";
 import { isStorageFailure } from "../../../../core/platform/storageFailure.ts";
 import { requestConfirm } from "../../../overlays/modals/prompts.ts";
 import { errorMessage } from "../../../../core/utils/errors.ts";
+import { FooterActions } from "../../../../design/components/footer/FooterBar.tsx";
+import { SettingsSection } from "../../../../design/components/section/SettingsSection.tsx";
 
 /** Render an unknown failure as its message text. */
 function messageOf(error: unknown): string {
@@ -130,8 +132,7 @@ export function FilesDataBackup() {
   };
 
   return (
-    <section className="redux-setting-group redux-data-backup">
-      <h3>{t("settings.group.backup")}</h3>
+    <SettingsSection className="redux-data-backup" title={t("settings.group.backup")}>
       <div className="redux-data-backup-body">
         <p className="redux-setting-description">{t("settings.backup.description")}</p>
         {status.error && (
@@ -151,7 +152,7 @@ export function FilesDataBackup() {
             </label>
           ))}
         </div>
-        <div className="redux-footer-actions">
+        <FooterActions>
           <Button
             ref={exportButton}
             variant="outlined"
@@ -170,10 +171,10 @@ export function FilesDataBackup() {
           >
             {t("settings.backup.import")}
           </Button>
-        </div>
+        </FooterActions>
         {result && <p className="redux-setting-feedback">{result}</p>}
         {error && <InlineAlert className="modal-error">{error}</InlineAlert>}
       </div>
-    </section>
+    </SettingsSection>
   );
 }

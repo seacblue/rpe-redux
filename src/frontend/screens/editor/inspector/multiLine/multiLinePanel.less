@@ -16,14 +16,14 @@
   background: var(--surface);
 
   // The toolbar picker defines these on its popover; the embedded list paints
-  // the same group and row states, so it carries the same selection palette.
-  --line-selection-tint: var(--active-accent-fill);
-  --line-selection-tint-hover: color-mix(in srgb, var(--accent) 28%, var(--surface-raised));
+  // the same group and row states, so it carries the same neutral selection fill.
+  --line-selection-tint: var(--design-fill-selected);
+  --line-selection-tint-hover: var(--design-fill-selected);
 }
 
-// Selected rows already use the shared accent fill. The current line is the
-// timeline's focus, so its number and text take the accent without adding the
-// boxed border the embedded list used to draw around every row.
+// Selected rows use the shared neutral fill. The current line is the timeline's
+// focus, so its number and text take the accent without adding the boxed border
+// the embedded list used to draw around every row.
 .multi-line-line-row.is-current,
 .multi-line-line-row.is-current .line-selection-index {
   color: var(--accent);

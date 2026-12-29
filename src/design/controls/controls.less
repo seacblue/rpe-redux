@@ -1018,27 +1018,6 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .redux-control-popup,
-  .redux-control-popup:not(.redux-multi-select-options)[data-state="closing"],
-  .redux-floating-panel[data-state="closing"] {
-    animation: none;
-  }
-
-  .redux-app-root :is(input, select, textarea)[data-validation-flash="true"] {
-    animation: none;
-    border-color: var(--danger);
-    background-color: var(--field-surface-invalid);
-  }
-
-  .redux-app-root button[data-validation-flash="true"] {
-    animation: none;
-    border-color: var(--danger);
-    box-shadow: 0 0 0 calc(2px * var(--ui-scale, 1))
-      color-mix(in srgb, var(--danger) 24%, transparent);
-  }
-}
-
 .redux-select-popup {
   .content-scale();
 
@@ -1156,7 +1135,7 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
 }
 
 .redux-select-option[data-active="true"] {
-  background: var(--surface-hover);
+  background: var(--design-fill-selected);
   outline: 0;
 }
 

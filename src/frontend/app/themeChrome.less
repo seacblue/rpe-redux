@@ -292,7 +292,9 @@
 
 :root[data-chrome-hover="lift"]
   .redux-app-root
-  :is(.redux-button, .redux-icon-button):not(:disabled):hover {
+  :is(.redux-button, .redux-icon-button):not(:disabled):not(.redux-window-control):hover:not(
+    :active
+  ) {
   transform: translateY(-1px);
 }
 
@@ -377,14 +379,13 @@
   transform: none;
 }
 
-// A theme can add entrances and ambient animation, so the accessibility
-// preference needs a rule that outranks those presets as well as the component
-// transitions authored earlier in the cascade.
-@media (prefers-reduced-motion: reduce) {
-  :root .redux-app-root.redux-app-root *,
-  :root .redux-app-root.redux-app-root *::before,
-  :root .redux-app-root.redux-app-root *::after {
-    animation: none;
-    transition: none;
-  }
+:root[data-chrome-motion="none"]
+  .redux-app-root
+  :is(
+    .redux-welcome-settings,
+    .redux-button[data-tip-action="workspace.settings"],
+    .redux-rail-item[data-pane="scripts"]
+  )
+  .redux-icon {
+  transform: none;
 }

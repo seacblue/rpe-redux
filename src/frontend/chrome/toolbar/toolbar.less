@@ -21,7 +21,6 @@
   // every width instead of overflowing it.
   --chrome-progress-inset: var(--space-3);
   --chrome-progress-column: calc(var(--chrome-progress-width) + 2 * var(--chrome-progress-inset));
-  --toolbar-seam-width: calc(var(--tool-cell) + var(--space-2));
   --tool-gap: var(--theme-toolbar-gap, var(--space-1));
   position: relative;
   display: grid;
@@ -205,88 +204,6 @@
   display: none;
 }
 
-// The row remains horizontally scrollable instead of shrinking or clipping an
-// action. These affordances span both toolbar rows at their seams and appear
-// only while a row has content beyond the visible edge.
-.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance {
-  --toolbar-hover-translucent: color-mix(in srgb, var(--foreground) 50%, transparent);
-  --toolbar-hover-ink: var(--foreground);
-  position: absolute;
-  z-index: var(--z-content-overlay);
-  inset-block: 0;
-  width: calc(var(--tool-cell) + var(--space-2));
-  min-width: calc(var(--tool-cell) + var(--space-2));
-  height: auto;
-  min-height: 0;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background-color: transparent;
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity var(--design-dur-tint) var(--design-ease-move),
-    color var(--design-dur-tint) var(--design-ease-move);
-}
-
-.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance::before {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--design-dur-tint) var(--design-ease-move);
-}
-
-// IconButton's preset is a square control. The seam affordance is a full
-// toolbar-height hit area instead, so it keeps the shared icon but fills the
-// whole edge between the two rows.
-.redux-app-root .redux-toolbar .redux-icon-button.redux-toolbar-scroll-affordance {
-  width: calc(var(--tool-cell) + var(--space-2));
-  min-width: calc(var(--tool-cell) + var(--space-2));
-  height: auto;
-  min-height: 0;
-  padding: 0;
-}
-
-.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance.is-visible {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance.is-start {
-  left: 0;
-}
-
-.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance.is-start::before {
-  background: linear-gradient(to right, var(--toolbar-hover-translucent) 0%, transparent 100%);
-}
-
-.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance.is-end {
-  right: var(--chrome-progress-column);
-}
-
-.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance.is-end::before {
-  background: linear-gradient(to right, transparent 0%, var(--toolbar-hover-translucent) 100%);
-}
-
-.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance:hover:not(:disabled) {
-  color: var(--toolbar-hover-ink);
-  --icon-color: var(--toolbar-hover-ink);
-}
-
-.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance:hover:not(:disabled)::before {
-  opacity: 1;
-}
-
-.redux-app-root .redux-toolbar .redux-toolbar-scroll-affordance:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
 .redux-toolbar-slot {
   display: inline-block;
   width: calc(var(--tool-cell) * var(--slot-cells, 5.2));
@@ -317,64 +234,6 @@
   align-self: center;
 }
 
-// The fade belongs to the row content, not to a coloured overlay. The toolbar
-// surface therefore shows through as the last cells leave the viewport.
-.redux-app-root .redux-toolbar[data-toolbar-scroll-end="true"] > .redux-toolrows {
-  mask-image: linear-gradient(
-    to right,
-    var(--foreground) 0,
-    var(--foreground) calc(100% - var(--toolbar-seam-width)),
-    transparent 100%
-  );
-  mask-repeat: no-repeat;
-  mask-size: 100% 100%;
-  -webkit-mask-image: linear-gradient(
-    to right,
-    var(--foreground) 0,
-    var(--foreground) calc(100% - var(--toolbar-seam-width)),
-    transparent 100%
-  );
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-size: 100% 100%;
-}
-
-.redux-app-root .redux-toolbar[data-toolbar-scroll-start="true"] > .redux-toolrows {
-  mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    var(--foreground) var(--toolbar-seam-width),
-    var(--foreground) 100%
-  );
-  mask-repeat: no-repeat;
-  mask-size: 100% 100%;
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    var(--foreground) var(--toolbar-seam-width),
-    var(--foreground) 100%
-  );
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-size: 100% 100%;
-}
-
-.redux-app-root
-  .redux-toolbar[data-toolbar-scroll-start="true"][data-toolbar-scroll-end="true"]
-  > .redux-toolrows {
-  mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    var(--foreground) var(--toolbar-seam-width),
-    var(--foreground) calc(100% - var(--toolbar-seam-width)),
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    var(--foreground) var(--toolbar-seam-width),
-    var(--foreground) calc(100% - var(--toolbar-seam-width)),
-    transparent 100%
-  );
-}
 // Toolbar actions are square cells. Text/iconText fields and the extension
 // cluster keep their own widths.
 .redux-app-root .redux-toolbar-line > :is(.redux-button, .redux-icon-button) {
@@ -447,7 +306,7 @@
 }
 
 .redux-app-root .redux-toolbar-line .toolbar-playback-button[data-playing="true"] {
-  background: var(--active-accent-fill);
+  background: var(--design-fill-selected);
 }
 
 .redux-app-root .redux-toolbar-line .toolbar-playback-button[data-playing="true"] .redux-icon {

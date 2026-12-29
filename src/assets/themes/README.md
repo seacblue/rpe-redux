@@ -116,7 +116,7 @@ The recipe controls presentation only. It selects host-owned surfaces and motion
 
 `titlebar.density` was a height rhythm control and is now ignored; the host owns the title-row height.
 
-`prefers-reduced-motion: reduce` always wins: the shared duration tokens collapse and `reset.less` disables transitions and animations regardless of the recipe. A recipe with `level: "none"` applies the same suppression without requiring an OS preference.
+A motion recipe with `level: "none"` collapses the shared duration tokens and suppresses the still-theme effects in `themeChrome.less`.
 
 ## Declarative UI
 
@@ -336,7 +336,7 @@ Theme packages follow the same untrusted-input rules as other package surfaces:
 - **Critical chrome stays.** A theme cannot hide the title bar, application menu, toolbar, or inspector, remove a host control, or change the meaning of an action. Host surface variants may present the toolbar as a left rail, the sidebar as a top bar, or the inspector in a bounded floating frame, and layout policies may reorder host parts, but every control remains present and keyboard-accessible. A layout preset can only name registered toolbar and rail entries and bounded region scales; it cannot hide the title bar or application menu, invent actions, or leave the shell bounds.
 - **Destinations do not move.** The inspector empty-state grid reuses the registered sidebar items and their labels; a theme cannot invent a button or change what an entry activates. Host surface variants only present the existing rail, toolbar, and transport entries. Placement props are bounded percentages inside a positioned surface. Region layers are decorative and never replace the host's interactive controls.
 - **No free measurements.** Panel sizes, gaps, title-row heights, and host controls stay host-owned; a theme cannot supply a selector, unit, or arbitrary CSS length. Surface recipes only choose published option names, and floating frames stay clamped inside host bounds. Placement props are bounded percentages inside a positioned surface.
-- **Accessibility wins.** The action-ink resolver enforces the 4.5:1 floor, and reduced-motion preferences override every theme animation.
+- **Accessibility wins.** The action-ink resolver enforces the 4.5:1 floor.
 
 ## Icons
 

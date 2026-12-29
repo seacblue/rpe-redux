@@ -37,15 +37,3 @@
     transform: translateX(310%);
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .redux-progress-fill {
-    transition: none;
-  }
-
-  .redux-progress[data-indeterminate="true"] .redux-progress-fill {
-    width: 100%;
-    animation: none;
-    opacity: 0.45;
-  }
-}

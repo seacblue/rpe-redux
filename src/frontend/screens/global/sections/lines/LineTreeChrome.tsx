@@ -14,6 +14,7 @@ import { Button } from "../../../../../design/components/button/Button.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { t } from "../../../../../i18n/index.ts";
 import { readTimelineNoteMarqueeColors } from "../../../editor/canvas/palette.ts";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 interface LineTreeFooterProps {
   deleteEnabled: boolean;
@@ -45,7 +46,7 @@ export function LineTreeFooter({
   );
   const multiEdit = multiEditLabel && onEditSelection;
   return (
-    <div className="line-tree-footer redux-footer-bar redux-footer-bar-compact">
+    <FooterBar variant="compact" className="line-tree-footer">
       {multiEdit && (
         <Button type="button" variant="solid" block onClick={onEditSelection}>
           <Icon name="sliders" size={14} />
@@ -66,7 +67,7 @@ export function LineTreeFooter({
         <Icon name="plus" size={14} />
         <span className="redux-button-label">{t("editorPanels.linePanel.addLine")}</span>
       </Button>
-      <div className="line-tree-footer-actions redux-footer-actions">
+      <FooterActions className="line-tree-footer-actions">
         <Button
           type="button"
           variant="outlined"
@@ -84,8 +85,8 @@ export function LineTreeFooter({
           <Icon name="trash" size={14} />
           <span className="redux-button-label">{deleteLabel}</span>
         </Button>
-      </div>
-    </div>
+      </FooterActions>
+    </FooterBar>
   );
 }
 

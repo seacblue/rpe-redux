@@ -52,6 +52,7 @@ const fontFailures = [];
 const radiusFailures = [];
 const spacingFailures = [];
 const rawButtonFailures = [];
+const uiPatternFailures = [];
 const fieldRhythmFailures = [];
 const zIndexFailures = [];
 const cssIdSelectorFailures = [];
@@ -98,6 +99,12 @@ function normalizeZIndexValue(value) {
 // colour input requires; neither is a themed surface colour.
 const colorExceptionSheets = new Set(["src/design/controls/controls.less"]);
 const colorDataModules = new Set(["src/design/components/input/colorModel.ts"]);
+const uiClassOwners = new Set([
+  "src/design/components/footer/FooterBar.tsx",
+  "src/design/components/floatingPanel/FloatingPanel.tsx",
+  "src/design/components/modal/ModalFooter.tsx",
+  "src/design/components/section/SettingsSection.tsx",
+]);
 
 /** Collect violations from every source file below a directory. */
 function visit(directory) {
@@ -232,6 +239,31 @@ function visit(directory) {
         }
       });
     }
+    if (extension === ".tsx") {
+      content.split(/\r?\n/u).forEach((line, index) => {
+        const code = stripComments(line);
+        const location = `${relativePath}:${index + 1}`;
+        if (relativePath.startsWith("src/frontend/") && /<dialog\b/u.test(code)) {
+          uiPatternFailures.push(`${location}: raw dialog (use Modal)`);
+        }
+        if (
+          /<details\b/u.test(code) &&
+          relativePath !== "src/design/components/disclosure/Disclosure.tsx"
+        ) {
+          uiPatternFailures.push(`${location}: raw details (use Disclosure)`);
+        }
+        if (
+          /\b(?:redux-footer-bar|redux-footer-bar-compact|redux-footer-actions|modal-actions|redux-floating-panel|redux-setting-group)\b/u.test(
+            code,
+          ) &&
+          !uiClassOwners.has(relativePath)
+        ) {
+          uiPatternFailures.push(
+            `${location}: raw UI pattern class (use FooterBar/FooterActions, ModalFooter, FloatingPanel, or SettingsSection)`,
+          );
+        }
+      });
+    }
     if (extension === ".ts" || extension === ".tsx") {
       content.split(/\r?\n/u).forEach((line, index) => {
         if (/\bzIndex\s*:/u.test(stripComments(line))) {
@@ -331,6 +363,13 @@ if (rawButtonFailures.length) {
   process.exitCode = 1;
 } else {
   console.log("PASS style rules: frontend actions use design buttons");
+}
+
+if (uiPatternFailures.length) {
+  console.error("UI patterns must use the shared primitives:\n" + uiPatternFailures.join("\n"));
+  process.exitCode = 1;
+} else {
+  console.log("PASS style rules: UI patterns use shared primitives");
 }
 
 if (fieldRhythmFailures.length) {

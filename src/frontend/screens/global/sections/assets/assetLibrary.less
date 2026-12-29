@@ -112,7 +112,7 @@
 // The asset tree follows the judge-line tree: one folder box per group, then
 // full-width rows under it. The root images use a synthetic Default folder.
 .asset-folder.is-selected > .asset-folder-header {
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel-header));
+  background: var(--design-fill-selected);
 }
 
 .asset-tree .asset-folder {
@@ -182,7 +182,7 @@
 
 .asset-row.is-selected {
   border-color: var(--accent);
-  background: var(--active-accent-fill);
+  background: var(--design-fill-selected);
 }
 
 .asset-row.is-missing {

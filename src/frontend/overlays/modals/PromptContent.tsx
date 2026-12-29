@@ -6,6 +6,7 @@
  */
 import { useId, type KeyboardEvent, type RefObject } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
+import { ConfirmFooter } from "../../../design/components/modal/ConfirmFooter.tsx";
 import { ChoiceList } from "../../../design/components/modal/ChoiceList.tsx";
 import { FieldRow } from "../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../design/components/input/Input.tsx";
@@ -28,18 +29,15 @@ export function PromptActions({
   destructive?: boolean;
   settle(accepted: boolean): void;
 }) {
-  const { t } = useTranslation();
   return (
-    <>
-      <Button variant="outlined" onClick={() => settle(false)}>
-        {cancelLabel ?? t("common.action.cancel")}
-      </Button>
-      {confirm && (
-        <Button variant={destructive ? "danger" : "solid"} onClick={() => settle(true)}>
-          {label ?? t("common.action.confirm")}
-        </Button>
-      )}
-    </>
+    <ConfirmFooter
+      confirm={confirm}
+      cancelLabel={cancelLabel}
+      confirmLabel={label}
+      destructive={destructive}
+      onCancel={() => settle(false)}
+      onConfirm={() => settle(true)}
+    />
   );
 }
 

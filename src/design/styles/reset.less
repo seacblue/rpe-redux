@@ -71,7 +71,7 @@ button:active:not(:disabled) {
 
 button.active,
 button[aria-pressed="true"] {
-  background: var(--active-accent-fill);
+  background: var(--design-fill-selected);
   color: var(--active-accent);
 }
 
@@ -154,13 +154,4 @@ h2 {
   margin: 0;
   font-size: var(--type-title);
   font-weight: 400;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .redux-app-root *,
-  .redux-app-root *::before,
-  .redux-app-root *::after {
-    transition: none;
-    animation: none;
-  }
 }

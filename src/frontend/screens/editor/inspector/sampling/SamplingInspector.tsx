@@ -42,6 +42,7 @@ import {
   setSamplingCurve,
 } from "../../sampling/samplingSession.ts";
 import { resolveCurveValues } from "../../sampling/samplingCurveModel.ts";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 const EMPTY_BINDINGS: readonly never[] = [];
 
@@ -367,8 +368,8 @@ export function SamplingInspector() {
         easingRangeEnabled={() => easingRangeEnabled}
       />
 
-      <div className="sampling-actions redux-footer-bar">
-        <div className="redux-footer-actions">
+      <FooterBar className="sampling-actions">
+        <FooterActions>
           <Button
             type="button"
             variant="outlined"
@@ -388,8 +389,8 @@ export function SamplingInspector() {
           >
             {t("editorPanels.sampling.confirm")}
           </Button>
-        </div>
-      </div>
+        </FooterActions>
+      </FooterBar>
     </>
   );
 }

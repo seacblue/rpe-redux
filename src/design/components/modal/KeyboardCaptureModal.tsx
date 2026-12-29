@@ -8,14 +8,15 @@
  */
 import { useEffect, useRef, type HTMLAttributes, type ReactNode } from "react";
 import { Modal } from "./Modal.tsx";
+import type { ModalFooterLayout } from "./ModalFooter.tsx";
 
 export interface KeyboardCaptureModalProps {
   open: boolean;
   title: string;
   children: ReactNode;
   actions: ReactNode;
-  /** Extra class on the footer action row. */
-  actionsClassName?: string;
+  /** Footer arrangement; `inline` keeps short answer rows on one line. */
+  footerLayout?: ModalFooterLayout;
   /** Extra attributes on the footer action row, for stable data hooks. */
   actionsProps?: Omit<HTMLAttributes<HTMLDivElement>, "className" | "children"> &
     Partial<Record<`data-${string}`, string>>;
@@ -28,7 +29,7 @@ export function KeyboardCaptureModal({
   title,
   children,
   actions,
-  actionsClassName,
+  footerLayout,
   actionsProps,
   onCancel,
 }: KeyboardCaptureModalProps) {
@@ -49,7 +50,7 @@ export function KeyboardCaptureModal({
       label={title}
       className="redux-keyboard-capture"
       actions={actions}
-      actionsClassName={actionsClassName}
+      footerLayout={footerLayout}
       actionsProps={actionsProps}
     >
       <div ref={focusRef} className="redux-keyboard-capture-body" tabIndex={-1}>

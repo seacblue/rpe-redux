@@ -13,6 +13,7 @@ import { AsyncImage } from "../../../../design/components/image/AsyncImage.tsx";
 import { Icon } from "../../../../design/components/icon/Icon.tsx";
 import { Spinner } from "../../../../design/components/spinner/Spinner.tsx";
 import { useTranslation } from "../../../../i18n/react.ts";
+import { fallbackLabel } from "../../../../design/patterns/fallbackLabel.ts";
 import { toBlobPart } from "../../../../core/utils/bytes.ts";
 
 /** Which media card a picker updates. */
@@ -79,7 +80,6 @@ export function MediaFields({
           aria-busy={busy === "background"}
           aria-invalid={Boolean(errors?.background)}
           disabled={disabled || busy === "background"}
-          data-tip-title={t("editorPanels.metadata.selectBackground")}
           onClick={() => onPick("background")}
         >
           <AsyncImage
@@ -98,7 +98,7 @@ export function MediaFields({
           <div className="metadata-resource-copy">
             <span className="metadata-resource-label">{t("editorPanels.metadata.background")}</span>
             <strong className={backgroundName ? "" : "is-empty"}>
-              {backgroundName || t("editorPanels.metadata.notSelected")}
+              {backgroundName || fallbackLabel(t("editorPanels.metadata.notSelected"))}
             </strong>
             {errors?.background && (
               <small className="metadata-resource-error" role="alert">
@@ -110,6 +110,7 @@ export function MediaFields({
             icon="open"
             size={18}
             label={t("editorPanels.metadata.selectBackground")}
+            tooltip={false}
             className="metadata-resource-pick"
             disabled={disabled || anyBusy}
             onClick={() => onPick("background")}
@@ -125,7 +126,7 @@ export function MediaFields({
           <div className="metadata-resource-copy">
             <span className="metadata-resource-label">{t("editorPanels.metadata.audioTrack")}</span>
             <strong className={songName ? "" : "is-empty"}>
-              {songName || t("editorPanels.metadata.notSelected")}
+              {songName || fallbackLabel(t("editorPanels.metadata.notSelected"))}
             </strong>
             {errors?.song && (
               <small className="metadata-resource-error" role="alert">
@@ -137,6 +138,7 @@ export function MediaFields({
             icon="open"
             size={18}
             label={t("editorPanels.metadata.selectAudio")}
+            tooltip={false}
             className="metadata-resource-pick"
             disabled={disabled || anyBusy}
             onClick={() => onPick("song")}

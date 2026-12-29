@@ -42,6 +42,7 @@ import { isDesktop } from "../../../core/platform/environment.ts";
 import { mediaType } from "../../../core/media/mime.ts";
 import { toBlobPart } from "../../../core/utils/bytes.ts";
 import { openExternalUrl } from "../../../core/platform/desktop/openExternal.ts";
+import { fallbackLabel } from "../../../design/patterns/fallbackLabel.ts";
 import { showToast } from "../../../design/patterns/ToastHost.tsx";
 import { errorMessage } from "../../../core/utils/errors.ts";
 
@@ -358,7 +359,7 @@ export function SettingControl({
       return (
         <span className="redux-setting-file">
           <span className="redux-setting-current">
-            {textValue.split("/").at(-1) || t("settings.control.file.none")}
+            {textValue.split("/").at(-1) || fallbackLabel(t("settings.control.file.none"))}
           </span>
           <span className="redux-setting-file-actions">
             <Button

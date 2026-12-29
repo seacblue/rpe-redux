@@ -19,6 +19,7 @@ import {
 import { resolveExtensionText } from "../../../../core/scripts/i18n.ts";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { Card } from "../../../../design/components/card/Card.tsx";
+import { Disclosure } from "../../../../design/components/disclosure/Disclosure.tsx";
 import { InlineAlert } from "../../../../design/components/alert/InlineAlert.tsx";
 import { reportValidationIssues } from "../../../../design/patterns/validationFeedback.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
@@ -286,12 +287,13 @@ function ExtensionCard({
               </h3>
               <div className="redux-extension-review-files">
                 {review.files.map((file) => (
-                  <details className="redux-extension-review-file" key={file.path}>
-                    <summary>
-                      {file.path} ({file.bytes} B, {file.hash.slice(0, 12)})
-                    </summary>
+                  <Disclosure
+                    className="redux-extension-review-file"
+                    key={file.path}
+                    summary={`${file.path} (${file.bytes} B, ${file.hash.slice(0, 12)})`}
+                  >
                     <pre className="redux-extension-review-source">{file.text}</pre>
-                  </details>
+                  </Disclosure>
                 ))}
               </div>
             </>
@@ -327,10 +329,12 @@ function ExtensionCard({
         </div>
       )}
       {extension.recentErrors.length > 0 && (
-        <details className="redux-extension-review">
-          <summary>{t("settings.extensions.error.recentFailures")}</summary>
+        <Disclosure
+          className="redux-extension-review"
+          summary={t("settings.extensions.error.recentFailures")}
+        >
           <pre className="redux-extension-review-log">{extension.recentErrors.join("\n")}</pre>
-        </details>
+        </Disclosure>
       )}
     </Card>
   );

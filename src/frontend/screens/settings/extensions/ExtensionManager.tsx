@@ -26,6 +26,8 @@ import {
   subscribePendingLocalPackage,
   takePendingLocalPackage,
 } from "../settingsWindowController.ts";
+import { FooterActions, FooterBar } from "../../../../design/components/footer/FooterBar.tsx";
+import { SettingsSection } from "../../../../design/components/section/SettingsSection.tsx";
 
 /** Map the active safe-mode reason onto its localized explanation key. */
 function safeModeReasonKey(reason: ExtensionSafeModeReason): MessageKey {
@@ -126,7 +128,7 @@ export function ExtensionManager({ active, getSettingControl }: SettingsPageCont
   };
 
   return (
-    <section className="redux-setting-group redux-extension-manager">
+    <SettingsSection className="redux-extension-manager">
       {startup.safeMode && (
         <InlineAlert className="extension-safe-mode">
           <span>
@@ -148,8 +150,8 @@ export function ExtensionManager({ active, getSettingControl }: SettingsPageCont
       <ExtensionListView
         disclaimerControl={() => getSettingControl?.("extensions-disclaimer-accepted") ?? null}
       />
-      <div className="redux-footer-bar">
-        <div className="redux-footer-actions">
+      <FooterBar>
+        <FooterActions>
           <Button
             variant="outlined"
             disabled={startup.safeMode || zipPickerBusy}
@@ -167,8 +169,8 @@ export function ExtensionManager({ active, getSettingControl }: SettingsPageCont
           >
             {t("settings.extensions.install.github")}
           </Button>
-        </div>
-      </div>
+        </FooterActions>
+      </FooterBar>
       {installOpen && (
         <ExtensionInstallDialog
           {...(reviewPath ? { initialLocalPath: reviewPath } : {})}
@@ -180,7 +182,7 @@ export function ExtensionManager({ active, getSettingControl }: SettingsPageCont
           }}
         />
       )}
-    </section>
+    </SettingsSection>
   );
 }
 

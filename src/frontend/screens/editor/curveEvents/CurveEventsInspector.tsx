@@ -39,6 +39,7 @@ import {
   type CurveEditMode,
 } from "./store.ts";
 import { errorMessage } from "../../../../core/utils/errors.ts";
+import { FooterActions, FooterBar } from "../../../../design/components/footer/FooterBar.tsx";
 
 const MODE_OPTIONS = [
   { value: "draw", label: "editorPanels.curvePreview.mode.draw" },
@@ -579,8 +580,8 @@ export function CurveEventsInspector() {
             )}
           />
         </section>
-        <div className="curve-actions redux-footer-bar">
-          <div className="redux-footer-actions">
+        <FooterBar className="curve-actions">
+          <FooterActions>
             <Button
               type="button"
               variant="solid"
@@ -592,8 +593,8 @@ export function CurveEventsInspector() {
             >
               {t("editorPanels.curvePreview.generateCurve")}
             </Button>
-          </div>
-        </div>
+          </FooterActions>
+        </FooterBar>
       </div>
       {active && equationEditorAxis ? (
         <EquationEditorModal

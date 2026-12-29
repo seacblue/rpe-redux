@@ -154,10 +154,14 @@
 }
 
 .macro-recorder-step:hover,
-.macro-recorder-step:focus-visible,
-.macro-recorder-step.is-selected {
+.macro-recorder-step:focus-visible {
   border-color: var(--accent);
   background: var(--surface-hover);
+}
+
+.macro-recorder-step.is-selected {
+  border-color: var(--accent);
+  background: var(--design-fill-selected);
 }
 
 .macro-recorder-step-index {
@@ -283,11 +287,5 @@
   }
   to {
     opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .macro-recorder-status.is-recording::before {
-    animation: none;
   }
 }

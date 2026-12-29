@@ -20,6 +20,7 @@ import {
   type TrajectoryPresetsViewProps,
 } from "./TrajectoryPresetsView.tsx";
 import type { TrajectoryOptionBag } from "./trajectoryPanelControls.ts";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 /** Props the trajectory pane model supplies to its view. */
 export interface TrajectoryPanelViewProps {
@@ -162,8 +163,8 @@ export function TrajectoryPanelView({
         </p>
         <TrajectoryPresetsView {...presets} />
       </div>
-      <div className="trajectory-footer redux-footer-bar">
-        <div className="redux-footer-actions">
+      <FooterBar className="trajectory-footer">
+        <FooterActions>
           <Button
             type="button"
             variant="outlined"
@@ -184,8 +185,8 @@ export function TrajectoryPanelView({
               ? t("editorPanels.trajectory.applyEdit")
               : t("editorPanels.trajectory.applyCreate")}
           </Button>
-        </div>
-      </div>
+        </FooterActions>
+      </FooterBar>
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
+import { FloatingSurface } from "../../../../../design/components/floatingPanel/FloatingSurface.tsx";
 import {
   MenuItem,
   MenuSeparator,
@@ -82,7 +83,13 @@ export function MemberActionsMenu({ memberName, onChangeAccess, onKick }: Member
       </span>
       {open && portalHost
         ? createPortal(
-            <div ref={panel} className="collab-member-menu" data-placement={side} style={style}>
+            <FloatingSurface
+              ref={panel}
+              variant="menu"
+              placement={side}
+              className="collab-member-menu"
+              style={style}
+            >
               <MenuSurface label={t("workspace.collaboration.memberActions", { name: memberName })}>
                 <MenuItem
                   icon={<Icon name="shield" size={14} />}
@@ -97,7 +104,7 @@ export function MemberActionsMenu({ memberName, onChangeAccess, onKick }: Member
                   onClick={() => run(onKick)}
                 />
               </MenuSurface>
-            </div>,
+            </FloatingSurface>,
             portalHost,
           )
         : null}

@@ -33,6 +33,7 @@ import type {
   AssetViewFolder,
   AssetViewKind,
 } from "./model.ts";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 function assetLabel(name: string): string {
   return name.split("/").at(-1) ?? name;
@@ -440,12 +441,12 @@ export function AssetLibraryView({
           </div>
         </div>
       )}
-      <div className="asset-tree-footer redux-footer-bar redux-footer-bar-compact">
+      <FooterBar variant="compact" className="asset-tree-footer">
         <Button type="button" variant="solid" block onClick={onAdd}>
           <Icon name="plus" size={14} />
           <span className="redux-button-label">{t("editorPanels.assetLibrary.addImages")}</span>
         </Button>
-        <div className="asset-tree-footer-actions redux-footer-actions">
+        <FooterActions className="asset-tree-footer-actions">
           <Button type="button" variant="outlined" onClick={() => onCreateFolder()}>
             <Icon name="plus" size={14} />
             <span className="redux-button-label">
@@ -470,8 +471,8 @@ export function AssetLibraryView({
               <span className="redux-button-label">{deleteLabel}</span>
             </Button>
           )}
-        </div>
-      </div>
+        </FooterActions>
+      </FooterBar>
     </div>
   );
   const detailsFace = selected && (

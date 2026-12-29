@@ -16,6 +16,7 @@ import {
 import { aiServiceOrigin } from "../../../../../core/global/documentStore/client.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
+import { Disclosure } from "../../../../../design/components/disclosure/Disclosure.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 
 interface McpCallRecord {
@@ -255,31 +256,38 @@ export function McpCallLogPanel() {
           </div>
           <div className="redux-ai-calls-list">
             {pageCalls.map((call) => (
-              <details className="redux-ai-call" key={call.id} data-status={call.status}>
-                <summary className="redux-ai-call-summary">
-                  <span className="redux-ai-call-time">{formatClock(Date.parse(call.at))}</span>
-                  <span className="redux-ai-call-name">
-                    {call.method}
-                    {call.target ? ` · ${call.target}` : ""}
-                  </span>
-                  <span className="redux-ai-call-status">
-                    {call.status === "pending"
-                      ? t("workspace.ai.calls.statusPending")
-                      : call.status === "error"
-                        ? t("workspace.ai.calls.statusError")
-                        : t("workspace.ai.calls.statusOk")}
-                  </span>
-                  <span className="redux-ai-call-duration">
-                    {call.status === "pending" ? "…" : formatDuration(call.durationMs)}
-                  </span>
-                </summary>
+              <Disclosure
+                className="redux-ai-call"
+                key={call.id}
+                data-status={call.status}
+                summaryClassName="redux-ai-call-summary"
+                summary={
+                  <>
+                    <span className="redux-ai-call-time">{formatClock(Date.parse(call.at))}</span>
+                    <span className="redux-ai-call-name">
+                      {call.method}
+                      {call.target ? ` · ${call.target}` : ""}
+                    </span>
+                    <span className="redux-ai-call-status">
+                      {call.status === "pending"
+                        ? t("workspace.ai.calls.statusPending")
+                        : call.status === "error"
+                          ? t("workspace.ai.calls.statusError")
+                          : t("workspace.ai.calls.statusOk")}
+                    </span>
+                    <span className="redux-ai-call-duration">
+                      {call.status === "pending" ? "…" : formatDuration(call.durationMs)}
+                    </span>
+                  </>
+                }
+              >
                 <div className="redux-ai-call-detail">
                   <span>{t("workspace.ai.calls.request")}</span>
                   <pre>{call.request || "—"}</pre>
                   <span>{t("workspace.ai.calls.response")}</span>
                   <pre>{call.response || "—"}</pre>
                 </div>
-              </details>
+              </Disclosure>
             ))}
           </div>
           <div className="redux-ai-calls-pagination">

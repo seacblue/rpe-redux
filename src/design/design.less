@@ -37,7 +37,10 @@
   --design-ink-quiet: var(--foreground-muted);
   --design-ink-faint: color-mix(in oklab, var(--foreground-muted) 62%, transparent);
   --design-fill-hover: var(--surface-hover);
-  --design-fill-pressed: color-mix(in oklab, var(--foreground) 12%, transparent);
+  // A press is a short neutral surface answer, not a layout movement, so dense
+  // rows do not jump under the pointer.
+  --design-fill-pressed: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --design-fill-selected: color-mix(in oklab, var(--foreground) 5%, transparent);
   --design-fill-urgent: var(--danger);
   --design-chip-surface: color-mix(in oklab, var(--foreground) 9%, transparent);
   --design-overlay-scrim: var(--scrim);
@@ -49,6 +52,12 @@
   // multipliers are authored here, not in a package: a package can choose a
   // speed preset, but it cannot write an arbitrary duration.
   --design-dur-tint: calc(140ms * var(--chrome-motion-speed, 1) * var(--chrome-motion-level, 1));
+  --design-dur-icon-pop: calc(
+    320ms * var(--chrome-motion-speed, 1) * var(--chrome-motion-level, 1)
+  );
+  --design-dur-icon-spin: calc(
+    420ms * var(--chrome-motion-speed, 1) * var(--chrome-motion-level, 1)
+  );
   --design-dur-overlay: calc(180ms * var(--chrome-motion-speed, 1) * var(--chrome-motion-level, 1));
   --design-dur-search: calc(260ms * var(--chrome-motion-speed, 1) * var(--chrome-motion-level, 1));
   // Entering surfaces may take a little longer than leaving them. The exit is
@@ -81,8 +90,7 @@
   --design-ease-bounce: cubic-bezier(0.2, 1.6, 0.4, 1);
   --design-action-transition:
     background-color var(--design-dur-tint) ease, border-color var(--design-dur-tint) ease,
-    color var(--design-dur-tint) ease, box-shadow var(--design-dur-tint) ease,
-    transform var(--design-dur-tint) var(--design-ease-spring);
+    color var(--design-dur-tint) ease, box-shadow var(--design-dur-tint) ease;
 }
 
 // ---------------------------------------------------------------- mixins
@@ -141,10 +149,11 @@
   --design-space-7: var(--space-7);
 }
 
-// One selected answer for rows, segments, and toggles. A solid accent surface
-// stays reserved for the single primary action on a screen.
+// One selected answer for rows, segments, and toggles. The surface stays
+// neutral; accent ink carries the selection and solid surfaces stay reserved
+// for the single primary action on a screen.
 .selected-surface() {
-  background: var(--active-accent-fill);
+  background: var(--design-fill-selected);
   color: var(--active-accent);
 }
 
@@ -163,8 +172,8 @@
   white-space: nowrap;
 }
 
-// One action surface: no border, and a fill that only appears while the pointer
-// is on the control (or it is held, or toggled on).
+// One action surface: no border, and a neutral fill while the pointer is on the
+// control, it is held, or a text action is toggled on.
 .action-surface() {
   position: relative;
   min-height: var(--design-control-height);
@@ -177,7 +186,7 @@
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled):not([aria-pressed="true"]):not(.active) {
     background: var(--design-fill-hover);
   }
 
@@ -188,25 +197,11 @@
   &[aria-pressed="true"],
   &.active {
     color: var(--active-accent);
-    background: var(--active-accent-fill);
+    background: var(--design-fill-selected);
   }
 
   &:disabled {
     color: var(--foreground-muted);
     background: transparent;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --design-dur-tint: 1ms;
-    --design-dur-overlay: 1ms;
-    --design-dur-search: 1ms;
-    --design-dur-enter: 1ms;
-    --design-dur-exit: 1ms;
-    --design-dur-disclosure: 1ms;
-    --design-delay-disclosure-hide: 1ms;
-    --design-dur-disclosure-hide: 1ms;
-    --design-dur-press: 1ms;
   }
 }

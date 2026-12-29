@@ -10,6 +10,7 @@ import type { SettingsSearchPathEntry } from "./settingsCatalog.ts";
 import type { SettingDefinition, SettingValue } from "../../../core/settings/types.ts";
 import { FieldRow } from "../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../design/components/field/FieldRows.tsx";
+import { SettingsSection } from "../../../design/components/section/SettingsSection.tsx";
 import { SettingControl } from "./SettingControl.tsx";
 import { SettingReset } from "./SettingReset.tsx";
 import { settingControlFor, settingGroupColumnsFor } from "./settingsContributions.ts";
@@ -242,7 +243,7 @@ export function SettingsFields({
         const groupKey = group.title || group.entries[0]?.group;
         const Columns = groupKey ? settingGroupColumnsFor(groupKey) : null;
         return (
-          <div className="redux-setting-group" key={group.id}>
+          <SettingsSection key={group.id}>
             {group.entries.some(shown) && (
               <>
                 {searching
@@ -300,7 +301,7 @@ export function SettingsFields({
                 );
               })}
             </FieldRows>
-          </div>
+          </SettingsSection>
         );
       })}
     </>

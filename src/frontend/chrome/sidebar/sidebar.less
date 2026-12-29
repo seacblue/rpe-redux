@@ -10,9 +10,6 @@
 
 .sidebar {
   --sidebar-peek-width: var(--theme-sidebar-width, var(--layout-sidebar-width, 56px));
-  // The scrollbar is an overlay thumb painted in the rail's trailing inset, so
-  // its width never takes room from the centred icon column.
-  --sidebar-scrollbar-width: calc(4px * var(--ui-scale));
   // The collapsed rail clips the content column to its padded inner width: what
   // the peek state actually shows, and therefore the width the icon slot must
   // fill to sit on the rail's centre line.
@@ -71,8 +68,8 @@
   flex-direction: column;
   gap: var(--sidebar-item-gap);
   padding: 0;
-  // Hide the native track entirely; the sibling overlay thumb mirrors the
-  // scroll position without reserving width or shifting any centred row.
+  // The rail has no visible scrollbar. Overflow remains reachable through the
+  // shared edge chevrons and normal wheel or touch scrolling.
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior-y: contain;
@@ -88,7 +85,7 @@
 
 // Match the toolbar's edge treatment: the content itself fades behind the
 // affordance, and the chevron only appears while more rows are hidden beyond
-// that edge. The overlay thumb remains anchored to this scroll viewport.
+// that edge.
 .sidebar-scroll-area > .sidebar-content {
   --sidebar-scroll-fade: calc(40px * var(--ui-scale, 1));
 }
@@ -236,37 +233,6 @@
   visibility: hidden;
 }
 
-.redux-sidebar-scroll-thumb {
-  position: absolute;
-  z-index: var(--z-content-overlay);
-  top: 0;
-  // The scroll area stops at the padded content edge. Pull the overlay thumb
-  // out across that trailing padding so it hugs the rail's outer edge without
-  // taking width from the scroll content or moving the centred buttons.
-  right: calc(2px * var(--ui-scale, 1) - var(--space-1-5));
-  width: var(--sidebar-scrollbar-width);
-  min-height: 28px;
-  border-radius: var(--radius-panel);
-  background: color-mix(in srgb, var(--foreground-muted) 46%, transparent);
-  opacity: 0;
-  pointer-events: none;
-  cursor: var(--app-cursor-pointer);
-  touch-action: none;
-  transition:
-    opacity var(--design-dur-tint) ease,
-    background-color var(--design-dur-tint) ease;
-}
-
-.redux-sidebar-scroll-thumb[data-visible="true"] {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.redux-sidebar-scroll-thumb:hover,
-.redux-sidebar-scroll-thumb[data-dragging="true"] {
-  background: color-mix(in srgb, var(--foreground-muted) 72%, transparent);
-}
-
 .sidebar-content > .sidebar-item {
   position: relative;
   flex: none;
@@ -280,6 +246,31 @@
   width: var(--sidebar-rail-slot);
   max-width: 100%;
   margin-inline: auto;
+}
+
+// Selected rows carry the same short accent bar as the settings navigation,
+// aligned to the rail's docked edge rather than painted inside the icon pill.
+.sidebar-content > .sidebar-item::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  right: calc((var(--sidebar-rail-slot) - var(--sidebar-peek-content-width)) / 2);
+  width: 2px;
+  height: 18px;
+  border-radius: var(--design-radius-micro);
+  background: var(--accent);
+  opacity: 0;
+  transform: translateY(-50%);
+  pointer-events: none;
+  transition: opacity var(--design-dur-tint) ease;
+}
+
+.sidebar-content
+  > .sidebar-item:has(
+    > .redux-rail-item:is(.is-selected, [aria-pressed="true"], [aria-current="page"])
+  )::after {
+  opacity: 1;
 }
 
 .redux-sidebar-badge {
@@ -366,7 +357,7 @@
 .redux-app-root
   .sidebar
   .redux-rail-item:is(.is-selected, [aria-pressed="true"], [aria-current="page"])::before {
-  background: var(--active-accent-fill);
+  background: var(--design-fill-selected);
 }
 
 .redux-app-root
@@ -448,10 +439,4 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .audio-volume-console {
-    transition: none;
-  }
 }

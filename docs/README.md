@@ -16,13 +16,14 @@ The generated public documentation is sourced from [`docs-sdk/`](../docs-sdk/) a
 - [Desktop runtime](desktop.md) — Tauri packaging, sidecars, updates, and deployment.
 - [Compatibility](compatibility.md) — chart formats, PEZ packages, and bundled resources.
 - [Keyboard](keyboard.md) — default bindings and editing behavior.
+- [Frontend UI contract](frontend-ui-contract.md) — mandatory patterns for settings, Inspector, modals, footers, floating panels, anchored surfaces, menus, and submenus; Chinese companion: [frontend-ui-contract-zh.md](frontend-ui-contract-zh.md).
 
 ## Extension implementation
 
 - [Extensions](extensions.md) — package model, capabilities, and host boundary.
 - [Extension quickstart](extensions-quickstart.md) — the smallest installable package.
 
-Internal contract documents use English only. The public Extension pages and their Chinese locale live in [`docs-sdk/`](../docs-sdk/).
+Internal contract documents use English as the canonical version; Chinese companions use the `-zh.md` suffix. The public Extension pages and their Chinese locale live in [`docs-sdk/`](../docs-sdk/).
 
 ## Repository-level guidance
 

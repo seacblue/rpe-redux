@@ -131,7 +131,7 @@ dialog.redux-keyboard-capture {
 
 // A prompt with three short answers keeps them on one decision row. The answers
 // share the available width instead of wrapping onto a second line.
-.modal-actions.modal-actions-inline {
+.modal-actions[data-layout="inline"] {
   flex-wrap: nowrap;
 
   > .redux-button {
@@ -217,14 +217,5 @@ dialog[data-redux-modal="true"] {
     @starting-style {
       transform: translateY(5px);
     }
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  dialog::backdrop {
-    backdrop-filter: none;
-  }
-  .redux-app-root dialog[data-redux-modal] {
-    transition: none;
   }
 }

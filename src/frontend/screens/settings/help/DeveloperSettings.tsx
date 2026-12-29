@@ -32,6 +32,7 @@ import {
   togglePerformanceHud,
 } from "../../../overlays/performance/performanceHud.ts";
 import { errorMessage } from "../../../../core/utils/errors.ts";
+import { SettingsSection } from "../../../../design/components/section/SettingsSection.tsx";
 
 /** Subscribe to both gates that decide why the developer section is open. */
 function subscribeDeveloperSource(listener: () => void): () => void {
@@ -264,11 +265,11 @@ export function DeveloperSettings({ theme }: SettingsPageContext) {
   };
 
   return (
-    <section
-      className="redux-setting-group redux-developer-settings"
-      aria-labelledby={developerTitleId}
+    <SettingsSection
+      className="redux-developer-settings"
+      title={t("settings.help.developer.title")}
+      headingId={developerTitleId}
     >
-      <h3 id={developerTitleId}>{t("settings.help.developer.title")}</h3>
       <FieldRow
         className="redux-setting"
         data-control="toggle"
@@ -351,7 +352,7 @@ export function DeveloperSettings({ theme }: SettingsPageContext) {
           </Button>
         </div>
       </section>
-    </section>
+    </SettingsSection>
   );
 }
 

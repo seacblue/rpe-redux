@@ -261,7 +261,6 @@ export function requestActionChoice<T extends string>(
   options: PromptMessage & {
     entries: readonly ActionChoice<T>[];
     cancelValue: T;
-    actionsClassName?: string;
     signal?: AbortSignal;
   },
 ): Promise<T> {
@@ -291,7 +290,6 @@ export function requestActionChoice<T extends string>(
       role: "alertdialog",
       onClose: () => settle(options.cancelValue),
       priority: options.priority,
-      actionsClassName: options.actionsClassName,
       actions: createElement(ActionChoiceActions, {
         choices: options.entries,
         choose: settle,
@@ -305,8 +303,6 @@ export function requestChoice<T>(
   options: PromptMessage & {
     entries: readonly T[];
     label(entry: T): string;
-    /** Extra class for the footer when its answers must stay on one row. */
-    actionsClassName?: string;
   },
 ): Promise<T | null> {
   return new Promise((resolve) => {
@@ -324,7 +320,6 @@ export function requestChoice<T>(
       label: options.title,
       description: description(options),
       className: "redux-prompt-dialog",
-      actionsClassName: options.actionsClassName,
       onClose: () => settle(),
       actions: createElement(ChoiceActions, {
         labels: options.entries.map(options.label),

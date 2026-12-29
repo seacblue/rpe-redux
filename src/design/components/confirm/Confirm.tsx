@@ -6,9 +6,8 @@
  * action only when the caller says the operation discards work.
  */
 import type { ReactNode } from "react";
-import { Button } from "../button/Button.tsx";
 import { Modal } from "../modal/Modal.tsx";
-import { useTranslation } from "../../../i18n/react.ts";
+import { ConfirmFooter } from "../modal/ConfirmFooter.tsx";
 
 export interface ConfirmProps {
   open: boolean;
@@ -47,7 +46,6 @@ export function Confirm({
   priority,
   className,
 }: ConfirmProps) {
-  const { t } = useTranslation();
   return (
     <Modal
       open={open}
@@ -64,14 +62,13 @@ export function Confirm({
       role="alertdialog"
       className={`redux-confirm ${className ?? ""}`}
       actions={
-        <>
-          <Button variant="outlined" onClick={onCancel}>
-            {cancelLabel ?? t("common.action.cancel")}
-          </Button>
-          <Button variant={destructive ? "danger" : "solid"} onClick={onConfirm}>
-            {confirmLabel ?? t("common.action.confirm")}
-          </Button>
-        </>
+        <ConfirmFooter
+          cancelLabel={cancelLabel}
+          confirmLabel={confirmLabel}
+          destructive={destructive}
+          onCancel={onCancel}
+          onConfirm={onConfirm}
+        />
       }
     >
       {children}

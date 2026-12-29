@@ -1077,13 +1077,6 @@ export function ScriptBlockEditor({
       window.clearTimeout(closeFallbackTimerRef.current);
       closeFallbackTimerRef.current = null;
     }
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-    if (prefersReducedMotion) {
-      closePanel();
-      return;
-    }
     setEditorClosing(true);
     setActiveExpressionEditor(null);
     closeFallbackTimerRef.current = window.setTimeout(() => {

@@ -18,6 +18,10 @@ import {
   isShiftLeftPointer,
   isShiftTimelineSelectionEndpoint,
 } from "../../timeline/selection/selectionGestureCompletion.ts";
+import { stageWheelAction } from "../../timeline/interaction/stageWheelOwnership.ts";
+import { curvePreviewMode } from "../../../curveEvents/mode.ts";
+import { samplingActive } from "../../../sampling/samplingSession.ts";
+import { freeCameraState } from "../../stage/freeCamera/freeCamera.ts";
 
 /** Capture a pointer without letting an already-cancelled browser pointer abort routing. */
 function capturePointer(stage: HTMLElement, pointerId: number): void {
@@ -59,6 +63,32 @@ function timelineArea(target: EventTarget | null, timeline: Timeline): "notes" |
     return "events";
   }
   return null;
+}
+
+/**
+ * Whether a target inside the stage already has its own wheel owner.
+ *
+ * A scroll container between the pointer target and the stage owns the
+ * gesture, including sampling's floating editor body. Form controls keep their
+ * native wheel behavior (text scrolling/number stepping) instead of seeking the
+ * timeline.
+ */
+function ownsWheelGesture(target: Element, stage: HTMLElement, event: WheelEvent): boolean {
+  if (
+    target.closest("input, textarea, select, [contenteditable='true'], [role='slider']") !== null
+  ) {
+    return true;
+  }
+  const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+  for (let element = target as HTMLElement | null; element && element !== stage;) {
+    const style = getComputedStyle(element);
+    const overflow = horizontal ? style.overflowX : style.overflowY;
+    if (overflow === "auto" || overflow === "scroll" || overflow === "overlay") {
+      return true;
+    }
+    element = element.parentElement;
+  }
+  return false;
 }
 
 /** Attach the workspace input router to the window capture phase. */
@@ -245,7 +275,31 @@ export function attachWorkspaceInputDispatcher(
     window,
     "wheel",
     (event: WheelEvent) => {
-      if (event.target === timeline.notesCanvas || event.target === timeline.eventsCanvas) {
+      if (
+        event.defaultPrevented ||
+        !(event.target instanceof Element) ||
+        event.target === timeline.notesCanvas ||
+        event.target === timeline.eventsCanvas
+      ) {
+        return;
+      }
+      // Only the stage owns timeline wheel commands. Inspector panes, the
+      // sidebar, the toolbar, dialogs, and settings are independent scroll
+      // surfaces and must never seek the timeline behind them.
+      if (!stage.contains(event.target)) {
+        return;
+      }
+      // Camera and sampling surfaces own the stage gesture while visible. A
+      // scrollable editor or form control inside the stage owns it locally.
+      if (
+        stageWheelAction({
+          freeCamera: freeCameraState.get().active,
+          curvePreview: curvePreviewMode.get(),
+          sampling: samplingActive(),
+          defaultPrevented: event.defaultPrevented,
+        }) !== "timeline" ||
+        ownsWheelGesture(event.target, stage, event)
+      ) {
         return;
       }
       wheelHandler?.(event);

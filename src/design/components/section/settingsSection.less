@@ -1,0 +1,23 @@
+// Settings group rhythm and compact heading. Settings pages compose
+// `SettingsSection`; the settings window owns page chrome and the field grid.
+
+.redux-setting-group {
+  width: 100%;
+  margin: var(--space-5) 0;
+}
+
+.redux-setting-group > h3 {
+  .redux-compact-section-heading();
+}
+
+:is(.redux-setting-group > h3)::after {
+  .redux-compact-section-heading-rule();
+  left: var(--space-3);
+}
+
+.redux-setting-description {
+  max-width: 720px;
+  margin: 0 0 var(--space-3);
+  color: var(--foreground-muted);
+  line-height: var(--line-body);
+}

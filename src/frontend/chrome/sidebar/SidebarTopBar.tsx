@@ -26,6 +26,7 @@ import { useTranslation } from "../../../i18n/react.ts";
 import { readFloatingHost } from "../../overlays/floatingHost.ts";
 import type { ResolvedSidebarSurface } from "../../platform/themeSurfaces.ts";
 import type { DrawerState } from "../drawer/drawerPanes.ts";
+import { bindSmoothWheelScroll } from "../smoothWheelScroll.ts";
 import type {
   SidebarNavigationDivider,
   SidebarNavigationEntry,
@@ -364,17 +365,7 @@ export function SidebarTopBarNav({
     if (!list) {
       return undefined;
     }
-    const onWheel = (event: WheelEvent) => {
-      if (
-        Math.abs(event.deltaY) <= Math.abs(event.deltaX) ||
-        list.scrollWidth <= list.clientWidth
-      ) {
-        return;
-      }
-      event.preventDefault();
-      list.scrollLeft += event.deltaY;
-    };
-    list.addEventListener("wheel", onWheel, { passive: false });
+    const stopWheel = bindSmoothWheelScroll(list, "x");
     list.addEventListener("scroll", updateScroll, { passive: true });
     const resizeObserver = new ResizeObserver(updateScroll);
     resizeObserver.observe(list);
@@ -382,7 +373,7 @@ export function SidebarTopBarNav({
     mutationObserver.observe(list, { childList: true, subtree: true, characterData: true });
     updateScroll();
     return () => {
-      list.removeEventListener("wheel", onWheel);
+      stopWheel();
       list.removeEventListener("scroll", updateScroll);
       resizeObserver.disconnect();
       mutationObserver.disconnect();

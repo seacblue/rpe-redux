@@ -34,6 +34,7 @@ import { MODAL_STACK_EVENT } from "../../../core/shell/shellEventNames.ts";
 import { closeControlPopup, getPopup } from "../../controls/controlActions.ts";
 import { useTranslation } from "../../../i18n/react.ts";
 import { IconButton } from "../button/IconButton.tsx";
+import { ModalFooter, type ModalFooterLayout } from "./ModalFooter.tsx";
 
 export interface ModalScrimSnapshot {
   state: "open" | "closing";
@@ -291,11 +292,10 @@ function closeModal(dialog: HTMLDialogElement, value?: string) {
     setModalScrimSnapshot({ state: "closing", layer: 0 });
   }
   const state = installedState(dialog);
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const configured = Number.parseFloat(
     getComputedStyle(dialog).getPropertyValue("--design-dur-exit"),
   );
-  const duration = reduced ? 0 : Number.isFinite(configured) && configured > 0 ? configured : 160;
+  const duration = Number.isFinite(configured) && configured > 0 ? configured : 160;
   const done = (event: TransitionEvent) => {
     if (event.target === dialog && event.propertyName === "opacity") {
       dialog.removeEventListener("transitionend", done);
@@ -529,8 +529,8 @@ export interface ModalProps {
   description?: ReactNode;
   /** The footer's buttons. Left out, no footer is drawn. */
   actions?: ReactNode;
-  /** Extra class on the footer action row. */
-  actionsClassName?: string;
+  /** Footer arrangement; `inline` keeps short answer rows on one line. */
+  footerLayout?: ModalFooterLayout;
   /** Extra attributes on the footer action row, for stable data hooks. */
   actionsProps?: Omit<HTMLAttributes<HTMLDivElement>, "className" | "children"> &
     Partial<Record<`data-${string}`, string>>;
@@ -572,7 +572,7 @@ export function Modal({
   labelledBy,
   description,
   actions,
-  actionsClassName,
+  footerLayout,
   actionsProps,
   onCancel,
   className,
@@ -680,9 +680,9 @@ export function Modal({
         )}
         {children != null && <div className="modal-content">{children}</div>}
         {actions && (
-          <div className={`modal-actions ${actionsClassName ?? ""}`.trim()} {...actionsProps}>
+          <ModalFooter layout={footerLayout} {...actionsProps}>
             {actions}
-          </div>
+          </ModalFooter>
         )}
       </PortalHostProvider>
     </dialog>

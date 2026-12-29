@@ -19,6 +19,7 @@ import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { AsyncImage } from "../../../../../design/components/image/AsyncImage.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
+import { fallbackLabel } from "../../../../../design/patterns/fallbackLabel.ts";
 import {
   inheritsParentRotation,
   lineParentIndex,
@@ -372,7 +373,9 @@ export function LinePanelView({
               id="line-field-name"
               name="name"
               defaultValue={sharedName ?? ""}
-              placeholder={sharedName === null ? t("editorPanels.linePanel.mixed") : undefined}
+              placeholder={
+                sharedName === null ? fallbackLabel(t("editorPanels.linePanel.mixed")) : undefined
+              }
               onBlur={() => commitField("name")}
               onKeyDown={(event) => {
                 if (shouldCommitTextFieldOnEnter(event.key, event.nativeEvent.isComposing)) {
@@ -416,7 +419,9 @@ export function LinePanelView({
                   step="0.01"
                   defaultValue={sharedAnchorX === null ? "" : String(sharedAnchorX)}
                   placeholder={
-                    sharedAnchorX === null ? t("editorPanels.linePanel.mixed") : undefined
+                    sharedAnchorX === null
+                      ? fallbackLabel(t("editorPanels.linePanel.mixed"))
+                      : undefined
                   }
                   onBlur={() => commitField("anchorX")}
                 />
@@ -440,7 +445,9 @@ export function LinePanelView({
                   step="0.01"
                   defaultValue={sharedAnchorY === null ? "" : String(sharedAnchorY)}
                   placeholder={
-                    sharedAnchorY === null ? t("editorPanels.linePanel.mixed") : undefined
+                    sharedAnchorY === null
+                      ? fallbackLabel(t("editorPanels.linePanel.mixed"))
+                      : undefined
                   }
                   onBlur={() => commitField("anchorY")}
                 />
@@ -462,7 +469,11 @@ export function LinePanelView({
                 type="number"
                 step="1"
                 defaultValue={sharedZOrder === null ? "" : String(sharedZOrder)}
-                placeholder={sharedZOrder === null ? t("editorPanels.linePanel.mixed") : undefined}
+                placeholder={
+                  sharedZOrder === null
+                    ? fallbackLabel(t("editorPanels.linePanel.mixed"))
+                    : undefined
+                }
                 onBlur={() => commitField("zOrder")}
               />
             }
@@ -564,7 +575,9 @@ export function LinePanelView({
                 step="0.01"
                 defaultValue={sharedBpmFactor === null ? "" : String(sharedBpmFactor)}
                 placeholder={
-                  sharedBpmFactor === null ? t("editorPanels.linePanel.mixed") : undefined
+                  sharedBpmFactor === null
+                    ? fallbackLabel(t("editorPanels.linePanel.mixed"))
+                    : undefined
                 }
                 onBlur={() => commitField("bpmfactor")}
               />
@@ -639,8 +652,8 @@ export function LinePanelView({
                   defaultValue={sharedParent !== null && parent >= 0 ? String(parent) : ""}
                   placeholder={
                     sharedParent === null
-                      ? t("editorPanels.linePanel.mixed")
-                      : t("editorPanels.linePanel.noParent")
+                      ? fallbackLabel(t("editorPanels.linePanel.mixed"))
+                      : fallbackLabel(t("editorPanels.linePanel.noParent"))
                   }
                   onBlur={() => commitField("parent")}
                   onKeyDown={(event) => {

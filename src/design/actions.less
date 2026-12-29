@@ -73,21 +73,28 @@
   }
 }
 
-// A glyph action answers its active state by re-inking the PNG and adding the
-// same faint fill used by text actions. Active keeps its own token so a toggled
-// control uses the same blue family as the rest of the interface.
+// A glyph toggle answers its selected state through icon ink alone. The idle
+// cell stays transparent, while hover and press keep their transient neutral
+// feedback from the action surface.
 .redux-action:has(.redux-icon):not(.primary):not(.urgent) {
-  &:active:not(:disabled),
-  &[aria-pressed="true"]:not(:disabled),
-  &.active:not(:disabled) {
-    background: var(--active-accent-fill);
+  &[aria-pressed="true"]:not(:disabled):not(:active),
+  &.active:not(:disabled):not(:active) {
+    background: var(--design-fill-selected);
     color: var(--active-accent);
   }
 
-  &:active:not(:disabled) .redux-icon,
-  &[aria-pressed="true"]:not(:disabled) .redux-icon,
-  &.active:not(:disabled) .redux-icon {
+  &:active:not(:disabled) {
+    background: var(--design-fill-pressed);
+    color: var(--foreground-muted);
+  }
+
+  &[aria-pressed="true"]:not(:disabled):not(:active) .redux-icon,
+  &.active:not(:disabled):not(:active) .redux-icon {
     --icon-color: var(--active-accent);
+  }
+
+  &:active:not(:disabled) .redux-icon {
+    --icon-color: var(--foreground-muted);
   }
 
   &:disabled .redux-icon {
@@ -283,20 +290,59 @@
   --icon-color: var(--foreground-muted);
 }
 
-// A press compresses the control by a fraction and releases on the base
-// transition. Dense rows, menu rows, and text actions keep their geometry
-// still; only a real action target answers the press this way.
-.redux-action:active:not(:disabled),
-.redux-button-solid:active:not(:disabled),
-.redux-button-outlined:active:not(:disabled),
-.redux-button-danger:active:not(:disabled) {
-  transform: scale(0.975);
-  transition-duration: var(--design-dur-press);
+// The shared button keeps its face stable and gives the icon a short, one-shot
+// motion when the pointer enters. The icon returns to its rest pose instead of
+// staying transformed for the whole hover state.
+@keyframes redux-icon-pop {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  34% {
+    transform: scale(1.14);
+  }
 }
 
-.redux-icon-button:active:not(:disabled) {
-  transform: scale(0.94);
-  transition-duration: var(--design-dur-press);
+@keyframes redux-icon-settings-spin {
+  from {
+    transform: rotate(-60deg);
+  }
+
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes redux-icon-script-swing {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+
+  34% {
+    transform: rotate(10deg);
+  }
+}
+
+.redux-app-root
+  :is(.redux-button:has(.redux-icon), .redux-rail-item):hover:not(:disabled)
+  .redux-icon {
+  animation: redux-icon-pop var(--design-dur-icon-pop) var(--design-ease-enter) both;
+}
+
+.redux-app-root
+  :is(.redux-welcome-settings, .redux-button[data-tip-action="workspace.settings"]):hover:not(
+    :disabled
+  )
+  .redux-icon {
+  animation: redux-icon-settings-spin var(--design-dur-icon-spin) var(--design-ease-move) both;
+}
+
+.redux-app-root
+  .redux-button.redux-rail-item[data-pane="scripts"]:hover:not(:disabled)
+  .redux-icon {
+  animation: redux-icon-script-swing var(--design-dur-icon-pop) var(--design-ease-spring) both;
 }
 
 // A disabled action is not just quiet ink: the whole target fades, so a dense
@@ -676,12 +722,6 @@
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .redux-rich-tooltip {
-    animation: none;
   }
 }
 

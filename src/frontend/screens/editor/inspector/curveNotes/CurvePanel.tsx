@@ -17,6 +17,7 @@ import {
   useEditorRuntimeValue,
 } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 import type { CurveFieldSnapshot, CurvePickMode } from "./model.ts";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 /** Renders the curve-note pane controls and the shared form. */
 export function CurvePanel() {
@@ -107,8 +108,8 @@ export function CurvePanel() {
         </Button>
       </div>
       {curveFields && <CurveFieldsView {...curveFields} />}
-      <div className="curve-actions redux-footer-bar">
-        <div className="redux-footer-actions">
+      <FooterBar className="curve-actions">
+        <FooterActions>
           <Button
             variant="solid"
             data-validation-state={submitIncomplete ? "incomplete" : undefined}
@@ -116,8 +117,8 @@ export function CurvePanel() {
           >
             {t("chrome.inspector.curveGenerate")}
           </Button>
-        </div>
-      </div>
+        </FooterActions>
+      </FooterBar>
     </>
   );
 }

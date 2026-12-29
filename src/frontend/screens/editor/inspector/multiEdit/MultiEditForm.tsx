@@ -26,6 +26,7 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { EasingField } from "../../../../../design/components/easing/EasingField.tsx";
 import { BezierEditor } from "../../../../../design/components/easing/BezierEditor.tsx";
 import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
+import { fallbackLabel } from "../../../../../design/patterns/fallbackLabel.ts";
 import { t, type MessageKey } from "../../../../../i18n/index.ts";
 import { formatBeat, parseBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
 import {
@@ -60,6 +61,7 @@ import { eventTypeLabel } from "../events/eventTypeLabel.ts";
 import { ExtensionFieldLabel } from "../ExtensionFieldLabel.tsx";
 import { loadHistoryIndex } from "./historyNavigation.ts";
 import { MultiEditToolDock, type MultiEditToolAction } from "./MultiEditToolDock.tsx";
+import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 type Option = readonly [string | number, string];
 
@@ -493,7 +495,7 @@ export function MultiEditForm({
                     disabled: !checked && !canSelectEventType(values.eventTypes, type),
                   };
                 })}
-                placeholder={`(${t("editorPanels.multiEdit.eventType.none")})`}
+                placeholder={fallbackLabel(t("editorPanels.multiEdit.eventType.none"))}
                 onChange={(eventTypes) => update({ eventTypes })}
               />
             )}
@@ -670,8 +672,8 @@ export function MultiEditForm({
               onClick={() => loadHistory(activeIndex + 1)}
             />
           </div>
-          <div className="batch-apply redux-footer-bar">
-            <div className="redux-footer-actions">
+          <FooterBar className="batch-apply">
+            <FooterActions>
               <Button
                 type="button"
                 variant="solid"
@@ -693,8 +695,8 @@ export function MultiEditForm({
               >
                 {t("editorPanels.multiEdit.apply")}
               </Button>
-            </div>
-          </div>
+            </FooterActions>
+          </FooterBar>
         </div>
       </div>
     </div>
