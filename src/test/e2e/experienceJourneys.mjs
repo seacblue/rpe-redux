@@ -243,6 +243,34 @@ export async function selectDrawnNote(runner, point) {
   throw new Error(`no note body was hit near ${JSON.stringify(point)}`);
 }
 
+/** Open the lines inspector on its list face so a line row is visible to click. */
+export async function openLineList(runner) {
+  const panel = '#inspector [data-panel="lines"]:not([hidden])';
+  await clickSelector(
+    runner,
+    '.sidebar [data-pane="lines"]',
+    `Boolean(document.querySelector(${JSON.stringify(`${panel} .line-panel`)}))`,
+  );
+  await runner.waitFor("lines inspector pane", () =>
+    runner.evaluate(`Boolean(document.querySelector(${JSON.stringify(`${panel} .line-panel`)}))`),
+  );
+  const onDetail = await runner.evaluate(
+    `document.querySelector(${JSON.stringify(`${panel} .line-panel`)})?.dataset.view === "properties"`,
+  );
+  if (onDetail) {
+    await clickSelector(
+      runner,
+      `${panel} .line-panel-detail-back`,
+      `document.querySelector(${JSON.stringify(`${panel} .line-panel`)})?.dataset.view === "lines"`,
+    );
+  }
+  await runner.waitFor("line list visible", () =>
+    runner.evaluate(
+      `document.querySelector(${JSON.stringify(`${panel} .line-panel`)})?.dataset.view === "lines" && Boolean(document.querySelector(${JSON.stringify(`${panel} .line-tree`)}))`,
+    ),
+  );
+}
+
 /**
  * Ctrl+N into a blank chart and wait until the editor is ready for pointer input.
  *

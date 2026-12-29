@@ -16,6 +16,7 @@ import {
   clickSelector,
   focusNotesCanvas,
   hover,
+  openLineList,
   placeNote,
   pressKey,
   selectDrawnNote,
@@ -309,7 +310,7 @@ async function placeNoteUntil(
 
 /** Add a judge line through the line tree, rename it, and edit its fields. */
 async function addAndEditLine(runner) {
-  await openPane(runner, "lines", ".line-tree");
+  await openLineList(runner);
   await clickExpression(
     runner,
     `document.querySelector(".line-tree-footer button")`,
@@ -321,6 +322,12 @@ async function addAndEditLine(runner) {
     "judge line added",
     async () => (await readEditor(runner)).lines?.length === 4,
     Date.now() + 5000,
+  );
+  await openLineList(runner);
+  await clickSelector(
+    runner,
+    '.line-tree [data-line-index="3"]',
+    `document.querySelector('.line-panel')?.dataset.view === "properties" && Boolean(document.querySelector('#line-field-name'))`,
   );
   await runner.waitFor("new line inspector", () =>
     runner.evaluate("document.querySelector('#line-field-name')?.value === 'E2E Line'"),
@@ -336,11 +343,6 @@ async function addAndEditLine(runner) {
     "judge line bpmfactor edited",
     async () => Number((await readEditor(runner)).lines?.[3]?.bpmfactor) === 1.5,
     Date.now() + 5000,
-  );
-  await clickSelector(
-    runner,
-    '.line-tree [data-line-index="3"]',
-    `document.querySelector('.line-tree [data-line-index="3"]')?.getAttribute('aria-current') === 'true'`,
   );
   await runner.screenshot("workflow-02-line-edited");
 }
@@ -617,13 +619,15 @@ async function editMultipleLines(runner) {
   );
   // Switching to a single-line Inspector pane closes the multi-line surface and
   // returns the timeline to ordinary single-line editing.
-  await openPane(runner, "lines", ".line-tree");
+  await openLineList(runner);
   await clickSelector(
     runner,
     '.line-tree [data-line-index="3"]',
     `document.querySelector('.line-tree [data-line-index="3"]')?.getAttribute('aria-current') === 'true'`,
   );
-  await settle(300);
+  await runner.waitFor("events timeline restored", async () =>
+    Boolean(await boundsOf(runner, "#events")),
+  );
 }
 
 /** Select many events by marquee and apply the event clone tool to another line. */
@@ -686,7 +690,7 @@ async function cloneEvents(runner) {
 
 /** Fill a curved run of notes on the empty fixture line through the curve pane. */
 async function generateCurveNotes(runner) {
-  await openPane(runner, "lines", ".line-tree");
+  await openLineList(runner);
   await clickSelector(
     runner,
     '.line-tree [data-line-index="2"]',
@@ -722,7 +726,7 @@ async function generateCurveNotes(runner) {
 
 /** Generate a curve trajectory from a parametric equation on the event layer. */
 async function generateCurveTrajectory(runner) {
-  await openPane(runner, "lines", ".line-tree");
+  await openLineList(runner);
   await clickSelector(
     runner,
     '.line-tree [data-line-index="1"]',
