@@ -40,6 +40,7 @@
 - 新用户可见文字必须同时补英文和中文 i18n key。
 - 新增或修改共享界面模式时，补组件/源码测试，并更新
   `src/design/README.md` 或本文档。
+- 底部停靠表面的纵向间距由设计系统统一：浮层与下一区域之间读取 `--design-floating-gap`，footer 到外框底边读取 `--design-footer-inset`；功能样式表不要复制或自行重定义这些间距。
 - `Segmented` 默认保留测量后的选中填充；需要在胶囊下缘再显示一条短强调线时，使用语义化
   的 `selectionIndicator="underline"` 变体，不要在功能目录里另写一套选中样式。
 

@@ -23,6 +23,10 @@
   --design-space-5: var(--space-4);
   --design-space-6: var(--space-6);
   --design-space-7: var(--space-7);
+  // Docked surfaces sit close to the next region; footers keep a small,
+  // predictable inset from the outer edge instead of inheriting page gutters.
+  --design-floating-gap: var(--space-1-5);
+  --design-footer-inset: var(--space-2);
 
   --design-radius-micro: 2px;
   --design-radius-chip: 4px;
@@ -146,6 +150,8 @@
   --design-space-5: var(--space-5);
   --design-space-6: var(--space-6);
   --design-space-7: var(--space-7);
+  --design-floating-gap: var(--space-1-5);
+  --design-footer-inset: var(--space-2);
 }
 
 // One selected answer for rows, segments, and toggles. The surface stays
