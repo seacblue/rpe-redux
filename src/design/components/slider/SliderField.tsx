@@ -19,8 +19,6 @@ export interface SliderFieldProps extends Omit<
   step?: number;
   unit?: string;
   percentage?: boolean;
-  /** Visual treatment: filled readout level or a native-style rail with a thumb. */
-  appearance?: "level" | "native";
   /** Attach a surface handle directly to the range input. */
   inputRef?: Ref<HTMLInputElement>;
   onChange: ChangeEventHandler<HTMLInputElement>;
@@ -43,7 +41,6 @@ export function SliderField({
   step,
   unit,
   percentage = false,
-  appearance = "level",
   onChange,
   onCommit,
   onPointerUp,
@@ -52,14 +49,11 @@ export function SliderField({
   inputRef,
   ...props
 }: SliderFieldProps) {
-  const nativeAppearance = appearance === "native";
   const readout = percentage
     ? `${Math.round(Number(value) * (max === 100 ? 1 : 100))}%`
     : `${value}${unit ? ` ${unit}` : ""}`;
   return (
-    <span
-      className={`redux-setting-range redux-setting-slider${nativeAppearance ? " is-native" : ""}`}
-    >
+    <span className="redux-setting-range redux-setting-slider">
       <Slider
         ref={inputRef}
         id={id}
@@ -67,8 +61,8 @@ export function SliderField({
         max={max}
         step={step}
         value={value}
-        data-slider={nativeAppearance ? "range" : "level"}
-        data-readout={nativeAppearance ? undefined : percentage ? "percent" : "number"}
+        data-slider="level"
+        data-readout={percentage ? "percent" : "number"}
         onChange={onChange}
         aria-valuetext={readout}
         {...props}
@@ -91,7 +85,6 @@ export function SliderField({
           }
         }}
       />
-      {nativeAppearance && <output className="redux-setting-value">{readout}</output>}
     </span>
   );
 }

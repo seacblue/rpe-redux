@@ -271,7 +271,6 @@ export function SettingControl({
           step={"step" in field ? field.step : undefined}
           unit={unit}
           percentage={percentage}
-          rangeAppearance="native"
           placeholder={placeholder}
           multiline={multiline}
           options={options}
