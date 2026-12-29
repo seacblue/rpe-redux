@@ -29,6 +29,7 @@ import { experienceEditingWorkflow } from "./editingWorkflowJourney.mjs";
 function sequence(steps) {
   return async (runner) => {
     for (const [name, step] of steps) {
+      console.log(`[smoke] step: ${name}`);
       try {
         await step(runner);
       } catch (error) {

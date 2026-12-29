@@ -584,7 +584,7 @@ export async function replacePolicy(runner) {
 }
 
 export async function apiContract(runner) {
-  const shape = await runner.evaluate(`(() => {
+  const shape = await runner.evaluate(`(async () => {
     const redux = window.redux;
     return {
       frozen: Object.isFrozen(redux),
@@ -592,7 +592,7 @@ export async function apiContract(runner) {
       hasSetShortcut: Object.hasOwn(redux?.values ?? {}, 'set'),
       hasDefine: typeof redux?.values?.define === 'function',
       hasGetHandle: typeof redux?.values?.getHandle === 'function',
-      documentState: redux?.document?.state?.(),
+      documentState: (await redux?.document?.state?.())?.value,
     };
   })()`);
   runner.assert(shape.frozen, "public redux facade is not frozen");

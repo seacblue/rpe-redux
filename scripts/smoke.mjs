@@ -60,9 +60,12 @@ for (const scenario of selected ? [selected] : scenarios) {
   const result = spawnSync(
     process.execPath,
     ["src/test/e2eJourneySmoke.mjs", `--scenario=${scenario}`],
-    { cwd: root, stdio: "inherit" },
+    { cwd: root, stdio: "inherit", timeout: 240_000 },
   );
   if (result.status !== 0) {
+    if (result.error?.code === "ETIMEDOUT") {
+      console.error(`FAIL ${scenario}: group exceeded 240s and was terminated`);
+    }
     failures.push(scenario);
   }
 }
