@@ -163,6 +163,7 @@ export class OffscreenPreviewRenderer {
   /** Load all effects before frame zero so asynchronous initialization cannot change the output. */
   async prepare(signal: AbortSignal): Promise<void> {
     this.assertActive(signal);
+    this.noiseFailed = false;
     const preview = this.preview;
     preview.shaderRuntime.compile(this.chart, this.tempo);
     const hasNoise =
@@ -218,6 +219,7 @@ export class OffscreenPreviewRenderer {
   /** Render and copy every visible layer synchronously before the WebGL buffer can clear. */
   render(seconds: number): HTMLCanvasElement {
     this.assertActive();
+    this.noiseFailed = false;
     const { primary, notes, shader, overlay, output } = this.surface;
     this.preview.framePixelRatio = this.pixelRatio;
     this.preview.frameMeasurement = {

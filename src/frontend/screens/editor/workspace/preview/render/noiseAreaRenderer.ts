@@ -50,6 +50,7 @@ export interface NoiseAreaDrawOptions {
 export interface NoiseFieldPipelineLike {
   readonly isFailed: boolean;
   readonly isContextLost: boolean;
+  readonly isRecovering: boolean;
   whenReady(): Promise<boolean>;
   render(
     scene: HTMLCanvasElement,
@@ -103,6 +104,8 @@ export class NoiseAreaRenderer {
   private nextRecoveryAt = 0;
   private contextLostSince: number | null = null;
   private stableSince: number | null = null;
+  /** Keeps the 2D fallback active until a pipeline that lost context renders again. */
+  private detailedRecoveryPending = false;
   private recoveryTimer: ReturnType<typeof setTimeout> | null = null;
   private recoveryTimerDueAt = 0;
   private disposed = false;
@@ -181,6 +184,66 @@ export class NoiseAreaRenderer {
     } finally {
       constructing = false;
     }
+  }
+  /** Maintain one recovery policy for both pre-render and post-render failures. */
+  private updatePipelineRecovery(now: number, allowRebuild: boolean): void {
+    const pipeline = this.pipeline;
+    if (!pipeline) {
+      return;
+    }
+    if (pipeline.isRecovering && !pipeline.isFailed && !pipeline.isContextLost) {
+      // Context loss and restore may both occur between draw calls. Keep the
+      // detailed layer suppressed until the pipeline reports ready again.
+      this.detailedRecoveryPending = true;
+      this.stableSince = null;
+      this.contextLostSince = null;
+      this.cancelRecoveryTimer();
+      return;
+    }
+    if (pipeline.isContextLost && !pipeline.isFailed) {
+      this.detailedRecoveryPending = true;
+      this.stableSince = null;
+      this.contextLostSince ??= now;
+      const graceEndsAt = this.contextLostSince + CONTEXT_RESTORE_GRACE_MS;
+      if (this.recoveryAttempts >= MAX_PIPELINE_RECOVERY_ATTEMPTS) {
+        this.cancelRecoveryTimer();
+        return;
+      }
+      if (allowRebuild && now >= graceEndsAt && now >= this.nextRecoveryAt) {
+        pipeline.dispose();
+        this.pipeline = null;
+        this.contextLostSince = null;
+        this.recoveryAttempts += 1;
+        this.nextRecoveryAt = now + PIPELINE_RECOVERY_COOLDOWN_MS;
+        this.cancelRecoveryTimer();
+        return;
+      }
+      this.scheduleRecoveryAt(
+        Math.max(graceEndsAt, this.nextRecoveryAt, allowRebuild ? now + 1 : now),
+        now,
+      );
+      return;
+    }
+    if (pipeline.isFailed) {
+      this.stableSince = null;
+      this.contextLostSince = null;
+      if (this.recoveryAttempts >= MAX_PIPELINE_RECOVERY_ATTEMPTS) {
+        this.cancelRecoveryTimer();
+        return;
+      }
+      if (allowRebuild && now >= this.nextRecoveryAt) {
+        pipeline.dispose();
+        this.pipeline = null;
+        this.recoveryAttempts += 1;
+        this.nextRecoveryAt = now + PIPELINE_RECOVERY_COOLDOWN_MS;
+        this.cancelRecoveryTimer();
+        return;
+      }
+      this.scheduleRecoveryAt(Math.max(now + 1, this.nextRecoveryAt), now);
+      return;
+    }
+    this.contextLostSince = null;
+    this.cancelRecoveryTimer();
   }
   /** Initialize detailed noise before an offline render reaches its first area. */
   async prepare(): Promise<boolean> {
@@ -482,48 +545,7 @@ export class NoiseAreaRenderer {
     if (detailed) {
       const now = performance.now();
       if (this.pipeline) {
-        if (this.pipeline.isContextLost && !this.pipeline.isFailed) {
-          this.stableSince = null;
-          this.contextLostSince ??= now;
-          const graceEndsAt = this.contextLostSince + CONTEXT_RESTORE_GRACE_MS;
-          if (now < graceEndsAt) {
-            if (this.recoveryAttempts < MAX_PIPELINE_RECOVERY_ATTEMPTS) {
-              this.scheduleRecoveryAt(Math.max(graceEndsAt, this.nextRecoveryAt), now);
-            }
-          } else if (this.recoveryAttempts < MAX_PIPELINE_RECOVERY_ATTEMPTS) {
-            if (now >= this.nextRecoveryAt) {
-              this.pipeline.dispose();
-              this.pipeline = null;
-              this.contextLostSince = null;
-              this.recoveryAttempts += 1;
-              this.nextRecoveryAt = now + PIPELINE_RECOVERY_COOLDOWN_MS;
-              this.cancelRecoveryTimer();
-            } else {
-              this.scheduleRecoveryAt(this.nextRecoveryAt, now);
-            }
-          } else {
-            this.cancelRecoveryTimer();
-          }
-        } else if (this.pipeline.isFailed) {
-          this.stableSince = null;
-          this.contextLostSince = null;
-          if (this.recoveryAttempts < MAX_PIPELINE_RECOVERY_ATTEMPTS) {
-            if (now >= this.nextRecoveryAt) {
-              this.pipeline.dispose();
-              this.pipeline = null;
-              this.recoveryAttempts += 1;
-              this.nextRecoveryAt = now + PIPELINE_RECOVERY_COOLDOWN_MS;
-              this.cancelRecoveryTimer();
-            } else {
-              this.scheduleRecoveryAt(this.nextRecoveryAt, now);
-            }
-          } else {
-            this.cancelRecoveryTimer();
-          }
-        } else {
-          this.contextLostSince = null;
-          this.cancelRecoveryTimer();
-        }
+        this.updatePipelineRecovery(now, true);
       }
       if (!this.pipeline) {
         const createdPipeline = this.buildPipeline();
@@ -542,6 +564,7 @@ export class NoiseAreaRenderer {
         return false;
       }
       if (rendered) {
+        this.detailedRecoveryPending = false;
         this.contextLostSince = null;
         this.cancelRecoveryTimer();
         if (this.recoveryAttempts > 0 || this.nextRecoveryAt > 0) {
@@ -554,24 +577,15 @@ export class NoiseAreaRenderer {
         }
       } else {
         this.stableSince = null;
-        if (this.pipeline.isContextLost && !this.pipeline.isFailed) {
-          this.contextLostSince ??= now;
-          if (this.recoveryAttempts < MAX_PIPELINE_RECOVERY_ATTEMPTS) {
-            this.scheduleRecoveryAt(
-              Math.max(this.contextLostSince + CONTEXT_RESTORE_GRACE_MS, this.nextRecoveryAt),
-              now,
-            );
-          }
-        } else if (this.pipeline.isFailed) {
-          this.contextLostSince = null;
-          if (this.recoveryAttempts < MAX_PIPELINE_RECOVERY_ATTEMPTS) {
-            this.scheduleRecoveryAt(Math.max(now + 1, this.nextRecoveryAt), now);
-          }
-        }
+        this.updatePipelineRecovery(now, false);
         // Keep initial texture loading silent for one frame, but fall back to
         // the 2D mask whenever the GPU context is lost, failed, or recovering.
         detailedReadyPending =
-          !this.pipeline.isFailed && !this.pipeline.isContextLost && this.recoveryAttempts === 0;
+          !this.pipeline.isFailed &&
+          !this.pipeline.isContextLost &&
+          !this.pipeline.isRecovering &&
+          !this.detailedRecoveryPending &&
+          this.recoveryAttempts === 0;
       }
     }
     if (detailed && !rendered && !allowFallback) {
@@ -603,6 +617,7 @@ export class NoiseAreaRenderer {
     this.nextRecoveryAt = 0;
     this.contextLostSince = null;
     this.stableSince = null;
+    this.detailedRecoveryPending = false;
     if (this.pipeline && (this.pipeline.isFailed || this.pipeline.isContextLost)) {
       this.pipeline.dispose();
       this.pipeline = null;

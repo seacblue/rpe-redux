@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- the pipeline keeps shader, target, and context recovery ownership together. */
 /** Owns the NoiseField GPU passes used by the editor preview. */
 import type { NoiseAreaSample } from "../../../../../../core/global/chart/noise/noiseRuntime.ts";
 import type { WebGlRenderBackend } from "../../../canvas/renderBackend.ts";
@@ -78,9 +79,13 @@ export class NoiseFieldPipeline {
   private ready = false;
   private failed = false;
   private contextLost = false;
+  /** Remains true from a context loss until the replacement resources are ready. */
+  private recovering = false;
   private disposed = false;
   private initEpoch = 0;
   private initialization: Promise<void> = Promise.resolve();
+  private restoreWait: Promise<void> | null = null;
+  private resolveRestore: (() => void) | null = null;
   private loadAbort: AbortController | null = null;
   private sceneStaging: HTMLCanvasElement | null = null;
   private sceneStagingContext: CanvasRenderingContext2D | null = null;
@@ -143,10 +148,36 @@ export class NoiseFieldPipeline {
   get isContextLost(): boolean {
     return this.contextLost;
   }
+  /** True while a lost context is being rebuilt, including the post-restore load window. */
+  get isRecovering(): boolean {
+    return this.recovering;
+  }
   /** Wait until the GPU resources are available for deterministic frame sampling. */
   async whenReady(): Promise<boolean> {
-    await this.initialization;
-    return this.isReady;
+    while (!this.disposed) {
+      const initialization = this.initialization;
+      await initialization;
+      if (this.isReady) {
+        return true;
+      }
+      if (this.disposed) {
+        return false;
+      }
+      if (this.contextLost) {
+        await (this.restoreWait ?? Promise.resolve());
+        continue;
+      }
+      if (this.failed) {
+        return false;
+      }
+      // A restore can replace the initialization promise while the previous
+      // load is settling. Follow the replacement instead of returning false.
+      if (this.initialization !== initialization) {
+        continue;
+      }
+      return false;
+    }
+    return false;
   }
   /** Abort any in-flight noise texture fetches. */
   private abortImageLoad(): void {
@@ -155,17 +186,13 @@ export class NoiseFieldPipeline {
       this.loadAbort = null;
     }
   }
-  /** Delete a list of allocated GPU targets on a live context. */
-  private deleteGpuTargets(gl: WebGL2RenderingContext, targets: Iterable<Target>): void {
-    deleteNoiseFieldTargets(gl, targets);
-  }
   /** Delete all GPU objects currently tracked by this pipeline when the context is usable. */
   private releaseCurrentGpuObjects(): void {
     const gl = this.backend?.isUsable() ? (this.backend.gl as WebGL2RenderingContext) : null;
     if (!gl) {
       return;
     }
-    this.deleteGpuTargets(gl, this.resources);
+    deleteNoiseFieldTargets(gl, this.resources);
     for (const program of this.programs.values()) {
       gl.deleteProgram(program.program);
     }
@@ -238,9 +265,16 @@ export class NoiseFieldPipeline {
     if (this.disposed) {
       return;
     }
+    if (!this.restoreWait) {
+      this.restoreWait = new Promise((resolve) => {
+        this.resolveRestore = resolve;
+      });
+    }
     this.initEpoch += 1;
     this.abortImageLoad();
     this.contextLost = true;
+    this.recovering = true;
+    this.failed = false;
     this.resetGpuHandleRefs();
     this.invalidate();
   }
@@ -251,6 +285,9 @@ export class NoiseFieldPipeline {
     }
     this.contextLost = false;
     this.failed = false;
+    this.resolveRestore?.();
+    this.resolveRestore = null;
+    this.restoreWait = null;
     try {
       this.initializeGpuResources();
     } catch (error) {
@@ -364,13 +401,13 @@ export class NoiseFieldPipeline {
               );
             } catch (uploadError) {
               if (this.backend?.isUsable()) {
-                this.deleteGpuTargets(gl, allocated);
+                deleteNoiseFieldTargets(gl, allocated);
               }
               throw uploadError;
             }
             if (stale()) {
               if (this.backend?.isUsable()) {
-                this.deleteGpuTargets(gl, allocated);
+                deleteNoiseFieldTargets(gl, allocated);
               }
               return;
             }
@@ -383,6 +420,7 @@ export class NoiseFieldPipeline {
       );
       if (!stale()) {
         this.ready = true;
+        this.recovering = false;
         this.invalidate();
       }
     } catch (error) {
@@ -495,7 +533,7 @@ export class NoiseFieldPipeline {
     const images = new Set(this.images.values());
     const obsoleteTargets = this.resources.filter((target) => !images.has(target));
     if (this.backend?.isUsable()) {
-      this.deleteGpuTargets(gl, obsoleteTargets);
+      deleteNoiseFieldTargets(gl, obsoleteTargets);
     }
     this.resources = [...this.images.values(), ...next.allocated];
     this.targets = next.targets;
@@ -785,6 +823,9 @@ export class NoiseFieldPipeline {
   dispose(): void {
     this.disposed = true;
     this.initEpoch += 1;
+    this.resolveRestore?.();
+    this.resolveRestore = null;
+    this.restoreWait = null;
     this.abortImageLoad();
     this.releaseCurrentGpuObjects();
     this.resetGpuHandleRefs();

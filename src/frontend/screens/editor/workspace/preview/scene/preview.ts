@@ -783,7 +783,12 @@ export class Preview {
     this.invalidateFrame();
     this.invalidate?.();
   }
-  /** Releases GPU, canvas, and noise resources owned by the preview. */
+  /**
+   * Releases GPU, canvas, and noise resources owned by the preview.
+   *
+   * `releaseContext` asks owned WebGL surfaces to return their context slots;
+   * callers use it only when the preview's dedicated canvases are discarded.
+   */
   dispose(options?: { readonly releaseContext?: boolean }): void {
     this.disposed = true;
     this.unsubscribeRuntimeShaders();
@@ -807,9 +812,6 @@ export class Preview {
     this.shaderCanvas = layers?.shader ?? null;
     this.shaderMaskCanvas = layers?.mask ?? null;
     this.shaderNoteFieldMaskCanvas = layers?.noteFieldMask ?? null;
-    if (this.canvas.style?.visibility === "hidden") {
-      this.canvas.style.visibility = "";
-    }
     this.scene = new SceneRuntime();
     this.shaderRuntime = new ShaderRuntime(() => {
       if (!this.disposed) {
@@ -831,9 +833,6 @@ export class Preview {
       this.sharedNoteBatch && this.shaderCanvas
         ? this.shaderCanvas
         : (layers?.noteBatch ?? document.createElement("canvas"));
-    if (this.noteBatchCanvas.style?.visibility === "hidden") {
-      this.noteBatchCanvas.style.visibility = "";
-    }
     this.noteBatch = new NoteBatch(
       this.noteBatchCanvas,
       "preview",

@@ -962,7 +962,12 @@ export class NoteBatch {
     return true;
   }
 
-  /** Release every GL object and cached texture owned by the batch. */
+  /**
+   * Release every GL object and cached texture owned by the batch.
+   *
+   * `releaseContext` returns a dedicated offscreen WebGL slot when this batch
+   * owns the canvas being discarded.
+   */
   dispose(options?: { readonly releaseContext?: boolean }): void {
     this.removeSharedLifecycle?.();
     if (!this.gl) {

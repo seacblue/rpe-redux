@@ -267,7 +267,12 @@ export class ShaderPipeline {
   /** True when the most recent render composited `globalOverlayCanvas` into a global pass. */
   lastGlobalOverlayComposited = false;
 
-  /** Releases every GL object this pipeline created. */
+  /**
+   * Releases every GL object this pipeline created.
+   *
+   * `releaseContext` is forwarded when this pipeline owns a discarded offscreen
+   * canvas and should return its WebGL context slot to the host.
+   */
   dispose(options?: { readonly releaseContext?: boolean }): void {
     this.cacheEpoch += 1;
     this.wantedSources.clear();
@@ -523,6 +528,7 @@ export class ShaderPipeline {
     this.gl = null;
     this.cacheEpoch += 1;
     this.pendingSources.clear();
+    this.failedSources.clear();
     this.precompileChain = Promise.resolve();
     this.invalidate();
   };
@@ -536,6 +542,10 @@ export class ShaderPipeline {
     this.webgl2 = Boolean(
       this.gl && typeof (this.gl as WebGL2RenderingContext).drawArraysInstanced === "function",
     );
+    this.cacheEpoch += 1;
+    this.pendingSources.clear();
+    this.failedSources.clear();
+    this.precompileChain = Promise.resolve();
     this.initializeGpuResources();
     this.invalidate();
   };
@@ -655,9 +665,13 @@ export class ShaderPipeline {
     try {
       program = linkProgram(gl, this.vertexSource(), fragmentSource(source, this.webgl2));
     } catch (error) {
-      this.lastError = errorMessage(error);
-      this.failedSources.add(key);
-      recordShaderCompile("preview", false);
+      // Context loss is a transient invalidation, not a source compile failure.
+      // Keeping it out of failedSources lets the restored context retry it.
+      if (this.gl === gl && !gl.isContextLost?.()) {
+        this.lastError = errorMessage(error);
+        this.failedSources.add(key);
+        recordShaderCompile("preview", false);
+      }
       return null;
     }
     return this.record(source, program);
@@ -1491,7 +1505,6 @@ export class ShaderPipeline {
     }
     usable.length = 0;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    targetCanvas.style.visibility = "visible";
     renderProfileMark("preview.shader.render.end");
     return true;
   }

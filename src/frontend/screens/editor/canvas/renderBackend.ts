@@ -235,7 +235,7 @@ export function tryCreateWebGl2Backend(
   try {
     const backend = new WebGlRenderBackend(canvas, options, lifecycle);
     if (typeof (backend.gl as WebGL2RenderingContext).drawArraysInstanced !== "function") {
-      backend.dispose();
+      backend.dispose({ releaseContext: true });
       return null;
     }
     return backend;

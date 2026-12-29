@@ -133,6 +133,7 @@ It reports whole-chart parse, scan/index, eager materialization, paged time-wind
 | `experience-settings` | settings window from the home button, rail navigation, a real toggle, and its persistence across close/reopen |
 | `experience-timeline-selection` | place notes through the canvas, Shift-click a marquee, and verify both notes are selected |
 | `experience-editing-workflow` | open a chart fixture; add and edit judge lines and fields; place, select, marquee, and batch-edit notes and events; switch event layers; drive multi-line and clone editing; generate curve notes and a curve trajectory |
+| `experience-noise-field` | create an active noise-area chart and verify the visible preview surface paints it |
 
 The first four groups are **contract journeys**: they keep the shared startup chart and call the public API, so they prove the document and Extension pipeline. `startup-home` restarts the packaged app on one profile and proves a launch never reopens a chart. The `experience-*` groups are **experience journeys**: they start on the home screen (`startsAtHome`), press real keys, move a real pointer over the timelines, and click real toolbar and settings controls, then assert the resulting document, selection, and DOM state. A mixed selection needs one process per group, which `npm run smoke` does.
 

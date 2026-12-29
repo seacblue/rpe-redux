@@ -98,7 +98,12 @@ export class ShaderCompositeRenderDevice implements RenderDevice<ShaderComposite
     return this.pipeline.render(...(args as Parameters<ShaderPipeline["render"]>));
   }
 
-  /** Release the pipeline resources owned by this device. */
+  /**
+   * Release the pipeline resources owned by this device.
+   *
+   * `releaseContext` returns a dedicated offscreen WebGL slot when the caller
+   * discards the surface instead of reusing it.
+   */
   dispose(options?: { readonly releaseContext?: boolean }): void {
     this.pipeline.dispose(options);
   }
