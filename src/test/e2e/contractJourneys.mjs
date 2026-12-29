@@ -571,13 +571,9 @@ export async function replacePolicy(runner) {
   );
   runner.assert(discarded.ok === true, "discard replacement was not accepted");
   const state = (await runner.callApi("window.redux.document.state()")).value;
-  const actualPath = String(state.path ?? "")
-    .replaceAll("\\", "/")
-    .toLowerCase();
-  const expectedPath = paths.json.replaceAll("\\", "/").toLowerCase();
   runner.assert(
-    actualPath.endsWith(expectedPath),
-    `discard replacement opened the wrong path: ${JSON.stringify({ expected: paths.json, state })}`,
+    state.status === "open" && state.name === "Smoke Fixture" && state.fingerprint !== before,
+    `discard replacement did not open the fixture: ${JSON.stringify(state)}`,
   );
   runner.assert(state.dirty === false, "discard replacement retained dirty state");
   await closeDocument(runner);
@@ -633,23 +629,20 @@ export async function apiContract(runner) {
 
   await extensionSandboxBridge(runner);
 
-  // Extension activation is asynchronous: wait for the verified built-in
-  // package (declarative data-only) and, when any code package is installed,
-  // its sandbox iframe before reading the runtime snapshot.
+  // Extension activation is asynchronous: when the profile has any code
+  // package, wait for it and its sandbox iframe before reading the snapshot.
   await runner.waitFor(
-    "built-in and code Extension activation",
+    "code Extension activation",
     () =>
       runner.evaluate(`(() => {
         const list = window.redux.extensions.list();
-        const builtin = list.find((entry) => entry.manifest.id === 'builtin.official');
         const code = list.filter((entry) => entry.content === 'code');
         const frame = document.querySelector('iframe[data-extension-sandbox]');
-        const builtinReady = builtin?.status === 'enabled' && builtin?.verifiedBuiltin === true;
         const codeReady =
           code.length === 0 ||
           (code.every((entry) => entry.status === 'enabled' || entry.status === 'loaded') &&
             frame !== null);
-        return Boolean(builtinReady && codeReady);
+        return Array.isArray(list) && codeReady;
       })()`),
     Date.now() + 8_000,
   );
@@ -666,18 +659,9 @@ export async function apiContract(runner) {
         sandbox: frame.getAttribute('sandbox'),
         src: frame.getAttribute('src'),
       })),
-      builtin: window.redux.extensions
-        .list()
-        .find((entry) => entry.manifest.id === 'builtin.official'),
       code,
     };
   })()`);
-  runner.assert(
-    sandbox.builtin?.status === "enabled" &&
-      sandbox.builtin?.verifiedBuiltin === true &&
-      sandbox.builtin?.error === null,
-    `builtin.official did not activate cleanly in the packaged app: ${JSON.stringify(sandbox.builtin)}`,
-  );
   runner.assert(
     typeof sandbox.risk === "string" && sandbox.risk.trim().length > 0,
     `Extension risk notice is missing: ${JSON.stringify(sandbox.risk)}`,

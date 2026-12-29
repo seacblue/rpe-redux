@@ -260,7 +260,6 @@ export function SettingsWindow({
         categories.find((entry) => !entry.parent)?.key ??
         settingsNavigations().find((entry) => !entry.parent)?.key ??
         "";
-      setQuery("");
       activateCategory(settingsNavigationTarget(fallback));
     },
     [activateCategory, categories, openCategory],

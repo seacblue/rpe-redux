@@ -29,7 +29,7 @@ async function openFixture(runner) {
   await runner.waitFor("fixture document open", () =>
     runner.evaluate(`(async () => {
       const state = (await window.redux.document.state()).value;
-      return state.status === 'open' && Boolean(state.path);
+      return state.status === 'open' && state.name === 'Smoke Fixture';
     })()`),
   );
 }
@@ -44,17 +44,26 @@ export async function startupHome(runner) {
     "the startup chart was not open before the restart",
   );
 
-  // A clean exit leaves nothing behind, so the next launch starts on the library.
-  const clean = await restartWithSameProfile(runner);
-  await waitForEmptyHome(clean, "home after a clean restart");
+  let clean = null;
+  let crashed = null;
+  try {
+    // A clean exit leaves nothing behind, so the next launch starts on the library.
+    clean = await restartWithSameProfile(runner);
+    await waitForEmptyHome(clean, "home after a clean restart");
 
-  // Reopen a chart, let it run past the interval the old sampler used, then kill
-  // the process. The profile keeps whatever the run wrote, so this is the case
-  // that used to restore the chart.
-  await openFixture(clean);
-  await delay(2500);
-  const crashed = await restartWithSameProfile(clean, undefined, { crash: true });
-  await waitForEmptyHome(crashed, "home after a crash with a chart open");
-  await crashed.screenshot("startup-home");
-  await crashed.close();
+    // Reopen a chart, let it run past the interval the old sampler used, then kill
+    // the process. The profile keeps whatever the run wrote, so this is the case
+    // that used to restore the chart.
+    await openFixture(clean);
+    await delay(2500);
+    crashed = await restartWithSameProfile(clean, undefined, { crash: true });
+    clean = null;
+    await waitForEmptyHome(crashed, "home after a crash with a chart open");
+    await crashed.screenshot("startup-home");
+    await crashed.close();
+    crashed = null;
+  } finally {
+    await crashed?.close().catch(() => undefined);
+    await clean?.close().catch(() => undefined);
+  }
 }

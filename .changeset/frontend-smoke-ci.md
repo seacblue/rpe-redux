@@ -13,6 +13,7 @@
 
 - 并发读取谱面的不同集合（判定线、音符、事件）不再因匿名请求共用标识而误报过期读取。
 - 多选批量编辑的克隆面板不再被下方通道区块遮挡，目标判定线与增量字段可以正常点击和输入。
+- 关闭设置窗口后重新打开会保留当前搜索文本与结果集。
 
 ### English
 
@@ -25,3 +26,4 @@
 
 - Concurrent chart reads of different collections (judge lines, notes, and events) no longer report stale reads because anonymous requests shared one identifier.
 - The clone panel in the multi-select batch editor is no longer covered by the channel sections below it, so the target lines and increment fields can be clicked and typed into.
+- Closing and reopening the settings window keeps the current search text and result set.

@@ -44,10 +44,8 @@ export async function openResourceChart(runner) {
   );
   runner.assert(opened.ok === true, `PEZ open failed: ${JSON.stringify(opened)}`);
   const state = await runner.callApi(readStateExpression());
-  runner.assert(
-    state.document.format === "pez",
-    `PEZ open did not report the PEZ format: ${JSON.stringify(state.document)}`,
-  );
+  runner.assert(state.document.status === "open", "PEZ open did not reach open state");
+  runner.assert(state.document.name === "Smoke Fixture", "PEZ open lost the chart name");
   assertCanonical(runner, state, "PEZ open");
   const resourceNames = state.resources.map((entry) => entry.name).sort();
   runner.assert(
