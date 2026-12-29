@@ -103,10 +103,12 @@ func (s *Service) fillRestoreDatabase(ctx context.Context, path string, target *
 		string(merged), target.commit.CreatedAt); err != nil {
 		return fmt.Errorf("write restored preferences: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `
+	if strings.TrimSpace(target.commit.DatabaseID) != "" {
+		if _, err := tx.ExecContext(ctx, `
         INSERT OR REPLACE INTO project_meta (key, value) VALUES ('database_id', ?)`,
-		target.commit.DatabaseID); err != nil {
-		return fmt.Errorf("write restored database id: %w", err)
+			target.commit.DatabaseID); err != nil {
+			return fmt.Errorf("write restored database id: %w", err)
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `
         INSERT OR REPLACE INTO project_meta (key, value) VALUES ('schema_origin', 'go')`); err != nil {
@@ -216,6 +218,11 @@ func (s *Service) replaceProject(ctx context.Context, sourcePath string, commit 
 		return fmt.Errorf("begin project restore: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	var liveDatabaseID string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT value FROM project_meta WHERE key = 'database_id'`).Scan(&liveDatabaseID); err != nil && err != sql.ErrNoRows {
+		return fmt.Errorf("read live database id: %w", err)
+	}
 	for _, statement := range []string{
 		`DELETE FROM revision_assets`,
 		`DELETE FROM revisions`,
@@ -229,15 +236,46 @@ func (s *Service) replaceProject(ctx context.Context, sourcePath string, commit 
 		}
 	}
 	for _, statement := range []string{
-		`INSERT INTO assets SELECT * FROM snapshot.assets`,
-		`INSERT INTO projects SELECT * FROM snapshot.projects`,
-		`INSERT INTO project_assets SELECT * FROM snapshot.project_assets`,
-		`INSERT INTO revisions SELECT * FROM snapshot.revisions`,
-		`INSERT INTO revision_assets SELECT * FROM snapshot.revision_assets`,
-		`INSERT INTO project_meta SELECT * FROM snapshot.project_meta`,
+		`INSERT INTO assets
+            (hash, size, bytes, created_at, staged_at, staged_by)
+         SELECT hash, size, bytes, created_at, staged_at, staged_by
+           FROM snapshot.assets`,
+		`INSERT INTO projects
+            (id, name, grp, charter, composer, level, note_count, event_count,
+             edit_seconds, chart, size, revision, chart_hash, view_state, asset_folders,
+             background, thumbnail, song, created_at, updated_at)
+         SELECT id, name, grp, charter, composer, level, note_count, event_count,
+                edit_seconds, chart, size, revision, chart_hash, view_state, asset_folders,
+                background, thumbnail, song, created_at, updated_at
+           FROM snapshot.projects`,
+		`INSERT INTO project_assets
+            (project_id, name, hash, updated_at)
+         SELECT project_id, name, hash, updated_at
+           FROM snapshot.project_assets`,
+		`INSERT INTO revisions
+            (id, project_id, label, chart, size, chart_hash, created_at)
+         SELECT id, project_id, label, chart, size, chart_hash, created_at
+           FROM snapshot.revisions`,
+		`INSERT INTO revision_assets
+            (revision_id, name, hash)
+         SELECT revision_id, name, hash
+           FROM snapshot.revision_assets`,
+		`INSERT INTO project_meta
+            (key, value)
+         SELECT key, value
+           FROM snapshot.project_meta`,
 	} {
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("copy restored project: %w", err)
+		}
+	}
+	// A legacy commit may not carry a database identity. Keep the live identity
+	// instead of replacing it with the temporary restore database's random ID.
+	if (commit == nil || strings.TrimSpace(commit.DatabaseID) == "") && strings.TrimSpace(liveDatabaseID) != "" {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO project_meta (key, value) VALUES ('database_id', ?)`,
+			liveDatabaseID); err != nil {
+			return fmt.Errorf("preserve live database id: %w", err)
 		}
 	}
 	if _, err := tx.ExecContext(ctx,

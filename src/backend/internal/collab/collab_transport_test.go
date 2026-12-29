@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -207,6 +208,108 @@ func TestCollabResumeSkipsUnchangedChart(t *testing.T) {
 	stale := staleSocket.readUntil(t, "welcome")
 	if stale["chart"] == nil {
 		t.Fatalf("stale resume omitted the chart: %v", stale)
+	}
+}
+
+func TestCollabChunkedChartUsesMatchingSnapshotMetadata(t *testing.T) {
+	rooms := NewRooms()
+	server := NewServer(rooms, nil, nil)
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+
+	host := dialTestWS(t, httpServer.URL)
+	defer host.close()
+	host.sendJSON(t, map[string]any{
+		"type":        "create",
+		"profile":     map[string]any{"name": "Host", "color": "#ffffff"},
+		"chart":       collabTestChart(),
+		"fingerprint": "initial",
+	})
+	welcome := host.readUntil(t, "welcome")
+	memberID, _ := welcome["memberId"].(string)
+	if memberID == "" {
+		t.Fatalf("welcome memberId = %v", welcome["memberId"])
+	}
+	room := rooms.roomForMember(memberID)
+	if room == nil {
+		t.Fatal("room was not found for host")
+	}
+	server.mu.Lock()
+	socket := server.members[memberID]
+	if socket != nil {
+		socket.chartChunks = true
+	}
+	server.mu.Unlock()
+	if socket == nil {
+		t.Fatal("server socket was not attached to host")
+	}
+	payload, ok := rooms.snapshotPayload(room)
+	if !ok {
+		t.Fatal("snapshot payload was not created")
+	}
+
+	committed, failure := rooms.commit(memberID, "snapshot-race", "rename", []collabChange{
+		{Op: "set", Path: "/META/name", Before: "room", After: "updated"},
+	}, "")
+	if failure != nil {
+		t.Fatalf("commit: %v", failure)
+	}
+
+	server.sendChartPayload(socket, room, payload)
+	snapshot := host.readUntil(t, "snapshot")
+	if got, ok := snapshot["revision"].(float64); !ok || int(got) != committed.Revision {
+		t.Fatalf("snapshot revision = %v, want %d", snapshot["revision"], committed.Revision)
+	}
+	if snapshot["fingerprint"] != committed.Fingerprint {
+		t.Fatalf("snapshot fingerprint = %v, want %s", snapshot["fingerprint"], committed.Fingerprint)
+	}
+	if snapshot["chartChunks"] != true {
+		t.Fatalf("snapshot did not advertise chart chunks: %v", snapshot)
+	}
+	if snapshot["chartTransfer"] != room.ID+":"+strconv.Itoa(committed.Revision) {
+		t.Fatalf("snapshot transfer = %v, want revision %d", snapshot["chartTransfer"], committed.Revision)
+	}
+	transferID, _ := snapshot["chartTransfer"].(string)
+	chunkCount, ok := snapshot["chartChunkCount"].(float64)
+	if !ok || chunkCount < 1 {
+		t.Fatalf("snapshot chunk count = %v", snapshot["chartChunkCount"])
+	}
+	chartSize, ok := snapshot["chartSize"].(float64)
+	if !ok || chartSize < 1 {
+		t.Fatalf("snapshot chart size = %v", snapshot["chartSize"])
+	}
+	assembled := make([]byte, 0, int(chartSize))
+	for index := 0; index < int(chunkCount); index++ {
+		opcode, frame := host.readMessage(t)
+		if opcode != collabWSOpcodeBinary {
+			t.Fatalf("chart chunk opcode = %d, want binary", opcode)
+		}
+		header, body := decodeTestBinaryAssetFrame(t, frame)
+		if header["type"] != "chart-chunk" || header["transferId"] != transferID {
+			t.Fatalf("chart chunk header = %v", header)
+		}
+		if got, ok := header["index"].(float64); !ok || int(got) != index {
+			t.Fatalf("chart chunk index = %v, want %d", header["index"], index)
+		}
+		if got, ok := header["offset"].(float64); !ok || int(got) != len(assembled) {
+			t.Fatalf("chart chunk offset = %v, want %d", header["offset"], len(assembled))
+		}
+		assembled = append(assembled, body...)
+	}
+	if len(assembled) != int(chartSize) {
+		t.Fatalf("assembled chart bytes = %d, want %d", len(assembled), int(chartSize))
+	}
+	decoded, err := collabDecodeChart(base64.StdEncoding.EncodeToString(assembled))
+	if err != nil {
+		t.Fatalf("decode assembled chart: %v", err)
+	}
+	decodedChart, ok := decoded.(map[string]any)
+	if !ok {
+		t.Fatalf("decoded chart type = %T", decoded)
+	}
+	meta, ok := decodedChart["META"].(map[string]any)
+	if !ok || meta["name"] != "updated" {
+		t.Fatalf("decoded chart META.name = %v, want updated", decodedChart["META"])
 	}
 }
 

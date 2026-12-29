@@ -26,13 +26,46 @@ export const CHANGES_GZIP_THRESHOLD_BYTES = 16 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** Run one compression stream over bytes and return the transformed bytes. */
+/** Run one compression stream over bytes, optionally enforcing an output byte cap. */
 async function transformBytes(
   bytes: Uint8Array,
   stream: CompressionStream | DecompressionStream,
+  maxBytes?: number,
 ): Promise<Uint8Array> {
   const source = new Blob([bytes as BlobPart]).stream();
-  return new Uint8Array(await new Response(source.pipeThrough(stream)).arrayBuffer());
+  const reader = source.pipeThrough(stream).getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (!value || value.byteLength === 0) {
+        continue;
+      }
+      totalBytes += value.byteLength;
+      if (maxBytes !== undefined && totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error("The compressed payload exceeds the supported size.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const first = chunks[0];
+  if (chunks.length === 1 && first) {
+    return first;
+  }
+  const output = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
 }
 
 /** Encode one chart object as base64 gzip JSON. */
@@ -73,11 +106,7 @@ export async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
 
 /** Expand gzip bytes and enforce the shared decompressed-size ceiling. */
 export async function gunzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
-  const decompressed = await transformBytes(bytes, new DecompressionStream("gzip"));
-  if (decompressed.byteLength > MAX_CHART_JSON_BYTES) {
-    throw new Error("The compressed payload exceeds the supported size.");
-  }
-  return decompressed;
+  return transformBytes(bytes, new DecompressionStream("gzip"), MAX_CHART_JSON_BYTES);
 }
 
 /** Encode JSON as a base64 gzip string for the plaintext change wire. */

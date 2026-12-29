@@ -25,7 +25,7 @@ const POOL_NAME = "rpe-redux-browser";
 const LIBRARY_APPLICATION_ID = 1380992338;
 // UTC change date (YYYYMMDD) of the browser documentStore layout. Existing plain
 // increment values through the last legacy release migrate in place.
-const LIBRARY_SCHEMA_VERSION = 20261217;
+const LIBRARY_SCHEMA_VERSION = 20261224;
 const LEGACY_LIBRARY_SCHEMA_VERSION = 9;
 const FIRST_DATE_SCHEMA_VERSION = 20260101;
 const DEFAULT_LIBRARY_GROUP = "Default";
@@ -40,8 +40,11 @@ function schemaVersionLabel(version: number): string {
   return `v${version}`;
 }
 
-/** Reject newer dated layouts and unrecognized values beyond the legacy series. */
+/** Reject negative values, newer dated layouts, and unrecognized values beyond the legacy series. */
 function schemaVersionTooNew(version: number): boolean {
+  if (!Number.isInteger(version) || version < 0) {
+    return true;
+  }
   if (version <= LEGACY_LIBRARY_SCHEMA_VERSION) {
     return false;
   }
@@ -277,20 +280,56 @@ function ensureColumn(table: string, name: string, ddl: string): void {
   }
 }
 
-/** Keep the newest pre-migration copies and remove older ones. */
+const PRE_MIGRATION_STAMP =
+  /^pre-migration-(?:v-?\d+|\d{4}-\d{2}-\d{2})-(\d+)(?:-[0-9a-f]{8})?\.sqlite$/iu;
+
+/** Extract a comparable millisecond timestamp from a pre-migration copy filename, or null. */
+function preMigrationCopyTimestamp(name: string): number | null {
+  const match = PRE_MIGRATION_STAMP.exec(name);
+  if (!match) {
+    return null;
+  }
+  const raw = match[1];
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return null;
+  }
+  return raw.length >= 16 ? Math.floor(parsed / 1e6) : parsed;
+}
+
+/** Keep the newest pre-migration copies by timestamp/mtime and remove older ones. */
 async function prunePreMigrationCopies(
   directory: FileSystemDirectoryHandle,
   keep: number,
 ): Promise<void> {
-  const names: string[] = [];
-  for await (const [name] of directory.entries()) {
-    if (name.startsWith("pre-migration-") && name.endsWith(".sqlite")) {
-      names.push(name);
+  const entries: Array<{ name: string; timestamp: number }> = [];
+  for await (const [name, handle] of directory.entries()) {
+    if (handle.kind !== "file") {
+      continue;
     }
+    if (!name.startsWith("pre-migration-") || !name.endsWith(".sqlite")) {
+      continue;
+    }
+    let timestamp = preMigrationCopyTimestamp(name);
+    if (timestamp === null) {
+      try {
+        const file = await (handle as FileSystemFileHandle).getFile();
+        timestamp = Number.isFinite(file.lastModified) ? file.lastModified : 0;
+      } catch {
+        timestamp = 0;
+      }
+    }
+    entries.push({ name, timestamp });
   }
-  names.sort();
-  for (const name of names.slice(0, Math.max(0, names.length - keep))) {
-    await directory.removeEntry(name);
+  entries.sort((left, right) => {
+    if (left.timestamp !== right.timestamp) {
+      return left.timestamp - right.timestamp;
+    }
+    return left.name < right.name ? -1 : left.name > right.name ? 1 : 0;
+  });
+  const limit = Math.max(0, keep);
+  for (const entry of entries.slice(0, Math.max(0, entries.length - limit))) {
+    await directory.removeEntry(entry.name);
   }
 }
 
@@ -363,55 +402,112 @@ async function migrateSchema(): Promise<void> {
     );
   }
   await copyBeforeMigration(version);
-  run(SCHEMA);
-  ensureColumn(
-    "revisions",
-    "chart_hash",
-    "ALTER TABLE revisions ADD COLUMN chart_hash TEXT NOT NULL DEFAULT ''",
-  );
-  run(`UPDATE projects SET grp = ? WHERE trim(grp) = ''`, [DEFAULT_LIBRARY_GROUP]);
-  const hasEventCount =
-    Number(
-      requireDb().selectValue(
-        `SELECT COUNT(*) FROM pragma_table_info('projects') WHERE name = 'event_count'`,
-      ),
-    ) > 0;
-  ensureColumn(
-    "projects",
-    "event_count",
-    "ALTER TABLE projects ADD COLUMN event_count INTEGER NOT NULL DEFAULT 0",
-  );
-  if (!hasEventCount) {
-    for (const row of requireDb().selectObjects(`SELECT id, chart FROM projects`)) {
-      const meta = extractMeta(parseJson(row.chart, {}));
-      run(`UPDATE projects SET event_count = ? WHERE id = ?`, [meta.eventCount, String(row.id)]);
+  run("BEGIN IMMEDIATE");
+  try {
+    run(SCHEMA);
+    run(`DROP TABLE IF EXISTS workbench_scripts`);
+    const hasStagedAt =
+      Number(
+        requireDb().selectValue(
+          `SELECT COUNT(*) FROM pragma_table_info('assets') WHERE name = 'staged_at'`,
+        ),
+      ) > 0;
+    ensureColumn(
+      "assets",
+      "staged_at",
+      "ALTER TABLE assets ADD COLUMN staged_at TEXT NOT NULL DEFAULT ''",
+    );
+    ensureColumn(
+      "assets",
+      "staged_by",
+      "ALTER TABLE assets ADD COLUMN staged_by TEXT NOT NULL DEFAULT ''",
+    );
+    if (!hasStagedAt) {
+      run(`
+        UPDATE assets SET staged_at = created_at
+        WHERE staged_at = ''
+          AND hash NOT IN (SELECT hash FROM project_assets)
+          AND hash NOT IN (SELECT hash FROM revision_assets)`);
     }
+    ensureColumn(
+      "revisions",
+      "chart_hash",
+      "ALTER TABLE revisions ADD COLUMN chart_hash TEXT NOT NULL DEFAULT ''",
+    );
+    run(`UPDATE projects SET grp = ? WHERE trim(grp) = ''`, [DEFAULT_LIBRARY_GROUP]);
+    const hasEventCount =
+      Number(
+        requireDb().selectValue(
+          `SELECT COUNT(*) FROM pragma_table_info('projects') WHERE name = 'event_count'`,
+        ),
+      ) > 0;
+    ensureColumn(
+      "projects",
+      "event_count",
+      "ALTER TABLE projects ADD COLUMN event_count INTEGER NOT NULL DEFAULT 0",
+    );
+    if (!hasEventCount) {
+      for (const row of requireDb().selectObjects(`SELECT id, chart FROM projects`)) {
+        const meta = extractMeta(parseJson(row.chart, {}));
+        run(`UPDATE projects SET event_count = ? WHERE id = ?`, [meta.eventCount, String(row.id)]);
+      }
+    }
+    ensureColumn(
+      "projects",
+      "edit_seconds",
+      "ALTER TABLE projects ADD COLUMN edit_seconds INTEGER NOT NULL DEFAULT 0",
+    );
+    ensureColumn(
+      "projects",
+      "thumbnail",
+      "ALTER TABLE projects ADD COLUMN thumbnail TEXT NOT NULL DEFAULT ''",
+    );
+    // A backup records the charting time it represents; rows written before the
+    // column existed read back as zero instead of a guessed value.
+    ensureColumn(
+      "chart_snapshots",
+      "edit_seconds",
+      "ALTER TABLE chart_snapshots ADD COLUMN edit_seconds INTEGER NOT NULL DEFAULT 0",
+    );
+    const hasLegacyMeta =
+      Number(
+        requireDb().selectValue(
+          `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'library_meta'`,
+        ),
+      ) > 0;
+    if (hasLegacyMeta) {
+      const legacyColumns = Number(
+        requireDb().selectValue(
+          `SELECT COUNT(*) FROM pragma_table_info('library_meta') WHERE name IN ('key', 'value')`,
+        ),
+      );
+      if (legacyColumns === 2) {
+        run(`
+          INSERT INTO project_meta (key, value)
+          SELECT key, value FROM library_meta
+          WHERE key IN ('database_id', 'created_at', 'schema_origin')
+            AND trim(value) != ''
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value
+          WHERE trim(project_meta.value) = ''`);
+      }
+    }
+    const now = nowString();
+    run(`INSERT OR IGNORE INTO project_meta (key, value) VALUES ('database_id', ?)`, [
+      crypto.randomUUID(),
+    ]);
+    run(`INSERT OR IGNORE INTO project_meta (key, value) VALUES ('created_at', ?)`, [now]);
+    run(`INSERT OR IGNORE INTO project_meta (key, value) VALUES ('schema_origin', 'browser')`);
+    run(`PRAGMA application_id = ${LIBRARY_APPLICATION_ID}`);
+    run(`PRAGMA user_version = ${LIBRARY_SCHEMA_VERSION}`);
+    run("COMMIT");
+  } catch (error) {
+    try {
+      run("ROLLBACK");
+    } catch {
+      /* transaction may already be rolled back */
+    }
+    throw error;
   }
-  ensureColumn(
-    "projects",
-    "edit_seconds",
-    "ALTER TABLE projects ADD COLUMN edit_seconds INTEGER NOT NULL DEFAULT 0",
-  );
-  ensureColumn(
-    "projects",
-    "thumbnail",
-    "ALTER TABLE projects ADD COLUMN thumbnail TEXT NOT NULL DEFAULT ''",
-  );
-  // A backup records the charting time it represents; rows written before the
-  // column existed read back as zero instead of a guessed value.
-  ensureColumn(
-    "chart_snapshots",
-    "edit_seconds",
-    "ALTER TABLE chart_snapshots ADD COLUMN edit_seconds INTEGER NOT NULL DEFAULT 0",
-  );
-  const now = nowString();
-  run(`INSERT OR IGNORE INTO project_meta (key, value) VALUES ('database_id', ?)`, [
-    crypto.randomUUID(),
-  ]);
-  run(`INSERT OR IGNORE INTO project_meta (key, value) VALUES ('created_at', ?)`, [now]);
-  run(`INSERT OR IGNORE INTO project_meta (key, value) VALUES ('schema_origin', 'browser')`);
-  run(`PRAGMA application_id = ${LIBRARY_APPLICATION_ID}`);
-  run(`PRAGMA user_version = ${LIBRARY_SCHEMA_VERSION}`);
 }
 
 let recoveryError = "";

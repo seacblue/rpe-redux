@@ -35,6 +35,8 @@ import {
 const LINE_PLACEHOLDER = Symbol("chart-line-placeholder");
 /** Durable summary associated with each placeholder object across shifts and undo/redo. */
 const placeholderSummaries = new WeakMap<JudgeLine, ChartLineSummary>();
+/** Durable provider source index associated with each placeholder object across shifts and undo/redo. */
+const placeholderSourceIndices = new WeakMap<JudgeLine, number | null>();
 let nextPendingFingerprintId = 1;
 
 /**
@@ -55,6 +57,8 @@ export function isPlaceholderLine(line: unknown): boolean {
 
 /** One line's load state and optional materialized object. */
 interface LineSlot {
+  /** Original index in the backing provider, or null for lines created in memory. */
+  sourceIndex: number | null;
   summary: ChartLineSummary;
   state: "missing" | "loading" | "loaded" | "dirty" | "invalid";
   line?: JudgeLine;
@@ -101,7 +105,10 @@ export class ChartPagingLimitError extends Error {
 }
 
 /** The placeholder line shown for a line whose source text is not loaded. */
-function placeholderLine(summary: ChartLineSummary): JudgeLine {
+function placeholderLine(
+  summary: ChartLineSummary,
+  sourceIndex: number | null = summary.index,
+): JudgeLine {
   const line = {
     ...(summary.id ? { id: summary.id as ChartObjectId } : {}),
     Name: `Line ${summary.index}`,
@@ -115,6 +122,7 @@ function placeholderLine(summary: ChartLineSummary): JudgeLine {
   } as JudgeLine;
   Object.defineProperty(line, LINE_PLACEHOLDER, { value: true });
   placeholderSummaries.set(line, summary);
+  placeholderSourceIndices.set(line, sourceIndex);
   return line;
 }
 
@@ -238,13 +246,14 @@ export class ChartDocument {
         : ([{ bpm: 120, startTime: [0, 0, 1] }] as BpmEntry[]),
     );
     this.slots = Array.from({ length: this.lineCount }, (unused, index) => ({
+      sourceIndex: index,
       summary: options.index?.lines[index] ?? emptySummary(index),
       state: "missing",
       lastUsed: 0,
     }));
     this.lines = new Array<JudgeLine>(this.lineCount);
     for (let index = 0; index < this.lineCount; index++) {
-      this.lines[index] = placeholderLine(this.slots[index].summary);
+      this.lines[index] = placeholderLine(this.slots[index].summary, this.slots[index].sourceIndex);
     }
     this.fingerprintReadyState = !options.index?.fingerprintsPending;
     if (!this.fingerprintReadyState) {
@@ -346,13 +355,14 @@ export class ChartDocument {
    * it, and leaving the slot pending would keep `whenFingerprintReady` unsettled
    * forever.
    */
-  applyFingerprintSeed(index: number, seed: ChartLineRevisionSeed): void {
-    const slot = this.slots[index];
-    if (!slot) {
-      return;
-    }
-    this.pendingFingerprintSlots.delete(index);
-    if (seed.digest) {
+  applyFingerprintSeed(sourceIndex: number, seed: ChartLineRevisionSeed): void {
+    this.pendingFingerprintSlots.delete(sourceIndex);
+    const slotIndex =
+      this.slots[sourceIndex]?.sourceIndex === sourceIndex
+        ? sourceIndex
+        : this.slots.findIndex((candidate) => candidate.sourceIndex === sourceIndex);
+    const slot = slotIndex >= 0 ? this.slots[slotIndex] : undefined;
+    if (slot && seed.digest) {
       const needsChildDigests =
         seed.childDigests !== undefined && slot.summary.childDigests === undefined;
       const needsDigest = !slot.summary.digest;
@@ -364,12 +374,12 @@ export class ChartDocument {
           ...(seed.childDigests !== undefined ? { childDigests: seed.childDigests } : {}),
         };
         slot.summary = summary;
-        if (isPlaceholderLine(this.lines[index])) {
-          placeholderSummaries.set(this.lines[index], summary);
+        if (isPlaceholderLine(this.lines[slotIndex])) {
+          placeholderSummaries.set(this.lines[slotIndex], summary);
         }
         const indexedLines = this.index?.lines as ChartLineSummary[] | undefined;
-        if (indexedLines) {
-          indexedLines[index] = summary;
+        if (indexedLines && sourceIndex >= 0 && sourceIndex < indexedLines.length) {
+          indexedLines[sourceIndex] = { ...summary, index: sourceIndex };
         }
         this.fingerprintCache = null;
       }
@@ -579,8 +589,9 @@ export class ChartDocument {
     }
     while (this.slots.length < lines.length) {
       const index = this.slots.length;
-      this.slots.push({ summary: emptySummary(index), state: "missing", lastUsed: 0 });
-      this.lines.push(placeholderLine(emptySummary(index)));
+      const summary = emptySummary(index);
+      this.slots.push({ sourceIndex: null, summary, state: "missing", lastUsed: 0 });
+      this.lines.push(placeholderLine(summary, null));
     }
     if (this.slots.length > lines.length) {
       for (const slot of this.slots.slice(lines.length)) {
@@ -609,6 +620,9 @@ export class ChartDocument {
           slot.raw = undefined;
           const summary = { ...(placeholderSummaries.get(line) ?? slot.summary), index };
           slot.summary = summary;
+          if (placeholderSourceIndices.has(line)) {
+            slot.sourceIndex = placeholderSourceIndices.get(line) ?? null;
+          }
           placeholderSummaries.set(line, summary);
           this.lines[index] = line;
           continue;
@@ -654,6 +668,9 @@ export class ChartDocument {
         slot.raw = undefined;
         const summary = { ...(placeholderSummaries.get(line) ?? slot.summary), index };
         slot.summary = summary;
+        if (placeholderSourceIndices.has(line)) {
+          slot.sourceIndex = placeholderSourceIndices.get(line) ?? null;
+        }
         placeholderSummaries.set(line, summary);
         this.lines[index] = line;
         continue;
@@ -702,7 +719,13 @@ export class ChartDocument {
     const at = Math.max(0, Math.min(this.slots.length, index));
     const normalized = this.normalizeLine(line);
     const summary = summarizeChartLine(normalized, at, this.tempo);
-    this.slots.splice(at, 0, { summary, state: "dirty", line: normalized, lastUsed: ++this.clock });
+    this.slots.splice(at, 0, {
+      sourceIndex: null,
+      summary,
+      state: "dirty",
+      line: normalized,
+      lastUsed: ++this.clock,
+    });
     this.lines.splice(at, 0, normalized);
     this.lineCount = this.slots.length;
     this.header = { ...this.header, lineCount: this.lineCount };
@@ -895,14 +918,20 @@ export class ChartDocument {
       }
       if (slot.state === "dirty" && slot.line) {
         await sink(stringifyChartValue(slot.line));
-      } else {
+      } else if (slot.raw !== undefined) {
+        await sink(slot.raw);
+      } else if (slot.sourceIndex !== null) {
         // Clean lines are copied from the source without parsing or assigning
         // ids; the index already validated their structure when it was built.
-        const source = slot.raw ?? (await this.provider.readLine(index));
+        const source = await this.provider.readLine(slot.sourceIndex);
         if (source === undefined) {
           throw new Error(`Missing chart line ${index}`);
         }
         await sink(typeof source === "string" ? source : source.raw);
+      } else if (slot.line) {
+        await sink(stringifyChartValue(slot.line));
+      } else {
+        throw new Error(`Missing chart line ${index}`);
       }
       if (budget.exhausted()) {
         await yieldToRenderer();
@@ -914,7 +943,11 @@ export class ChartDocument {
 
   /** Load one line from raw text or the provider. */
   private async loadLine(index: number, slot: LineSlot, signal?: AbortSignal): Promise<JudgeLine> {
-    const source = slot.raw ?? (await this.provider.readLine(index, signal));
+    const source =
+      slot.raw ??
+      (slot.sourceIndex !== null
+        ? await this.provider.readLine(slot.sourceIndex, signal)
+        : undefined);
     if (source === undefined) {
       slot.state = "invalid";
       throw new Error(`Missing chart line ${index}`);
@@ -945,10 +978,15 @@ export class ChartDocument {
       slot.summary.flags & LINE_FLAG_IDS
         ? (value as unknown as JudgeLine)
         : this.normalizeLine(value as unknown as JudgeLine);
+    const currentIndex =
+      this.slots[slot.summary.index] === slot ? slot.summary.index : this.slots.indexOf(slot);
+    if (currentIndex < 0) {
+      return line;
+    }
     if (this.tempoDirty) {
       slot.summary = summarizeChartLine(
         line,
-        index,
+        currentIndex,
         this.tempo,
         slot.summary.byteOffset,
         slot.summary.byteLength,
@@ -967,7 +1005,7 @@ export class ChartDocument {
     // the clean line, so do not walk every note and event just to prime a
     // copy-on-write cache that an edit can build on demand.
     const valueDigests = typeof source === "string" ? undefined : source.valueDigests;
-    this.installLine(index, line, "loaded", raw, valueDigests);
+    this.installLine(currentIndex, line, "loaded", raw, valueDigests);
     this.evict();
     return line;
   }
@@ -1064,7 +1102,7 @@ export class ChartDocument {
       return;
     }
     const candidates = this.slots
-      .filter((slot) => slot.line && slot.state === "loaded")
+      .filter((slot) => slot.line && slot.state === "loaded" && slot.sourceIndex !== null)
       .sort((left, right) => left.lastUsed - right.lastUsed);
     let lineCount = this.slots.reduce((count, slot) => count + (slot.line ? 1 : 0), 0);
     for (const slot of candidates) {
@@ -1080,7 +1118,7 @@ export class ChartDocument {
       slot.state = "missing";
       slot.raw = undefined;
       this.cachedBytes = Math.max(0, this.cachedBytes - rawLength);
-      this.lines[index] = placeholderLine(slot.summary);
+      this.lines[index] = placeholderLine(slot.summary, slot.sourceIndex);
       lineCount -= 1;
     }
   }

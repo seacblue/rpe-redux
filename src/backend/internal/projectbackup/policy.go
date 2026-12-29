@@ -53,7 +53,9 @@ var excludedSettingKeys = map[string]bool{
 func excludedPreferenceKey(key string) bool {
 	return excludedSettingKeys[key] ||
 		strings.HasPrefix(key, "extension.") ||
-		strings.HasPrefix(key, "mod.")
+		strings.HasPrefix(key, "extension:") ||
+		strings.HasPrefix(key, "mod.") ||
+		strings.HasPrefix(key, "mod:")
 }
 
 // portablePreferences turns the live preference document into the snapshot

@@ -408,12 +408,12 @@ func (s *Server) sendChartPayload(
 		s.send(socket, payload)
 		return
 	}
-	bytes, ok := s.rooms.chartBytes(room)
+	bytes, revision, fingerprint, ok := s.rooms.chartBytesSnapshot(room)
 	if !ok || len(bytes) == 0 {
 		s.send(socket, payload)
 		return
 	}
-	transferID := fmt.Sprintf("%s:%d", room.ID, room.Revision)
+	transferID := fmt.Sprintf("%s:%d", room.ID, revision)
 	count := (len(bytes) + collabChartChunkBytes - 1) / collabChartChunkBytes
 	delete(payload, "chart")
 	delete(payload, "chartEncoding")
@@ -421,6 +421,10 @@ func (s *Server) sendChartPayload(
 	payload["chartTransfer"] = transferID
 	payload["chartSize"] = len(bytes)
 	payload["chartChunkCount"] = count
+	// The payload was assembled before this snapshot was taken. Replace its
+	// chart identity with the metadata that belongs to the bytes being sent.
+	payload["revision"] = revision
+	payload["fingerprint"] = fingerprint
 	if !s.sendWait(socket, payload) {
 		return
 	}
@@ -723,10 +727,11 @@ func (s *Server) handleMessage(socket *collabSocket, message map[string]any) {
 			s.send(socket, map[string]any{"type": "rejected", "reason": failure.Code, "message": failure.Message})
 			return
 		}
+		settings := s.rooms.roomSettings(room)
 		s.send(socket, map[string]any{
 			"type":       "room-info",
 			"roomId":     room.ID,
-			"maxMembers": room.MaxMembers,
+			"maxMembers": settings.MaxMembers,
 			"members":    s.rooms.members(room),
 		})
 		return
@@ -746,7 +751,8 @@ func (s *Server) handleMessage(socket *collabSocket, message map[string]any) {
 			s.sendError(socket, failure.Code, failure.Message)
 			return
 		}
-		s.broadcast(room, map[string]any{"type": "room-settings", "maxMembers": room.MaxMembers}, nil)
+		settings := s.rooms.roomSettings(room)
+		s.broadcast(room, map[string]any{"type": "room-settings", "maxMembers": settings.MaxMembers}, nil)
 		s.persistSchedule()
 		return
 	case "set-password":
@@ -761,10 +767,11 @@ func (s *Server) handleMessage(socket *collabSocket, message map[string]any) {
 			s.sendError(socket, failure.Code, failure.Message)
 			return
 		}
+		settings := s.rooms.roomSettings(room)
 		s.broadcast(room, map[string]any{
 			"type":       "room-settings",
-			"maxMembers": room.MaxMembers,
-			"invite":     room.Invite,
+			"maxMembers": settings.MaxMembers,
+			"invite":     settings.Invite,
 		}, nil)
 		s.persistSchedule()
 		return
@@ -778,7 +785,7 @@ func (s *Server) handleMessage(socket *collabSocket, message map[string]any) {
 		}
 		s.attach(socket, room, member)
 		s.welcomeResumed(socket, room, member, message)
-		if member.Role == "host" {
+		if role, ok := s.rooms.memberRole(room, member.ID); ok && role == "host" {
 			for _, request := range s.rooms.pendingFor(room) {
 				s.send(socket, map[string]any{"type": "pending", "requestId": request.RequestID, "profile": request.Profile})
 			}
@@ -1138,7 +1145,9 @@ func (s *Server) handleSetRole(socket *collabSocket, connection *collabConn, roo
 	s.broadcast(room, map[string]any{"type": "members", "members": s.rooms.members(room)}, nil)
 	s.broadcast(room, map[string]any{"type": "locks", "locks": s.rooms.roomLocks(room)}, nil)
 	if target := s.socketFor(member.ID); target != nil {
-		s.send(target, map[string]any{"type": "permission", "role": member.Role})
+		if role, ok := s.rooms.memberRole(room, member.ID); ok {
+			s.send(target, map[string]any{"type": "permission", "role": role})
+		}
 	}
 }
 

@@ -39,6 +39,23 @@ function staleError(message: string): Error & { code: string } {
   return Object.assign(new Error(message), { code: "stale_read" });
 }
 
+/**
+ * Build a namespaced supersede key for requests that carry an explicit non-empty
+ * `requestId`. Requests without a token return `null` and run concurrently
+ * without cancelling each other.
+ */
+function analysisSupersedeKey(request: TemporalAnalysisWorkerRequest): string | null {
+  if (request.kind === "read" || request.kind === "read-page") {
+    const raw = request.options.requestId;
+    return typeof raw === "string" && raw.trim().length > 0 ? `read:${raw}` : null;
+  }
+  if (request.kind === "query-at") {
+    const raw = request.request.requestId;
+    return typeof raw === "string" && raw.trim().length > 0 ? `query-at:${raw}` : null;
+  }
+  return null;
+}
+
 /** Create a Worker-backed host whose index is replaced only at chart revisions. */
 export function createTemporalAnalysisHost({
   preview,
@@ -51,7 +68,17 @@ export function createTemporalAnalysisHost({
   let indexedChart: Chart | null = null;
   let indexedRevision: TemporalAnalysisRevision | null = null;
   let indexReady: Promise<void> | null = null;
+  let disposed = false;
   const activeAnalysis = new Map<string, { id: number; reject: (error: unknown) => void }>();
+
+  const clearIndex = (target?: Promise<void>): void => {
+    if (target !== undefined && indexReady !== target) {
+      return;
+    }
+    indexedChart = null;
+    indexedRevision = null;
+    indexReady = null;
+  };
 
   const chartFor = (request?: HitTestAtRequest): Chart | null => {
     if (request?.surface === "timeline") {
@@ -76,9 +103,17 @@ export function createTemporalAnalysisHost({
   };
 
   const post = <T>(message: TemporalAnalysisWorkerRequest): Promise<T> => {
+    if (disposed) {
+      return Promise.reject(staleError("Chart analysis worker was disposed"));
+    }
     return new Promise<T>((resolve, reject) => {
       pending.set(message.id, { resolve: resolve as (value: unknown) => void, reject });
-      worker.postMessage(message);
+      try {
+        worker.postMessage(message);
+      } catch (error) {
+        pending.delete(message.id);
+        reject(error);
+      }
     });
   };
 
@@ -93,8 +128,15 @@ export function createTemporalAnalysisHost({
     indexedChart = chart;
     indexedRevision = revision;
     const id = ++nextRequestId;
-    indexReady = post<void>({ kind: "set-chart", id, chart, revision }).then(() => undefined);
-    return indexReady;
+    const ready = post<void>({ kind: "set-chart", id, chart, revision }).then(
+      () => undefined,
+      (error) => {
+        clearIndex(ready);
+        throw error;
+      },
+    );
+    indexReady = ready;
+    return ready;
   };
 
   const run = async <T>(
@@ -103,45 +145,50 @@ export function createTemporalAnalysisHost({
     request: TemporalAnalysisWorkerRequest,
   ): Promise<T> => {
     await ensureIndex(chart, revision);
-    // Only an explicit request id opts into superseding an older request of the
-    // same logical caller. Anonymous reads must run independently: concurrent
-    // collection reads are valid and share no identity of their own.
-    const requestId =
-      request.kind === "read" || request.kind === "read-page"
-        ? request.options.requestId
-        : request.kind === "query-at"
-          ? request.request.requestId
-          : undefined;
-    const previous = requestId === undefined ? undefined : activeAnalysis.get(requestId);
+    if (disposed) {
+      throw staleError("Chart analysis worker was disposed");
+    }
+    if (
+      indexedChart !== chart ||
+      indexedRevision?.chartFingerprint !== revision.chartFingerprint ||
+      indexedRevision.generation !== revision.generation
+    ) {
+      throw staleError(
+        "Chart changed before the asynchronous request ran; retry against the new revision",
+      );
+    }
+    const supersedeKey = analysisSupersedeKey(request);
+    if (!supersedeKey) {
+      return post<T>(request);
+    }
+    const previous = activeAnalysis.get(supersedeKey);
     if (previous) {
       previous.reject(staleError("Analysis request was superseded by a newer request"));
     }
     const promise = post<T>(request);
-    if (requestId !== undefined) {
-      activeAnalysis.set(requestId, {
-        id: request.id,
-        reject: (error) => {
-          const current = pending.get(request.id);
-          if (!current) {
-            return;
-          }
-          pending.delete(request.id);
-          current.reject(error);
-        },
-      });
-      void promise.then(
-        () => {
-          if (activeAnalysis.get(requestId)?.id === request.id) {
-            activeAnalysis.delete(requestId);
-          }
-        },
-        () => {
-          if (activeAnalysis.get(requestId)?.id === request.id) {
-            activeAnalysis.delete(requestId);
-          }
-        },
-      );
-    }
+    activeAnalysis.set(supersedeKey, {
+      id: request.id,
+      reject: (error) => {
+        const current = pending.get(request.id);
+        if (!current) {
+          return;
+        }
+        pending.delete(request.id);
+        current.reject(error);
+      },
+    });
+    void promise.then(
+      () => {
+        if (activeAnalysis.get(supersedeKey)?.id === request.id) {
+          activeAnalysis.delete(supersedeKey);
+        }
+      },
+      () => {
+        if (activeAnalysis.get(supersedeKey)?.id === request.id) {
+          activeAnalysis.delete(supersedeKey);
+        }
+      },
+    );
     return promise;
   };
 
@@ -162,6 +209,8 @@ export function createTemporalAnalysisHost({
   };
   worker.onerror = (event: ErrorEvent) => {
     const error = new Error(event.message || "Chart analysis worker failed");
+    clearIndex();
+    activeAnalysis.clear();
     for (const request of pending.values()) {
       request.reject(error);
     }
@@ -282,6 +331,8 @@ export function createTemporalAnalysisHost({
       };
     },
     dispose(): void {
+      disposed = true;
+      clearIndex();
       worker.terminate();
       for (const request of pending.values()) {
         request.reject(staleError("Chart analysis worker was disposed"));

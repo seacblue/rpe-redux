@@ -23,6 +23,7 @@ import { randomToken, sha256Hex } from "./digest.ts";
 import { base64ToBytes, bytesToBase64 } from "../utils/base64.ts";
 import {
   CHANGES_GZIP_THRESHOLD_BYTES,
+  MAX_CHART_JSON_BYTES,
   decodeChartWire,
   decodeGzipJson,
   encodeGzipJson,
@@ -172,6 +173,8 @@ const HEARTBEAT_MS = 20_000;
 const HEARTBEAT_TIMEOUT_MS = 10_000;
 /** A large asset may take minutes on a LAN, but a lost acknowledgement must not hang a save. */
 const ASSET_ACK_TIMEOUT_MS = 300_000;
+/** Upper bound on chunks in one chunked welcome/snapshot chart transfer. */
+const MAX_CHART_TRANSFER_CHUNKS = 65_536;
 
 /** Whether a parsed value looks like a tagged server message. */
 function isMessage(value: unknown): value is ServerMessage {
@@ -1383,10 +1386,14 @@ export class CollaborationClient {
     const count = message.chartChunkCount;
     if (
       !id ||
+      typeof size !== "number" ||
       !Number.isSafeInteger(size) ||
-      (size ?? 0) <= 0 ||
+      size <= 0 ||
+      size > MAX_CHART_JSON_BYTES ||
+      typeof count !== "number" ||
       !Number.isSafeInteger(count) ||
-      (count ?? 0) <= 0
+      count <= 0 ||
+      count > MAX_CHART_TRANSFER_CHUNKS
     ) {
       this.failInitial("The room chart transfer is malformed.", "invalid_chart");
       return;
@@ -1394,10 +1401,10 @@ export class CollaborationClient {
     this.chartTransfer = {
       message,
       id,
-      size: size as number,
-      count: count as number,
-      bytes: new Uint8Array(size as number),
-      seen: new Uint8Array(count as number),
+      size,
+      count,
+      bytes: new Uint8Array(size),
+      seen: new Uint8Array(count),
       received: 0,
     };
     this.decoding = true;
@@ -1818,10 +1825,28 @@ export class CollaborationClient {
         return;
       }
       case "asset-download-begin": {
+        let assembler: AssetAssembler;
+        try {
+          if (
+            !Number.isSafeInteger(message.asset.size) ||
+            message.asset.size < 0 ||
+            message.asset.size > MAX_ASSET_BYTES
+          ) {
+            throw new RangeError("Asset size exceeds the supported limit.");
+          }
+          assembler = new AssetAssembler(message.asset.size, message.chunkSize);
+        } catch {
+          this.requestedHashes.delete(`${message.asset.name}\n${message.asset.hash}`);
+          this.options.onAssetError?.(
+            `${message.asset.name} exceeds the maximum supported asset size`,
+            message.asset.name,
+          );
+          return;
+        }
         this.downloads.set(message.requestId, {
           requestId: message.requestId,
           asset: message.asset,
-          assembler: new AssetAssembler(message.asset.size, message.chunkSize),
+          assembler,
         });
         this.reportAssetProgress(message.asset.name, "download", "begin", 0, message.asset.size);
         return;

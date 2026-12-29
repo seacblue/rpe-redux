@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -54,7 +55,7 @@ const applicationID = 1380992338
 // schemaVersion is the UTC date (YYYYMMDD) on which the project layout last
 // changed. This build creates and expects that layout. Older databases are
 // migrated additively; derived counts may be backfilled.
-const schemaVersion = 20261217
+const schemaVersion = 20261224
 
 // legacySchemaVersion is the last release that stored a plain increment in
 // PRAGMA user_version instead of a date. It remains accepted so existing
@@ -73,8 +74,12 @@ func schemaVersionLabel(version int) string {
 }
 
 // schemaVersionTooNew reports whether a project was written by a newer build,
-// including unrecognized increment values between the legacy and dated series.
+// including negative values and unrecognized increment values between the legacy
+// and dated series.
 func schemaVersionTooNew(version int) bool {
+	if version < 0 {
+		return true
+	}
 	if version <= legacySchemaVersion {
 		return false
 	}
@@ -369,26 +374,66 @@ func (s *Store) backupBeforeMigration(ctx context.Context, version int) error {
 	return nil
 }
 
-// prunePreMigrationBackups keeps the newest copies and ignores other files.
+// preMigrationTimestampPattern extracts the trailing integer timestamp from a
+// pre-migration backup filename regardless of the version label prefix.
+var preMigrationTimestampPattern = regexp.MustCompile(
+	`^pre-migration-(?:v-?\d+|\d{4}-\d{2}-\d{2})-(\d+)\.sqlite$`,
+)
+
+// preMigrationBackupTimestamp returns the sort timestamp (Unix nanoseconds) for
+// one pre-migration backup file, preferring the trailing filename stamp and
+// falling back to mtime.
+func preMigrationBackupTimestamp(entry os.DirEntry) int64 {
+	if match := preMigrationTimestampPattern.FindStringSubmatch(entry.Name()); len(match) == 2 {
+		raw := match[1]
+		if parsed, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			if len(raw) == 13 {
+				return parsed * int64(time.Millisecond)
+			}
+			return parsed
+		}
+	}
+	if info, err := entry.Info(); err == nil {
+		return info.ModTime().UnixNano()
+	}
+	return 0
+}
+
+// prunePreMigrationBackups keeps the newest copies by timestamp/mtime and ignores other files.
 func prunePreMigrationBackups(directory string, keep int) {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
 		return
 	}
-	names := make([]string, 0, len(entries))
+	type backupFile struct {
+		name      string
+		timestamp int64
+	}
+	files := make([]backupFile, 0, len(entries))
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
 		name := entry.Name()
 		if strings.HasPrefix(name, "pre-migration-") && strings.HasSuffix(name, ".sqlite") {
-			names = append(names, name)
+			files = append(files, backupFile{
+				name:      name,
+				timestamp: preMigrationBackupTimestamp(entry),
+			})
 		}
 	}
-	sort.Strings(names)
-	if len(names) > keep {
-		for _, name := range names[:len(names)-keep] {
-			_ = os.Remove(filepath.Join(directory, name))
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].timestamp != files[j].timestamp {
+			return files[i].timestamp < files[j].timestamp
+		}
+		return files[i].name < files[j].name
+	})
+	if keep < 0 {
+		keep = 0
+	}
+	if len(files) > keep {
+		for _, item := range files[:len(files)-keep] {
+			_ = os.Remove(filepath.Join(directory, item.name))
 		}
 	}
 }
@@ -435,10 +480,47 @@ func (s *Store) ensureRevisionChartHashColumn(ctx context.Context, tx *sql.Tx) e
 	return err
 }
 
+// copyLegacyLibraryMeta idempotently carries database identity metadata forward
+// from the retired `library_meta` table into `project_meta` before fresh values
+// are generated.
+func (s *Store) copyLegacyLibraryMeta(ctx context.Context, tx *sql.Tx) error {
+	var hasLegacy int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'library_meta'`).
+		Scan(&hasLegacy); err != nil {
+		return fmt.Errorf("inspect legacy library_meta table: %w", err)
+	}
+	if hasLegacy == 0 {
+		return nil
+	}
+	var legacyColumns int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM pragma_table_info('library_meta') WHERE name IN ('key', 'value')`).
+		Scan(&legacyColumns); err != nil {
+		return fmt.Errorf("inspect legacy library_meta columns: %w", err)
+	}
+	if legacyColumns != 2 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO project_meta (key, value)
+		SELECT key, value FROM library_meta
+		WHERE key IN ('database_id', 'created_at', 'schema_origin')
+		  AND trim(value) != ''
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value
+		WHERE trim(project_meta.value) = ''`); err != nil {
+		return fmt.Errorf("copy legacy library_meta into project_meta: %w", err)
+	}
+	return nil
+}
+
 // ensureProjectMeta records stable project identity and the origin of the
 // schema. The values are advisory for snapshots and imports; the live database
 // remains the source of truth.
 func (s *Store) ensureProjectMeta(ctx context.Context, tx *sql.Tx) error {
+	if err := s.copyLegacyLibraryMeta(ctx, tx); err != nil {
+		return err
+	}
 	databaseID, err := newID()
 	if err != nil {
 		return fmt.Errorf("generate database id: %w", err)

@@ -50,6 +50,12 @@ interface TemporalLineIndex {
   readonly events: ReadonlyMap<string, TemporalEventTrack>;
 }
 
+/** Optional work counters populated by indexed temporal queries for deterministic diagnostics. */
+export interface TemporalQueryStats {
+  binarySearchSteps: number;
+  scannedEntries: number;
+}
+
 /** Immutable chart index shared by all queries at one chart generation. */
 export interface TemporalChartIndex {
   readonly chart: Chart;
@@ -120,10 +126,17 @@ function createRangeIndex<T extends { startTime: readonly number[]; endTime: rea
 }
 
 /** Return entries whose inclusive interval contains one beat. */
-function activeEntries<T>(index: TemporalRangeIndex<T>, beat: number): readonly TemporalEntry<T>[] {
+function activeEntries<T>(
+  index: TemporalRangeIndex<T>,
+  beat: number,
+  stats?: TemporalQueryStats,
+): readonly TemporalEntry<T>[] {
   let high = index.starts.length;
   let low = 0;
   while (low < high) {
+    if (stats) {
+      stats.binarySearchSteps += 1;
+    }
     const middle = (low + high) >>> 1;
     if (index.starts[middle] <= beat) {
       low = middle + 1;
@@ -133,6 +146,9 @@ function activeEntries<T>(index: TemporalRangeIndex<T>, beat: number): readonly 
   }
   const active: TemporalEntry<T>[] = [];
   for (let cursor = low - 1; cursor >= 0; cursor -= 1) {
+    if (stats) {
+      stats.scannedEntries += 1;
+    }
     if (index.prefixMaxEnd[cursor] < beat) {
       break;
     }
@@ -149,21 +165,28 @@ function windowEntries<T>(
   index: TemporalRangeIndex<T>,
   fromBeat: number | undefined,
   toBeat: number | undefined,
+  stats?: TemporalQueryStats,
 ): readonly TemporalEntry<T>[] {
   if (fromBeat === undefined && toBeat === undefined) {
+    if (stats) {
+      stats.scannedEntries += index.entries.length;
+    }
     return index.entries;
   }
   const start = fromBeat ?? Number.NEGATIVE_INFINITY;
   const end = toBeat ?? Number.POSITIVE_INFINITY;
   const selected = new Map<number, TemporalEntry<T>>();
   if (Number.isFinite(start)) {
-    for (const entry of activeEntries(index, start)) {
+    for (const entry of activeEntries(index, start, stats)) {
       selected.set(entry.sourceIndex, entry);
     }
   }
   let lower = 0;
   let upper = index.starts.length;
   while (lower < upper) {
+    if (stats) {
+      stats.binarySearchSteps += 1;
+    }
     const middle = (lower + upper) >>> 1;
     if (index.starts[middle] < start) {
       lower = middle + 1;
@@ -173,6 +196,9 @@ function windowEntries<T>(
   }
   let cursor = lower;
   while (cursor < index.entries.length && index.starts[cursor] <= end) {
+    if (stats) {
+      stats.scannedEntries += 1;
+    }
     const entry = index.entries[cursor];
     if (entry.endBeat >= start) {
       selected.set(entry.sourceIndex, entry);
@@ -266,10 +292,16 @@ function lineIndexes(index: TemporalChartIndex, request: HitTestAtRequest): read
     : [request.lineIndex];
 }
 
-/** Query the index without scanning unrelated notes or event tracks. */
+/**
+ * Query the index without scanning unrelated notes or event tracks.
+ *
+ * @param stats Optional mutable diagnostic counters. When supplied, this
+ * object is incremented in place and is not reset by the query.
+ */
 export function queryIndexedChartAtTime(
   index: TemporalChartIndex,
   request: HitTestAtRequest,
+  stats?: TemporalQueryStats,
 ): HitTestQueryResult {
   const time = resolveTime(request.time, index.tempo);
   const include = includedKinds(request);
@@ -290,7 +322,7 @@ export function queryIndexedChartAtTime(
       continue;
     }
     if (include.has("note")) {
-      for (const entry of activeEntries(line.notes, beatValue(time.beat))) {
+      for (const entry of activeEntries(line.notes, beatValue(time.beat), stats)) {
         const note = entry.value;
         addHit({
           kind: "note",
@@ -337,7 +369,7 @@ export function queryIndexedChartAtTime(
           if (!track) {
             continue;
           }
-          for (const entry of activeEntries(track.entries, beatValue(time.beat))) {
+          for (const entry of activeEntries(track.entries, beatValue(time.beat), stats)) {
             const event = entry.value;
             const resolvedLayer = eventLayerFor(type, layer);
             addHit({
@@ -380,12 +412,18 @@ export interface TemporalWindowResult {
   readonly truncated: boolean;
 }
 
-/** Return bounded detached note/event rows overlapping one authored window. */
+/**
+ * Return bounded detached note/event rows overlapping one authored window.
+ *
+ * @param stats Optional mutable diagnostic counters. When supplied, this
+ * object is incremented in place and is not reset by the query.
+ */
 export function readIndexedWindow(
   index: TemporalChartIndex,
   collection: "notes" | "events",
   filter: NormalizedChartReadFilter | null,
   limit: number,
+  stats?: TemporalQueryStats,
 ): TemporalWindowResult {
   const rows: Array<{
     readonly startBeat: number;
@@ -398,7 +436,7 @@ export function readIndexedWindow(
       continue;
     }
     if (collection === "notes") {
-      for (const entry of windowEntries(line.notes, filter?.fromBeat, filter?.toBeat)) {
+      for (const entry of windowEntries(line.notes, filter?.fromBeat, filter?.toBeat, stats)) {
         const note = entry.value;
         if (!note.id || (filter && !matchesBeatWindow(note.startTime, note.endTime, filter))) {
           continue;
@@ -432,7 +470,7 @@ export function readIndexedWindow(
       if (filter?.layer !== undefined && filter.layer !== trackLayer) {
         continue;
       }
-      for (const entry of windowEntries(track.entries, filter?.fromBeat, filter?.toBeat)) {
+      for (const entry of windowEntries(track.entries, filter?.fromBeat, filter?.toBeat, stats)) {
         const event = entry.value;
         if (!event.id || (filter && !matchesBeatWindow(event.startTime, event.endTime, filter))) {
           continue;

@@ -60,13 +60,19 @@ type cachedProject struct {
 	revisions int
 }
 
-func projectChangeKey(project projectRow) string {
+func projectChangeKey(project projectRow, revisions []revisionRow) string {
+	revisionSummary := make([][5]any, 0, len(revisions))
+	for _, revision := range revisions {
+		revisionSummary = append(revisionSummary, [5]any{
+			revision.ID, revision.Label, revision.ChartHash, revision.Size, revision.CreatedAt,
+		})
+	}
 	value, _ := json.Marshal([]any{
 		project.ID, project.Name, project.Group, project.Charter,
-		project.Composer, project.Level, project.Background, project.Song,
+		project.Composer, project.Level, project.Background, project.Thumbnail, project.Song,
 		project.NoteCount, project.EventCount, project.EditSeconds, project.Revision,
 		string(project.ViewState), string(project.AssetFolders), project.CreatedAt,
-		project.UpdatedAt, project.ChartHash,
+		project.UpdatedAt, project.ChartHash, revisionSummary,
 	})
 	return string(value)
 }
@@ -152,9 +158,11 @@ func (s *Service) buildFullCommit(ctx context.Context, reason, parent string) (*
 	}
 	add(preferencesRef)
 
+	byProjectRevisionRows := make(map[string][]revisionRow)
 	byProjectRevisions := make(map[string][]RevisionRecord)
 	byProjectRefs := make(map[string][]ObjectRef)
 	for _, revision := range revisions {
+		byProjectRevisionRows[revision.ProjectID] = append(byProjectRevisionRows[revision.ProjectID], revision)
 		chart, err := s.revisionChart(ctx, tx, revision)
 		if err != nil {
 			return nil, nil, err
@@ -269,7 +277,7 @@ func (s *Service) buildFullCommit(ctx context.Context, reason, parent string) (*
 		}
 		projectRefs = append(projectRefs, manifestRef)
 		index.projects[project.ID] = cachedProject{
-			changeKey: projectChangeKey(project),
+			changeKey: projectChangeKey(project, byProjectRevisionRows[project.ID]),
 			manifest:  manifestRef,
 			refs:      projectRefs,
 			assets:    len(assets),
@@ -339,10 +347,18 @@ func (s *Service) buildIncrementalCommit(ctx context.Context, reason, parent str
 	if err != nil {
 		return nil, nil, err
 	}
+	allRevisions, err := s.revisionRows(ctx, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	byProjectRevisionRows := make(map[string][]revisionRow)
+	for _, revision := range allRevisions {
+		byProjectRevisionRows[revision.ProjectID] = append(byProjectRevisionRows[revision.ProjectID], revision)
+	}
 	changed := make(map[string]bool)
 	for _, project := range projects {
 		old, ok := previous.projects[project.ID]
-		changed[project.ID] = !ok || old.changeKey != projectChangeKey(project)
+		changed[project.ID] = !ok || old.changeKey != projectChangeKey(project, byProjectRevisionRows[project.ID])
 	}
 	changedIDs := make([]string, 0)
 	for _, project := range projects {
@@ -439,7 +455,8 @@ func (s *Service) buildIncrementalCommit(ctx context.Context, reason, parent str
 			Format: ProjectFormat, Version: 1, ID: project.ID, Name: project.Name,
 			Group: project.Group, Charter: project.Charter,
 			Composer: project.Composer, Level: project.Level, Background: project.Background,
-			Song: project.Song, NoteCount: project.NoteCount, EventCount: project.EventCount,
+			Thumbnail: project.Thumbnail,
+			Song:      project.Song, NoteCount: project.NoteCount, EventCount: project.EventCount,
 			EditSeconds: project.EditSeconds, Revision: project.Revision,
 			ViewState: validJSON(project.ViewState, "{}"), AssetFolders: validJSON(project.AssetFolders, "[]"),
 			CreatedAt: project.CreatedAt, UpdatedAt: project.UpdatedAt, Chart: chart,
@@ -451,7 +468,7 @@ func (s *Service) buildIncrementalCommit(ctx context.Context, reason, parent str
 		}
 		refs = append(refs, manifestRef)
 		next.projects[project.ID] = cachedProject{
-			changeKey: projectChangeKey(project),
+			changeKey: projectChangeKey(project, byProjectRevisionRows[project.ID]),
 			manifest:  manifestRef, refs: refs, assets: len(assets),
 			revisions: len(byProjectRevisions[project.ID]),
 		}

@@ -1647,6 +1647,37 @@ func (r *Rooms) chartBytes(room *collabRoom) ([]byte, bool) {
 	return bytes, err == nil
 }
 
+// chartBytesSnapshot returns raw gzip chart bytes and matching metadata from
+// one lock-protected room snapshot.
+func (r *Rooms) chartBytesSnapshot(room *collabRoom) ([]byte, int, string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if room == nil {
+		return nil, 0, "", false
+	}
+	bytes, err := room.chartBytesLocked()
+	return bytes, room.Revision, room.Fingerprint, err == nil
+}
+
+// collabRoomSettings is an immutable value snapshot of mutable room settings.
+type collabRoomSettings struct {
+	MaxMembers int
+	Invite     string
+}
+
+// roomSettings returns a lock-protected snapshot of mutable room settings.
+func (r *Rooms) roomSettings(room *collabRoom) collabRoomSettings {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if room == nil {
+		return collabRoomSettings{}
+	}
+	return collabRoomSettings{
+		MaxMembers: room.MaxMembers,
+		Invite:     room.Invite,
+	}
+}
+
 // snapshot returns the current revision, chart, and fingerprint.
 func (r *Rooms) snapshot(room *collabRoom) (int, any, string, bool) {
 	r.mu.Lock()

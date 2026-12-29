@@ -10,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testStore(t *testing.T) *Store {
@@ -583,6 +585,8 @@ func TestDatedSchemaVersionCompatibility(t *testing.T) {
 		version int
 		tooNew  bool
 	}{
+		{-20261224, true},
+		{-1, true},
 		{0, false},
 		{legacySchemaVersion, false},
 		{legacySchemaVersion + 1, true},
@@ -736,5 +740,152 @@ func TestOpenDropsRetiredWorkbenchScriptsTable(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("retired workbench_scripts table still exists")
+	}
+}
+
+func TestOpenRejectsNegativeSchemaVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "negative-version.db")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	if _, err := raw.Exec(fmt.Sprintf(
+		`PRAGMA application_id = %d; PRAGMA user_version = -1`,
+		applicationID,
+	)); err != nil {
+		_ = raw.Close()
+		t.Fatalf("set negative user_version: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close raw db: %v", err)
+	}
+	if _, err := Open(path); !errors.Is(err, ErrProjectSchemaTooNew) {
+		t.Fatalf("negative schema version error = %v, want ErrProjectSchemaTooNew", err)
+	}
+}
+
+func TestOpenCopiesLegacyLibraryMetaIdempotently(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-meta.db")
+	legacyProject(t, path)
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open legacy db: %v", err)
+	}
+	if _, err := raw.Exec(`
+		CREATE TABLE library_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+		INSERT INTO library_meta (key, value) VALUES
+			('database_id', 'inherited-legacy-db-id'),
+			('created_at', '2025-11-01T00:00:00Z'),
+			('schema_origin', 'browser');
+	`); err != nil {
+		_ = raw.Close()
+		t.Fatalf("seed library_meta: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
+	}
+
+	first, err := Open(path)
+	if err != nil {
+		t.Fatalf("open migrated store: %v", err)
+	}
+	ctx := context.Background()
+	readMeta := func(s *Store, key string) string {
+		var value string
+		if err := s.db.QueryRowContext(ctx, `SELECT value FROM project_meta WHERE key = ?`, key).Scan(&value); err != nil {
+			t.Fatalf("read project_meta[%s]: %v", key, err)
+		}
+		return value
+	}
+	if got := readMeta(first, "database_id"); got != "inherited-legacy-db-id" {
+		t.Fatalf("database_id = %q, want inherited-legacy-db-id", got)
+	}
+	if got := readMeta(first, "created_at"); got != "2025-11-01T00:00:00Z" {
+		t.Fatalf("created_at = %q, want 2025-11-01T00:00:00Z", got)
+	}
+	if got := readMeta(first, "schema_origin"); got != "browser" {
+		t.Fatalf("schema_origin = %q, want browser", got)
+	}
+
+	// Overwrite database_id with a non-empty value and blank created_at, then
+	// reopen: existing non-empty values must stay intact while blank ones backfill.
+	if _, err := first.db.ExecContext(ctx, `
+		UPDATE project_meta SET value = 'kept-live-db-id' WHERE key = 'database_id';
+		UPDATE project_meta SET value = '   ' WHERE key = 'created_at';
+	`); err != nil {
+		t.Fatalf("adjust project_meta: %v", err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatalf("close first store: %v", err)
+	}
+
+	second, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen migrated store: %v", err)
+	}
+	defer second.Close()
+	if got := readMeta(second, "database_id"); got != "kept-live-db-id" {
+		t.Fatalf("database_id after reopen = %q, want kept-live-db-id", got)
+	}
+	if got := readMeta(second, "created_at"); got != "2025-11-01T00:00:00Z" {
+		t.Fatalf("created_at after reopen = %q, want 2025-11-01T00:00:00Z", got)
+	}
+}
+
+func TestPrunePreMigrationBackupsSortsByTimestampAndMtime(t *testing.T) {
+	dir := t.TempDir()
+	files := []struct {
+		name  string
+		mtime time.Time
+	}{
+		// Missing timestamp with date-like suffix must fall back to mtime (oldest here), not "24".
+		{name: "pre-migration-2026-12-24.sqlite", mtime: time.Unix(1730000000, 0)},
+		{name: "pre-migration-v9-1730000001000000000.sqlite", mtime: time.Unix(1730000001, 0)},
+		{name: "pre-migration-v10-1730000002000000000.sqlite", mtime: time.Unix(1730000002, 0)},
+		{name: "pre-migration-2026-12-17-1730000003000000000.sqlite", mtime: time.Unix(1730000003, 0)},
+		{name: "pre-migration-2026-12-24-1730000004000000000.sqlite", mtime: time.Unix(1730000004, 0)},
+		// Unparseable timestamp falls back to file mtime (newest here).
+		{name: "pre-migration-custom.sqlite", mtime: time.Unix(1730000005, 0)},
+		// Unrelated files are left alone.
+		{name: "notes.txt", mtime: time.Unix(10, 0)},
+	}
+	for _, item := range files {
+		full := filepath.Join(dir, item.name)
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", item.name, err)
+		}
+		if err := os.Chtimes(full, item.mtime, item.mtime); err != nil {
+			t.Fatalf("chtimes %s: %v", item.name, err)
+		}
+	}
+
+	prunePreMigrationBackups(dir, 3)
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("readdir: %v", err)
+	}
+	kept := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		kept[entry.Name()] = true
+	}
+	for _, want := range []string{
+		"pre-migration-2026-12-17-1730000003000000000.sqlite",
+		"pre-migration-2026-12-24-1730000004000000000.sqlite",
+		"pre-migration-custom.sqlite",
+		"notes.txt",
+	} {
+		if !kept[want] {
+			t.Fatalf("expected %s to be kept; kept=%v", want, kept)
+		}
+	}
+	for _, dropped := range []string{
+		"pre-migration-2026-12-24.sqlite",
+		"pre-migration-v9-1730000001000000000.sqlite",
+		"pre-migration-v10-1730000002000000000.sqlite",
+	} {
+		if kept[dropped] {
+			t.Fatalf("expected legacy older backup %s to be pruned; kept=%v", dropped, kept)
+		}
 	}
 }
