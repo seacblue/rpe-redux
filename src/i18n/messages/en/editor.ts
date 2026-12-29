@@ -65,7 +65,7 @@ export default {
   "editor.recording.noEncoder":
     "The bundled encoder could not be started. Repair or reinstall the application.",
   "editor.recording.noBundledEncoder":
-    "This build was created without the bundled encoder. Chart export is unavailable.",
+    "This build was created without the bundled encoder. Chart video and audio rendering is unavailable.",
   "editor.recording.encoderFailed":
     "The encoder could not write this format. Try another format or a shorter range.",
   "editor.recording.animated": "The image format cannot be decoded for video export.",

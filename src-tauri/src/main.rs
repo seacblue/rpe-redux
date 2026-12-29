@@ -305,6 +305,7 @@ fn main() {
         }
         tauri::RunEvent::Exit => {
             diagnostics::performance_hud::close_companion(handle);
+            io::recording::stop_all(handle);
             services::tunnel::stop_collab_tunnel(handle.clone());
             services::lan::stop_lan_bridge(handle.clone());
             services::session::release_collab_session(handle.clone());

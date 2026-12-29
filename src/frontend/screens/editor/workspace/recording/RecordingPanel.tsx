@@ -2,7 +2,7 @@
  * Inspector pane for recording options, progress, cancellation, and the
  * React-owned canvases that feed the offline renderer.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { InlineAlert } from "../../../../../design/components/alert/InlineAlert.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
@@ -13,6 +13,7 @@ import { SliderField } from "../../../../../design/components/slider/SliderField
 import { bundledToolStatus } from "../../../../../core/platform/desktop/bundledTools.ts";
 import { showToast } from "../../../../../design/patterns/ToastHost.tsx";
 import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
+import { t as translate } from "../../../../../i18n/index.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { useEditorRuntime } from "../runtime/composition/EditorRuntime.tsx";
 import { bindInspectorLifecycle } from "../../inspector/controller.ts";
@@ -122,9 +123,24 @@ export function RecordingPanel() {
   // feature as unavailable instead of failing after the destination is chosen.
   const [encoderMissing, setEncoderMissing] = useState(false);
   const controller = useRef<AbortController | null>(null);
+  const isOpenRef = useRef(runtime?.ui.activeInspector.get() === "recording");
+  const encoderMissingRef = useRef(false);
   const startTimeInput = useRef<HTMLInputElement>(null);
   const endTimeInput = useRef<HTMLInputElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
+
+  const maybeWarnEncoderMissing = useCallback(() => {
+    if (!encoderMissingRef.current || !isOpenRef.current || encoderWarningShown) {
+      return;
+    }
+    encoderWarningShown = true;
+    showToast({
+      message: translate("editor.recording.noBundledEncoder"),
+      level: "warning",
+      key: "recording-encoder-unavailable",
+      source: translate("editor.recording.title"),
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -132,36 +148,34 @@ export function RecordingPanel() {
       if (!active || status.encoder) {
         return;
       }
+      encoderMissingRef.current = true;
       setEncoderMissing(true);
-      if (!encoderWarningShown) {
-        encoderWarningShown = true;
-        showToast({
-          message: t("editor.recording.noBundledEncoder"),
-          level: "warning",
-          key: "recording-encoder-unavailable",
-          source: t("editor.recording.title"),
-        });
-      }
+      maybeWarnEncoderMissing();
     });
     return () => {
       active = false;
     };
-  }, [t]);
+  }, [maybeWarnEncoderMissing]);
 
-  useEffect(
-    () =>
-      bindInspectorLifecycle("recording", {
-        onOpen: () => {
-          const duration = runtime?.audio.buffer?.duration ?? 0;
-          // The default is always the whole song: the first sample through the
-          // last one, with no remembered or partially selected interval.
-          setStart(0);
-          setEnd(duration);
-          setError("");
-        },
-      }),
-    [runtime],
-  );
+  useEffect(() => {
+    isOpenRef.current = runtime?.ui.activeInspector.get() === "recording";
+    maybeWarnEncoderMissing();
+    return bindInspectorLifecycle("recording", {
+      onOpen: () => {
+        isOpenRef.current = true;
+        const duration = runtime?.audio.buffer?.duration ?? 0;
+        // The default is always the whole song: the first sample through the
+        // last one, with no remembered or partially selected interval.
+        setStart(0);
+        setEnd(duration);
+        setError("");
+        maybeWarnEncoderMissing();
+      },
+      onClose: () => {
+        isOpenRef.current = false;
+      },
+    });
+  }, [runtime, maybeWarnEncoderMissing]);
 
   useEffect(() => () => controller.current?.abort(), []);
 
@@ -302,6 +316,7 @@ export function RecordingPanel() {
       // Begin copying resources immediately, while the file chooser is open.
       const pending = snapshot.pending;
       void pending.catch(() => {});
+      void snapshot.chart.catch(() => {});
       const current = runtime.documents?.current?.path ?? "";
       const defaultName = `${current ? current.replace(/\.[^\\/.]+$/, "") : "recording"}.${formatSpec.extension}`;
       const path = await chooseRecordingDestination(defaultName, format);

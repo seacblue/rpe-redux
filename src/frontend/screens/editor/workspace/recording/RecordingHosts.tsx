@@ -7,6 +7,7 @@ import {
   type CSSProperties,
 } from "react";
 import { t } from "../../../../../i18n/index.ts";
+import { isDesktop } from "../../../../../core/platform/environment.ts";
 import { recordingError } from "./recordingErrors.ts";
 import { cancelLongTask, startLongTask } from "../../../../../core/state/longTasks.ts";
 import { tempDir, join } from "@tauri-apps/api/path";
@@ -31,9 +32,16 @@ import {
 import type { OffscreenPreviewSurface as RecordingSurface } from "../preview/frame/offscreenPreview.ts";
 
 type Snapshot = ReturnType<typeof captureRecording>;
-type Entry = { id: string; width: number; height: number; ready(surface: RecordingSurface): void };
+type Entry = {
+  id: string;
+  width: number;
+  height: number;
+  ready(surface: RecordingSurface): void;
+  fail(reason: unknown): void;
+};
 let entries: readonly Entry[] = [];
 const listeners = new Set<() => void>();
+const pendingUnmountTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -43,6 +51,37 @@ const getSnapshot = () => entries;
 function publish(next: readonly Entry[]) {
   entries = next;
   listeners.forEach((listener) => listener());
+}
+/** True when `reason` represents an explicit user or signal cancellation. */
+function isAbortError(reason: unknown): boolean {
+  return (
+    (reason instanceof DOMException || reason instanceof Error) && reason.name === "AbortError"
+  );
+}
+/** Wait for an offscreen host surface while remaining cancellable by `signal`. */
+function awaitSurface(
+  surface: Promise<RecordingSurface>,
+  signal: AbortSignal,
+): Promise<RecordingSurface> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException("Cancelled", "AbortError"));
+  }
+  return new Promise<RecordingSurface>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new DOMException("Cancelled", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    surface.then(
+      (host) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(host);
+      },
+      (reason) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(reason);
+      },
+    );
+  });
 }
 const stages: Record<RecordingStage, string> = {
   preparing: "editor.recording.preparing",
@@ -72,6 +111,8 @@ export function startRecordingTask(
   onSettled?: (error: unknown | null) => void,
   externalSignal?: AbortSignal,
 ): void {
+  void snapshot.pending.catch(() => {});
+  void snapshot.chart.catch(() => {});
   const id = crypto.randomUUID();
   let settled = false;
   const settle = (error: unknown | null) => {
@@ -81,17 +122,38 @@ export function startRecordingTask(
     settled = true;
     onSettled?.(error);
   };
-  let ready!: (surface: RecordingSurface) => void;
-  const surface = new Promise<RecordingSurface>((resolve) => {
-    ready = resolve;
+  let surfaceSettled = false;
+  let resolveSurface!: (surface: RecordingSurface) => void;
+  let rejectSurface!: (reason: unknown) => void;
+  const surface = new Promise<RecordingSurface>((resolve, reject) => {
+    resolveSurface = resolve;
+    rejectSurface = reject;
   });
+  void surface.catch(() => {});
+  const ready = (host: RecordingSurface) => {
+    if (surfaceSettled) {
+      return;
+    }
+    surfaceSettled = true;
+    resolveSurface(host);
+  };
+  const fail = (reason: unknown) => {
+    if (surfaceSettled) {
+      return;
+    }
+    surfaceSettled = true;
+    rejectSurface(reason);
+  };
+  let cancel: (() => void) | null = null;
   const taskId = startLongTask({
     label: "editor.recording.title",
     detail: options.path,
     stage: stages.preparing,
     async run({ signal, report, setDetail }) {
+      let handedToRunner = false;
       try {
-        const host = await surface;
+        const host = await awaitSurface(surface, signal);
+        handedToRunner = true;
         await runRecording(
           snapshot,
           host,
@@ -102,24 +164,43 @@ export function startRecordingTask(
         );
         settle(null);
       } catch (reason) {
+        if (isAbortError(reason)) {
+          settle(reason);
+          throw reason;
+        }
         const error = new Error(recordingError(reason), { cause: reason });
         settle(error);
         throw error;
       } finally {
+        if (externalSignal && cancel) {
+          externalSignal.removeEventListener("abort", cancel);
+        }
+        const timer = pendingUnmountTimers.get(id);
+        if (timer !== undefined) {
+          globalThis.clearTimeout(timer);
+          pendingUnmountTimers.delete(id);
+        }
+        if (!handedToRunner) {
+          void snapshot.pending.then(
+            (captured) => captured[0]?.dispose(),
+            () => {},
+          );
+          snapshot.skin.dispose();
+        }
         setDetail(options.path);
         publish(entries.filter((entry) => entry.id !== id));
       }
     },
   });
-  const cancel = () => cancelLongTask(taskId);
+  cancel = () => cancelLongTask(taskId);
   if (externalSignal) {
     if (externalSignal.aborted) {
       cancel();
-    } else {
-      externalSignal.addEventListener("abort", cancel, { once: true });
+      return;
     }
+    externalSignal.addEventListener("abort", cancel, { once: true });
   }
-  publish([...entries, { id, width: options.width, height: options.height, ready }]);
+  publish([...entries, { id, width: options.width, height: options.height, ready, fail }]);
 }
 
 /** Offscreen canvas stack for one recording; resolves the host when mounted. */
@@ -132,6 +213,11 @@ function Host({ entry }: { entry: Entry }) {
   const overlay = useRef<HTMLCanvasElement>(null);
   const output = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
+    const pendingTimer = pendingUnmountTimers.get(entry.id);
+    if (pendingTimer !== undefined) {
+      globalThis.clearTimeout(pendingTimer);
+      pendingUnmountTimers.delete(entry.id);
+    }
     if (
       primary.current &&
       notes.current &&
@@ -150,7 +236,18 @@ function Host({ entry }: { entry: Entry }) {
         overlay: overlay.current,
         output: output.current,
       });
+    } else {
+      entry.fail(new Error("recording_unavailable"));
     }
+    return () => {
+      // Defer failure past the current turn so React StrictMode's synchronous
+      // unmount/remount probe cancels the timer instead of aborting the task.
+      const timer = globalThis.setTimeout(() => {
+        pendingUnmountTimers.delete(entry.id);
+        entry.fail(new Error("recording_unavailable"));
+      }, 0);
+      pendingUnmountTimers.set(entry.id, timer);
+    };
   }, [entry]);
   // Size the host in CSS pixels that the renderer's capped pixel ratio turns
   // back into exactly `entry.width × entry.height` backing pixels. The capped
@@ -185,7 +282,7 @@ export function RecordingHosts() {
   const active = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const runtime = useEditorRuntime();
   useEffect(() => {
-    if (!runtime) {
+    if (!runtime || !isDesktop()) {
       return;
     }
     return connectMediaRecordingHost({
@@ -218,6 +315,15 @@ export function RecordingHosts() {
           end: request.end,
         };
         const snapshot = captureRecording(runtime, options, signal);
+        // Attach rejection handlers while preparing the temp destination so a
+        // snapshot failure cannot become an unhandled rejection before handoff.
+        void snapshot.pending.catch(() => {});
+        void snapshot.chart.catch(() => {});
+        const releaseSnapshot = async () => {
+          const captured = await snapshot.pending.catch(() => null);
+          captured?.[0]?.dispose();
+          snapshot.skin.dispose();
+        };
         let path: string;
         try {
           path = await join(
@@ -225,22 +331,36 @@ export function RecordingHosts() {
             `redux-media-${crypto.randomUUID()}.${spec.extension}`,
           );
         } catch {
+          await releaseSnapshot();
           throw new Error("recording_unavailable");
         }
-        await new Promise<void>((resolve, reject) => {
-          startRecordingTask(
-            snapshot,
-            { ...options, path },
-            (error) => {
-              if (error) {
-                reject(error);
-              } else {
-                resolve();
-              }
-            },
-            signal,
-          );
-        });
+        if (signal.aborted) {
+          await releaseSnapshot();
+          throw new DOMException("Cancelled", "AbortError");
+        }
+        let handedOff = false;
+        try {
+          await new Promise<void>((resolve, reject) => {
+            startRecordingTask(
+              snapshot,
+              { ...options, path },
+              (error) => {
+                if (error) {
+                  reject(error);
+                } else {
+                  resolve();
+                }
+              },
+              signal,
+            );
+            handedOff = true;
+          });
+        } catch (error) {
+          if (!handedOff) {
+            await releaseSnapshot();
+          }
+          throw error;
+        }
         return {
           filePath: path,
           mimeType: RECORDING_MIME[format],
@@ -257,6 +377,9 @@ export function RecordingHosts() {
       },
     });
   }, [runtime]);
+  if (!isDesktop()) {
+    return null;
+  }
   return (
     <>
       {active.map((entry) => (

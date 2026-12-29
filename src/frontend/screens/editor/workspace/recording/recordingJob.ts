@@ -56,6 +56,17 @@ function checkCancelled(signal: AbortSignal): void {
   }
 }
 
+/**
+ * True when the chosen format and rate-control profile can stream pre-encoded
+ * WebCodecs H.264 directly into the native muxer without a second video encode.
+ */
+export function shouldUseWebCodecsVideo(
+  options: Pick<RecordingJobOptions, "format" | "videoRateControl">,
+): boolean {
+  const spec = recordingFormatSpec(options.format);
+  return !spec.audioOnly && !spec.transcodesVideo && options.videoRateControl !== "vbr2";
+}
+
 /** Capture all mutable chart and appearance state synchronously at the click. */
 export function captureRecording(
   runtime: EditorRuntime,
@@ -125,24 +136,29 @@ export function captureRecording(
     showGameUI: preview.showGameUI,
     gameUiCornerCompression: preview.gameUiCornerCompression,
   };
-  const audioOnly = recordingFormatSpec(options.format ?? "mp4").audioOnly;
+  const formatSpec = recordingFormatSpec(options.format ?? "mp4");
+  const audioOnly = formatSpec.audioOnly;
+  const hasAudio = formatSpec.hasAudio;
   const pending = Promise.allSettled([
     // Audio-only formats never render a frame, so their images are not decoded.
     audioOnly
       ? Promise.resolve(null)
       : snapshotRecordingImages(runtime.providers.preview.images, signal),
-    chart.then((complete) =>
-      captureRecordingAudio(
-        timeline,
-        complete,
-        tempo,
-        music,
-        runtime.providers.preview.hitSounds,
-        signal,
-        options.musicVolume,
-        options.effectsVolume,
-      ),
-    ),
+    // Silent animation formats drop the soundtrack and never mix audio.
+    hasAudio
+      ? chart.then((complete) =>
+          captureRecordingAudio(
+            timeline,
+            complete,
+            tempo,
+            music,
+            runtime.providers.preview.hitSounds,
+            signal,
+            options.musicVolume,
+            options.effectsVolume,
+          ),
+        )
+      : Promise.resolve(null),
   ]).then(([images, audio]) => {
     if (images.status === "rejected") {
       throw images.reason;
@@ -168,12 +184,17 @@ export async function runRecording(
   partialReady: (path: string) => void,
 ): Promise<void> {
   const { tempo, timeline, reference, music } = snapshot;
+  // Guard asynchronous snapshot promises against unhandled rejections if the job
+  // cancels or fails before awaiting them.
+  void snapshot.chart.catch(() => {});
+  void snapshot.pending.catch(() => {});
   let native: DesktopRecording | null = null;
   let renderer: RecordingRenderer | null = null;
   let encoder: RecordingVideoEncoder | null = null;
   let images: Awaited<ReturnType<typeof snapshotRecordingImages>> | null = null;
   let pendingWrite: Promise<void> | null = null;
   const cancel = () => {
+    encoder?.dispose();
     if (native) {
       void native.cancel().catch(() => {});
     }
@@ -181,18 +202,20 @@ export async function runRecording(
   signal.addEventListener("abort", cancel);
   try {
     progress("preparing", 0);
-    const audioOnly = recordingFormatSpec(options.format).audioOnly;
-    // VBR 2x is an FFmpeg profile; bypass WebCodecs so the selected mode is applied.
-    const videoConfig =
-      audioOnly || options.videoRateControl === "vbr2"
-        ? null
-        : await selectRecordingVideoConfig({
-            width: options.width,
-            height: options.height,
-            fps: options.fps,
-            bitrateMbps: options.videoBitrate,
-            bitrateMode: "variable",
-          });
+    const formatSpec = recordingFormatSpec(options.format);
+    const audioOnly = formatSpec.audioOnly;
+    const hasAudio = formatSpec.hasAudio;
+    // Bypass WebCodecs for audio-only outputs, transcoding containers (WebM,
+    // GIF, APNG, WebP), and FFmpeg's bounded VBR 2x profile.
+    const videoConfig = shouldUseWebCodecsVideo(options)
+      ? await selectRecordingVideoConfig({
+          width: options.width,
+          height: options.height,
+          fps: options.fps,
+          bitrateMbps: options.videoBitrate,
+          bitrateMode: "variable",
+        })
+      : null;
     checkCancelled(signal);
     const captured = await snapshot.pending;
     images = captured[0];
@@ -206,7 +229,7 @@ export async function runRecording(
       fps: options.fps,
       frameCount: timeline.frameCount,
       speed: options.speed,
-      audioSampleCount: recordingSampleCount(timeline),
+      audioSampleCount: hasAudio ? recordingSampleCount(timeline) : 0,
       videoBitrate: options.videoBitrate,
       videoRateControl: options.videoRateControl,
     });
@@ -228,21 +251,22 @@ export async function runRecording(
         duration: music.duration,
       });
       await renderer.prepare(signal);
-      if (videoConfig) {
-        encoder = createRecordingVideoEncoder(videoConfig, options.fps, (chunk) =>
-          native!.writeFrame(chunk),
-        );
-      }
     }
-    progress("audio", 0);
-    let bytes = 0;
-    const totalBytes = recordingSampleCount(timeline) * 8;
-    for await (const audio of mixRecordingAudio(timeline, captured[1], signal)) {
-      for (const chunk of recordingPcmChunks(audio)) {
-        checkCancelled(signal);
-        await native.writeAudio(chunk);
-        bytes += chunk.length;
-        progress("audio", bytes / totalBytes);
+    if (hasAudio) {
+      const capturedAudio = captured[1];
+      if (!capturedAudio) {
+        throw new Error("recording_invalid_options");
+      }
+      progress("audio", 0);
+      let bytes = 0;
+      const totalBytes = recordingSampleCount(timeline) * 8;
+      for await (const audio of mixRecordingAudio(timeline, capturedAudio, signal)) {
+        for (const chunk of recordingPcmChunks(audio)) {
+          checkCancelled(signal);
+          await native.writeAudio(chunk);
+          bytes += chunk.length;
+          progress("audio", bytes / totalBytes);
+        }
       }
     }
     checkCancelled(signal);
@@ -254,6 +278,12 @@ export async function runRecording(
       }
       const recordingImages = images;
       const recordingRenderer = renderer;
+      const session = native;
+      if (videoConfig) {
+        encoder = createRecordingVideoEncoder(videoConfig, options.fps, (chunk) =>
+          session.writeFrame(chunk),
+        );
+      }
       let reportedFrames = 0;
       const reportFrame = (index: number) => {
         const fraction = (index + 1) / timeline.frameCount;
@@ -269,10 +299,10 @@ export async function runRecording(
           const time = timeline.frame(index);
           await recordingImages.sample(time.songSeconds, signal);
           checkCancelled(signal);
-          await encoder.encode(recordingRenderer.render(time.chartSeconds), index);
+          await encoder.encode(recordingRenderer.render(time.chartSeconds), index, signal);
           reportFrame(index);
         }
-        await encoder.finish();
+        await encoder.finish(signal);
         encoder = null;
       } else {
         for (let index = 0; index < timeline.frameCount; index++) {
@@ -286,7 +316,7 @@ export async function runRecording(
           // The encoder already has the previous frame while this one renders;
           // only the write itself has to stay ordered on the native stream.
           await pendingWrite;
-          pendingWrite = native.writeFrame(frame);
+          pendingWrite = session.writeFrame(frame);
           reportFrame(index);
         }
         await pendingWrite;
@@ -302,7 +332,14 @@ export async function runRecording(
     await pendingWrite?.catch(() => {});
     encoder?.dispose();
     renderer?.dispose();
-    images?.dispose();
+    if (images) {
+      images.dispose();
+    } else {
+      void snapshot.pending.then(
+        (captured) => captured[0]?.dispose(),
+        () => {},
+      );
+    }
     snapshot.skin.dispose();
   }
 }
