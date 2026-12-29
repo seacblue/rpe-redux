@@ -144,6 +144,7 @@ export type TimelineEventInteractionReceiver = Pick<
   | "eventsCanvas"
   | "getSession"
   | "eventTypes"
+  | "setPreviewChart"
   | "changed"
   | "finishRectangle"
   | "rectangleSelection"

@@ -28,6 +28,7 @@ export interface EventInteractionHandle {
     easingType?: number | null,
     inst?: boolean,
   ): boolean;
+  beatDelta(): Beat;
   delta(): number;
   draw(context: CanvasRenderingContext2D, width: number): void;
 }

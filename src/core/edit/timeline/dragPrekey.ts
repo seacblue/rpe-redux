@@ -60,6 +60,46 @@ export interface PrekeyHoldDrag {
   readonly fromAnywhere: boolean;
 }
 
+/** Pointer facts that decide whether an edge gesture owns a press before a sweep. */
+export interface DragPrekeyClaim {
+  /** The timeline field that received the pointer press. */
+  readonly area: "notes" | "events";
+  /** The pointer button ordinal: primary 0, secondary 2. */
+  readonly button: number;
+  readonly ctrlKey: boolean;
+  /** Whether the Z drag prekey is held. */
+  readonly prekey: boolean;
+  /** A Hold is under the pointer. */
+  readonly holdHit: boolean;
+  /** An event bar is under the pointer. */
+  readonly eventHit: boolean;
+  /** One Hold is selected on the active notes field and no placement is pending. */
+  readonly singleSelectedHold: boolean;
+  /** One event is selected and no event placement is pending. */
+  readonly singleSelectedEvent: boolean;
+}
+
+/**
+ * Whether a Z/Ctrl edge gesture owns this press before a timeline sweep.
+ *
+ * The workspace sweep router runs before the canvases. A primary Z press or a
+ * secondary Z/Ctrl press on a Hold or event bar must reach the edge drag, and
+ * Z with one object selected owns the whole field. Unmodified presses and
+ * prekey presses without a selected or hit object keep their sweep behavior.
+ */
+export function dragPrekeyClaimsPress(input: DragPrekeyClaim): boolean {
+  if (input.button !== 0 && input.button !== 2) {
+    return false;
+  }
+  const hit = input.area === "notes" ? input.holdHit : input.eventHit;
+  const singleSelected =
+    input.area === "notes" ? input.singleSelectedHold : input.singleSelectedEvent;
+  if (input.button === 0) {
+    return input.prekey && (hit || singleSelected);
+  }
+  return (input.prekey && (hit || singleSelected)) || (input.ctrlKey && hit);
+}
+
 /**
  * Resolve the Hold drag a Z press starts.
  *

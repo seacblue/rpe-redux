@@ -60,6 +60,8 @@ export class TimelineGestures {
   previewMarquee: { start: TimelinePoint; current: TimelinePoint } | null = null;
   /** Apply the latest preview marquee sample at the workspace frame boundary. */
   previewRefresh?: () => void;
+  /** Rebuild the chart-only note/event proposal after a frame-driven drag scroll. */
+  dragPreviewRefresh?: () => void;
   /** Transient selection-colour highlight for the overlap picker's hovered row. */
   overlapHover: TimelineOverlapHover | null = null;
   /** True while the overlap picker is open; selection paint is suppressed. */

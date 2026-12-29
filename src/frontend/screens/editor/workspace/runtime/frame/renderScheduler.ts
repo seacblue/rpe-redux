@@ -295,6 +295,8 @@ export class EditorRenderScheduler {
     const contentDue =
       cadenceDue ||
       previewInvalidated ||
+      request.previewChart !== this.committed.previewChart ||
+      request.previewSession !== this.committed.previewSession ||
       previewSelectionChanged ||
       request.previewMarqueeActive === true ||
       request.previewSelectionActive === true;

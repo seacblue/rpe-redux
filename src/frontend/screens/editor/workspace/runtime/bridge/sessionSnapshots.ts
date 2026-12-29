@@ -7,6 +7,7 @@ import { lineDisplayLabel, lineDisplayName, lineGroupLabels } from "../../lineLa
 import { lineGroupIndex } from "../../../../../../core/global/chart/line/lineGroups.ts";
 import {
   editorLine,
+  editorLineFolderGroup,
   editorLineGroups,
   editorLineLabels,
   editorLineNavigationDisabled,
@@ -69,7 +70,12 @@ export function publishEditorSessionSnapshots(session: EditorSession, totalLines
     // Tokens first: the selection subscriber reads them as the authored form of
     // the line list it is about to install.
     editorLineTokens.set(session.multiLineTokens.map((token) => ({ ...token })));
-    editorLineSelection.set([...session.multiLineIndices]);
+    // Folder mode owns an empty line selection. A folder choice that collapses
+    // the session's multi-line selection must not publish the fallback line and
+    // clear the folder the user just selected.
+    if (editorLineFolderGroup.get() === null) {
+      editorLineSelection.set([...session.multiLineIndices]);
+    }
   }
   editorMultiLineEnabled.set(session.multiLineEnabled);
 }

@@ -1,22 +1,23 @@
 /**
- * The judge-line panel: line tree and groups, the line property form, and
- * the texture browser that opens beside it for visual texture selection.
+ * The judge-line panel: a full-height line tree that drills into one property
+ * page for a line, a folder, or a multi-line selection.
  *
- * The form is uncontrolled by design and reports through `onApplyField`; the
- * panel holds no chart of its own, so the displayed line always comes from the
- * session. A Ctrl/Shift selection switches the form into batch mode: only the
- * shared, safe properties are shown, mixed values stay blank, and editing one
- * field applies that field to every selected line. When the tree selects a
- * folder instead, the properties face describes that folder and its bulk
- * purpose edit.
+ * The compact Inspector shows the tree or the detail page, never both: choosing
+ * a line or folder swaps the visible face, and the detail header carries the
+ * return action and the line's numeric identifier. The expanded task shows the
+ * list column beside the detail column. The form is uncontrolled by design and
+ * reports through `onApplyField`; the panel holds no chart of its own, so the
+ * displayed line always comes from the session. A Ctrl/Shift selection switches
+ * the form into batch mode: only the shared, safe properties are shown, mixed
+ * values stay blank, and editing one field applies that field to every selected
+ * line. When the detail page describes a folder, it edits the folder name and
+ * its bulk purpose.
  */
-import { useId, useRef, useState } from "react";
-import { Button } from "../../../../../design/components/button/Button.tsx";
+import { useCallback, useId, useRef, useState } from "react";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { AsyncImage } from "../../../../../design/components/image/AsyncImage.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
-import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import {
   inheritsParentRotation,
@@ -42,10 +43,11 @@ import { InspectorEmpty } from "../../../editor/inspector/InspectorEmpty.tsx";
 import { LineFolderPanel } from "./LineFolderPanel.tsx";
 import { LineTree } from "./LineTree.tsx";
 import { LineTypeSection } from "./LineTypeSection.tsx";
+import { LinePanelDetailHeader } from "./LinePanelDetailHeader.tsx";
 import { lineTreeKey } from "./lineTreeModel.ts";
 import type { GlobalView } from "../../globalView.ts";
 import { lineNoiseConflicts } from "../../../../../core/global/chart/noise/lineNoiseConflicts.ts";
-import { InspectorPageSplit } from "../../../../chrome/inspectorPage/InspectorPageSplit.tsx";
+import { InspectorPage } from "../../../../chrome/inspectorPage/InspectorPage.tsx";
 import { createLineResets } from "./linePanelResets.tsx";
 import {
   noiseAreaForLine,
@@ -55,7 +57,7 @@ import {
 import { requestConfirm } from "../../../../overlays/modals/prompts.ts";
 import { TempoMap } from "../../../../../core/global/chart/timing/tempo.ts";
 
-/** The two full-height faces of the line inspector. */
+/** The two mutually exclusive faces of the line inspector. */
 export type LineInspectorView = "lines" | "properties";
 
 /** Callbacks and data supplied by the line-panel controller. */
@@ -93,14 +95,12 @@ export interface LinePanelViewProps extends LinePanelProps {
   lineView: LineInspectorView;
   onLineViewChange(view: LineInspectorView): void;
   treeLayout: GlobalView;
-  /** The drawer renders the tree without its editor title. */
-  showTitle?: boolean;
-  /** Stack the tree above the properties, or list both faces in one column. */
-  variant?: "all" | "stacked";
 }
 
 /** A select value that cannot collide with a real group, mask, or binding. */
 const MIXED_VALUE = "__mixed__";
+/** Option value that opens the texture picker instead of selecting a texture. */
+const ADD_TEXTURE_VALUE = "__add_texture__";
 
 /** The bulk target that matches one line's current purpose. */
 function linePurposeTarget(line: JudgeLine): LinePurposeTarget {
@@ -153,8 +153,6 @@ export function LinePanelView({
   onApplySelectionPurpose,
   onAddTexture,
   snapshotRevision,
-  showTitle = true,
-  variant = "all",
   notify,
 }: LinePanelViewProps) {
   const formRef = useRef<HTMLFormElement>(null);
@@ -195,6 +193,19 @@ export function LinePanelView({
     .filter((line): line is JudgeLine => line !== undefined);
   const multi = selectedLines.length > 1;
   const selectionKey = fallbackSelection.join("|");
+  const singleIndex = selectedLines.length === 1 ? (fallbackSelection[0] ?? null) : null;
+  const detailTitle =
+    folderGroup !== null
+      ? t("editorPanels.linePanel.detailFolderTitle", { name: folderLabel })
+      : singleIndex !== null
+        ? t("editorPanels.linePanel.detailLineTitle", {
+            index: singleIndex,
+          })
+        : multi
+          ? t("editorPanels.linePanel.detailSelectionTitle", {
+              indices: fallbackSelection.join(", "),
+            })
+          : t("editorPanels.linePanel.title");
   const sharedPurpose = sharedValue(selectedLines.map(linePurposeTarget));
   const batchPurposeValue = sharedPurpose ?? batchPurpose;
 
@@ -494,24 +505,19 @@ export function LinePanelView({
                 id={textureId}
                 value={sharedTexture ?? MIXED_VALUE}
                 leading={textureLeading}
-                popupFooter={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      void onAddTexture().then((added) => {
-                        if (added.length) {
-                          commitTexture(added[0]);
-                        }
-                      });
-                    }}
-                  >
-                    <Icon name="plus" size={16} />
-                    {t("editorPanels.linePanel.addTexture")}
-                  </Button>
-                }
                 onChange={(event) => {
                   const texture = event.currentTarget.value;
+                  if (texture === ADD_TEXTURE_VALUE) {
+                    // The picker is an action, not a texture: restore the closed
+                    // control before the native change settles and open the picker.
+                    event.currentTarget.value = sharedTexture ?? MIXED_VALUE;
+                    void onAddTexture().then((added) => {
+                      if (added.length) {
+                        commitTexture(added[0]);
+                      }
+                    });
+                    return;
+                  }
                   if (texture !== MIXED_VALUE) {
                     commitTexture(texture);
                   }
@@ -531,6 +537,9 @@ export function LinePanelView({
                     {texture.name}
                   </option>
                 ))}
+                <option value={ADD_TEXTURE_VALUE} data-select-icon="plus">
+                  {t("editorPanels.linePanel.addTexture")}
+                </option>
               </Select>
             }
           />
@@ -674,10 +683,8 @@ export function LinePanelView({
       </section>
     );
   };
-  const stacked = variant === "stacked";
-  const showTree = stacked || lineView === "lines";
-  const showProperties = stacked || lineView === "properties";
-  const treeFace = showTree ? (
+  const openDetail = useCallback(() => onLineViewChange("properties"), [onLineViewChange]);
+  const treeFace = (
     <LineTree
       session={session}
       chart={chart}
@@ -692,11 +699,12 @@ export function LinePanelView({
       onSelectionChange={onLineSelectionChange}
       onSelectLine={onSelectLine}
       onSelectFolder={onSelectFolder}
+      onOpenDetail={openDetail}
       onCommit={onCommit}
       onNotify={notify}
     />
-  ) : null;
-  const propertyFace = showProperties ? (
+  );
+  const propertyFace =
     folderGroup !== null ? (
       <section
         className="line-panel-properties"
@@ -722,44 +730,30 @@ export function LinePanelView({
         </section>
         {renderCombination()}
       </>
-    )
-  ) : null;
+    );
+  const detailFace = (
+    <div className="line-panel-detail">
+      <LinePanelDetailHeader title={detailTitle} onBack={() => onLineViewChange("lines")} />
+      {propertyFace}
+    </div>
+  );
   return (
     <form
       ref={formRef}
       className="line-panel"
       data-view={lineView}
-      data-variant={variant}
       aria-label={t("editorPanels.linePanel.title")}
       autoComplete="off"
       onSubmit={(event) => event.preventDefault()}
     >
-      {showTitle && <div className="panel-title">{t("editorPanels.linePanel.title")}</div>}
-      {variant === "all" && (
-        <Segmented
-          className="is-block line-panel-view-switch"
-          ariaLabel={t("editorPanels.linePanel.view.label")}
-          value={lineView}
-          options={[
-            { value: "lines", label: t("editorPanels.linePanel.view.lines") },
-            { value: "properties", label: t("editorPanels.linePanel.properties") },
-          ]}
-          onChange={onLineViewChange}
-        />
-      )}
-      {stacked ? (
-        <InspectorPageSplit
-          topLabel={t("editorPanels.linePanel.title")}
-          bottomLabel={t("editorPanels.linePanel.properties")}
-          top={treeFace}
-          bottom={propertyFace}
-        />
-      ) : (
-        <>
-          {treeFace}
-          {propertyFace}
-        </>
-      )}
+      <div className="line-panel-split">
+        <div className="line-panel-list-column">
+          <InspectorPage>{treeFace}</InspectorPage>
+        </div>
+        <div className="line-panel-detail-column">
+          <InspectorPage>{detailFace}</InspectorPage>
+        </div>
+      </div>
     </form>
   );
 }

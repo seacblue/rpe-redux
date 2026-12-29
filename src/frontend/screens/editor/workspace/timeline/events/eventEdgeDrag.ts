@@ -115,6 +115,41 @@ export function eventEdgeDragFor(
 }
 
 /**
+ * Time under the pointer row in the current event field.
+ *
+ * A Z prekey edge reads the live origin so playback and edge auto-scroll move
+ * the target with the row under the pointer. A plain edge drag keeps its
+ * captured origin and explicit edge-scroll offset.
+ */
+export interface EventPointerViewport {
+  readonly tempo: TimelineViewport["tempo"];
+  readonly origin: TimelineViewport["origin"];
+  viewHeight(): number;
+  readonly judgementOffset: TimelineViewport["judgementOffset"];
+  scaleForArea(area: "events"): number;
+}
+
+/** Sample the time under one event-field pointer row for the active edge drag. */
+export function eventPointerSeconds(
+  viewport: EventPointerViewport,
+  drag: {
+    readonly prekey?: boolean;
+    readonly originSeconds?: number;
+    readonly scrollSeconds?: number;
+  },
+  y: number,
+): number {
+  const row =
+    (viewport.viewHeight() - (viewport.judgementOffset ?? 42) - y) /
+    viewport.scaleForArea("events");
+  if (drag.prekey === true) {
+    return viewport.tempo.seconds(viewport.origin) + row;
+  }
+  const originSeconds = drag.originSeconds ?? viewport.tempo.seconds(viewport.origin);
+  return originSeconds + row + (drag.scrollSeconds ?? 0);
+}
+
+/**
  * The edge drag a press starts before any sweep or selection gesture.
  *
  * A Z press owns the single selected event and may start anywhere in the

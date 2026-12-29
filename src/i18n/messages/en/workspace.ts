@@ -742,7 +742,7 @@ export default {
     "Automatic timing detection is only a starting point. Play the audio and compare the timeline and stage at several clear attacks before trusting a dense pattern.",
   "tutorial.lines.choose.title": "Choose a judge line",
   "tutorial.lines.choose.body":
-    "The tree lists judge lines and groups. Select a line to open its properties; selecting a group shows group actions instead of pretending the group is one line.",
+    "The tree lists judge lines and groups. Click a line to open its properties page directly; Ctrl-click a group name to open the group actions instead of pretending the group is one line. Expanding the Inspector shows the list and the properties page side by side.",
   "tutorial.lines.edit.title": "Edit line properties",
   "tutorial.lines.edit.body":
     "Edit the name, anchors, z-order, mask, texture, and Hold hit-effect rate in the properties face. These are chart values and can affect every note and event attached to the line.",

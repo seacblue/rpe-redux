@@ -15,6 +15,7 @@ import { useTranslation } from "../../i18n/react.ts";
 import { closeControlPopup, handleControlPopupEscape } from "./controlActions.ts";
 import type { SelectPopupState } from "./controlActions.ts";
 import { CONTROL_POPUP_EDGE, placeControlPopup } from "./controlPopupPlacement.ts";
+import { Icon, iconName } from "../components/icon/Icon.tsx";
 
 /** Keep the portaled list's typography and rows in step with a transformed control. */
 function popupScaleOf(element: HTMLSelectElement, anchorWidth: number): number {
@@ -34,6 +35,7 @@ interface OptionEntry {
   disabled: boolean;
   tone?: string;
   preview: string;
+  icon: string;
 }
 
 /** Read the current options of a native select at open time. */
@@ -48,6 +50,7 @@ function optionsOf(select: HTMLSelectElement): OptionEntry[] {
       disabled: option.disabled,
       tone: option.dataset.selectTone,
       preview: option.dataset.preview ?? "",
+      icon: option.dataset.selectIcon ?? "",
     };
   });
 }
@@ -88,6 +91,7 @@ export function SelectPopup({
         option.label,
         option.group,
         option.preview ? "preview" : "plain",
+        option.icon,
       ].join("\u0000"),
     )
     .join("\u0001");
@@ -115,7 +119,7 @@ export function SelectPopup({
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["disabled", "data-preview", "data-select-tone"],
+      attributeFilter: ["disabled", "data-preview", "data-select-icon", "data-select-tone"],
     });
     return () => observer.disconnect();
   }, [element]);
@@ -159,9 +163,6 @@ export function SelectPopup({
     };
     const keys = (event: KeyboardEvent) => {
       if (handleControlPopupEscape(event)) {
-        return;
-      }
-      if (event.target instanceof Element && event.target.closest(".redux-select-popup-footer")) {
         return;
       }
       switch (event.key) {
@@ -216,7 +217,7 @@ export function SelectPopup({
   const minimumLogicalWidth = Math.max(
     1,
     anchor.width / popupScale,
-    hasPreview || state.footer !== undefined ? 280 / popupScale : 0,
+    hasPreview ? 280 / popupScale : 0,
   );
   const availableWidth = Math.max(1, (container?.width ?? viewport.width) - CONTROL_POPUP_EDGE * 2);
   const measuredLogicalWidth = naturalWidth ?? 0;
@@ -232,12 +233,10 @@ export function SelectPopup({
     (option, index) => option.group && option.group !== options[index - 1]?.group,
   ).length;
   const naturalHeight =
-    (Math.min(
+    Math.min(
       options.reduce((sum, option) => sum + (option.preview ? 76 : 36), 0) + groupCount * 28 + 6,
       320,
-    ) +
-      (state.footer === undefined ? 0 : 52)) *
-    uiFactor;
+    ) * uiFactor;
   const { style: placementStyle } = placeControlPopup({
     anchor,
     panelWidth: visualWidth,
@@ -287,8 +286,10 @@ export function SelectPopup({
                 key={`measure:${option.index}:${option.value}`}
                 className="redux-select-measure-item"
                 data-has-preview={option.preview ? "true" : undefined}
+                data-has-icon={option.icon ? "true" : undefined}
               >
                 {option.preview && <span className="redux-select-measure-preview" />}
+                {option.icon && <span className="redux-select-measure-icon" />}
                 {option.label}
               </span>
             ))}
@@ -324,6 +325,7 @@ export function SelectPopup({
               aria-selected={option.index === element.selectedIndex}
               aria-disabled={option.disabled || undefined}
               data-active={option.index === active}
+              data-has-icon={option.icon ? "true" : undefined}
               data-tone={option.tone}
               data-has-preview={option.preview ? "true" : undefined}
               onPointerEnter={() => setActive(option.index)}
@@ -338,14 +340,14 @@ export function SelectPopup({
                   draggable={false}
                 />
               )}
+              {option.icon && (
+                <Icon name={iconName(option.icon)} size={16} className="redux-select-option-icon" />
+              )}
               <span className="redux-select-option-label">{option.label}</span>
             </div>
           </div>
         ))}
       </div>
-      {state.footer !== undefined && (
-        <div className="redux-select-popup-footer">{state.footer}</div>
-      )}
     </div>
   );
 }

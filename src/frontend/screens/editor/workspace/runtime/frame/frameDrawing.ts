@@ -71,7 +71,7 @@ type FrameTimeline = Pick<
   drawPlayhead(playBeat: number): void;
   gestures: Pick<
     Timeline["gestures"],
-    "drag" | "eventInteraction" | "previewMarquee" | "previewRefresh"
+    "drag" | "eventInteraction" | "previewMarquee" | "previewRefresh" | "dragPreviewRefresh"
   >;
   viewport: Pick<
     Timeline["viewport"],
@@ -190,6 +190,13 @@ export function createFrameDrawing(runtime: FrameDrawingOptions) {
       runtime.batchControls.follow();
       const selectionStarted = performance.now();
       runtime.timeline.gestures.previewRefresh?.();
+      // Edge drags follow the beat under the pointer in the live viewport;
+      // playback moves that row every frame even while the mouse stays still.
+      const activeDrag =
+        runtime.timeline.gestures.drag ?? runtime.timeline.gestures.eventInteraction.drag;
+      if (activeDrag && (activeDrag.kind === "startTime" || activeDrag.kind === "endTime")) {
+        runtime.timeline.gestures.dragPreviewRefresh?.();
+      }
       const selectionMs = performance.now() - selectionStarted;
       const selectionOverlayActive = Boolean(
         runtime.timeline.rectangleSelection?.() ||

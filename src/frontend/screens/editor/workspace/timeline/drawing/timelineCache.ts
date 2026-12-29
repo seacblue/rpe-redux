@@ -197,6 +197,43 @@ interface CachedNoteBeatBounds {
   readonly empty: boolean;
 }
 
+/** Append selected drag candidates without changing the cached viewport query. */
+function includeNoteEntries(
+  entries: readonly TimelineNoteEntry[],
+  notes: readonly TimelineNote[],
+  lineIndex: number,
+  includeIndexes: ReadonlySet<number> | undefined,
+): TimelineNoteEntry[] {
+  if (!includeIndexes?.size) {
+    return entries as TimelineNoteEntry[];
+  }
+  const result = entries.slice();
+  const present = new Set(result.map((entry) => entry.index));
+  for (const index of includeIndexes) {
+    if (present.has(index) || !Number.isInteger(index) || index < 0) {
+      continue;
+    }
+    const note = notes[index];
+    if (!note || !isTimelineNoteRenderable(note)) {
+      continue;
+    }
+    const start = readTimelineBeatValue(note.startTime);
+    const end = Number(note.type) === 2 ? readTimelineBeatValue(note.endTime) : start;
+    if (start === null || end === null) {
+      continue;
+    }
+    result.push({
+      item: note,
+      index,
+      start,
+      end: Math.max(start, end),
+      lineIndex,
+    });
+    present.add(index);
+  }
+  return result;
+}
+
 interface CanvasLayerState {
   readonly key: string;
   readonly width: number;
@@ -718,7 +755,12 @@ export class TimelineCache {
   }
 
   /** Query one line's visible notes once per range shared by hit testing and painting. */
-  visibleNotes(lineIndex: number, bottom: number, top: number): TimelineNoteEntry[] {
+  visibleNotes(
+    lineIndex: number,
+    bottom: number,
+    top: number,
+    includeIndexes?: ReadonlySet<number>,
+  ): TimelineNoteEntry[] {
     if (Number.isNaN(bottom) || Number.isNaN(top) || bottom > top) {
       return [];
     }
@@ -726,9 +768,12 @@ export class TimelineCache {
     if (!noteIndex) {
       return [];
     }
+    const hasIncludedIndexes = Boolean(includeIndexes?.size);
     const cached = this.noteQueries.get(lineIndex);
     if (cached?.notes === noteIndex.notes && cached.bottom === bottom && cached.top === top) {
-      return cached.entries;
+      return hasIncludedIndexes
+        ? includeNoteEntries(cached.entries, noteIndex.notes, lineIndex, includeIndexes)
+        : cached.entries;
     }
     const rawEntries = this.noteQueryBuffers.get(lineIndex) ?? [];
     this.noteQueryBuffers.set(lineIndex, rawEntries);
@@ -793,11 +838,18 @@ export class TimelineCache {
       entries,
       paintEntries,
     });
-    return entries;
+    return hasIncludedIndexes
+      ? includeNoteEntries(entries, noteIndex.notes, lineIndex, includeIndexes)
+      : entries;
   }
 
   /** Return the visible notes in stable hold-before-head paint order. */
-  paintOrderedNotes(lineIndex: number, bottom: number, top: number): TimelineNoteEntry[] {
+  paintOrderedNotes(
+    lineIndex: number,
+    bottom: number,
+    top: number,
+    includeIndexes?: ReadonlySet<number>,
+  ): TimelineNoteEntry[] {
     if (Number.isNaN(bottom) || Number.isNaN(top) || bottom > top) {
       return [];
     }
@@ -805,13 +857,46 @@ export class TimelineCache {
     if (!noteIndex) {
       return [];
     }
+    const hasIncludedIndexes = Boolean(includeIndexes?.size);
     const cached = this.noteQueries.get(lineIndex);
-    if (cached?.notes === noteIndex.notes && cached.bottom === bottom && cached.top === top) {
+    if (
+      !hasIncludedIndexes &&
+      cached?.notes === noteIndex.notes &&
+      cached.bottom === bottom &&
+      cached.top === top
+    ) {
       return cached.paintEntries;
     }
-    this.visibleNotes(lineIndex, bottom, top);
-    const updated = this.noteQueries.get(lineIndex);
-    return updated?.notes === noteIndex.notes ? updated.paintEntries : [];
+    if (!hasIncludedIndexes) {
+      this.visibleNotes(lineIndex, bottom, top);
+      const updated = this.noteQueries.get(lineIndex);
+      return updated?.notes === noteIndex.notes ? updated.paintEntries : [];
+    }
+    const base = this.paintOrderedNotes(lineIndex, bottom, top);
+    const visible = this.visibleNotes(lineIndex, bottom, top, includeIndexes);
+    if (visible.length === base.length) {
+      return base;
+    }
+    const baseIndexes = new Set(base.map((entry) => entry.index));
+    const extras = visible.filter((entry) => !baseIndexes.has(entry.index));
+    if (!extras.length) {
+      return base;
+    }
+    const ordered = base.slice();
+    for (const extra of extras) {
+      const layer = notePaintLayer(Number(extra.item.type));
+      let insertAt = ordered.length;
+      for (let index = 0; index < ordered.length; index += 1) {
+        const current = ordered[index];
+        const currentLayer = notePaintLayer(Number(current.item.type));
+        if (currentLayer > layer || (currentLayer === layer && current.index > extra.index)) {
+          insertAt = index;
+          break;
+        }
+      }
+      ordered.splice(insertAt, 0, extra);
+    }
+    return ordered;
   }
 
   /** Return the cached beat/second bounds for one note render configuration. */
@@ -937,9 +1022,16 @@ export class TimelineCache {
     start: number,
     end: number,
     gridCount: number,
+    includeIndexes?: ReadonlySet<number>,
   ): readonly TimelineEventEntry[] {
+    const hasIncludedIndexes = Boolean(includeIndexes?.size);
     const cached = this.eventQueries.get(events);
-    if (cached?.start === start && cached.end === end && cached.gridCount === gridCount) {
+    if (
+      !hasIncludedIndexes &&
+      cached?.start === start &&
+      cached.end === end &&
+      cached.gridCount === gridCount
+    ) {
       return cached.entries;
     }
     const display = this.eventDisplay(chart, events);
@@ -990,7 +1082,31 @@ export class TimelineCache {
       entries.sort((left, right) => left.index - right.index);
     }
     this.eventQueries.set(events, { start, end, gridCount, entries });
-    return entries;
+    if (!hasIncludedIndexes) {
+      return entries;
+    }
+    const result = entries.slice();
+    const present = new Set(result.map((entry) => entry.index));
+    for (const index of includeIndexes ?? []) {
+      if (present.has(index) || !Number.isInteger(index) || index < 0) {
+        continue;
+      }
+      const event = events[index];
+      if (!event) {
+        continue;
+      }
+      const range = timelineRenderRange(event.startTime, event.endTime, gridCount);
+      result.push({
+        item: event,
+        index,
+        start: range.start,
+        end: range.end,
+        invalid: range.invalid,
+      });
+      present.add(index);
+    }
+    result.sort((left, right) => left.index - right.index);
+    return result;
   }
 
   /** Per-layer indexes, chains, overlaps, and shader lanes for the current chart and key. */

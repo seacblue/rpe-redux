@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- the line tree owns row rendering, grouping, focus, and marquee wiring for one list. */
 /**
  * The judge-line folder tree: one flat folder level, multi-select rows, hover
  * delete actions, inline creation, and stable-id multi-select.
@@ -67,6 +66,8 @@ interface LineTreeProps {
   onSelectionChange(ids: ReadonlySet<string>): void;
   onSelectLine(index: number, scrollTop: number): void;
   onSelectFolder(group: number | null): void;
+  /** Opens the detail page after a gesture that chooses a line, folder, or multi-edit. */
+  onOpenDetail?(): void;
   onCommit(label: string, chart: Chart, index?: number): void;
   onNotify(message: string, kind?: string): void;
 }
@@ -114,6 +115,7 @@ export const LineTree = memo(function LineTree({
   onSelectionChange,
   onSelectLine,
   onSelectFolder,
+  onOpenDetail,
   onCommit,
   onNotify,
 }: LineTreeProps) {
@@ -198,6 +200,7 @@ export const LineTree = memo(function LineTree({
     lineIndex: number;
     onSelectionChange(ids: ReadonlySet<string>): void;
     onSelectLine(index: number, scrollTop: number): void;
+    onOpenDetail?: () => void;
   }>({
     lines,
     selected,
@@ -206,6 +209,7 @@ export const LineTree = memo(function LineTree({
     lineIndex: session.lineIndex,
     onSelectionChange,
     onSelectLine,
+    onOpenDetail,
   });
   useEffect(() => {
     selectionRef.current = {
@@ -216,6 +220,7 @@ export const LineTree = memo(function LineTree({
       lineIndex: session.lineIndex,
       onSelectionChange,
       onSelectLine,
+      onOpenDetail,
     };
     const focusKey = lineTreeKey(lines, session.lineIndex);
     const state = selectionStateRef.current;
@@ -231,6 +236,7 @@ export const LineTree = memo(function LineTree({
     session.lineIndex,
     onSelectionChange,
     onSelectLine,
+    onOpenDetail,
   ]);
   useLayoutEffect(() => {
     if (listRef.current && scrollTopRef.current !== null) {
@@ -276,9 +282,13 @@ export const LineTree = memo(function LineTree({
     current.onSelectionChange(next);
     const focusIndex = result.focus ? (current.lineIndices.get(result.focus) ?? index) : index;
     current.onSelectLine(focusIndex, listRef.current?.scrollTop ?? 0);
+    if (!modifiers.ctrlKey && !modifiers.metaKey && !modifiers.shiftKey) {
+      current.onOpenDetail?.();
+    }
   }, []);
   const selectGroup = (group: number) => {
     onSelectFolder(group);
+    onOpenDetail?.();
   };
   const { marquee, beginMarquee } = useLineTreeMarquee({
     listRef,
@@ -518,6 +528,10 @@ export const LineTree = memo(function LineTree({
 
   const selectedGroupHasLines = (buckets[activeGroup]?.length ?? 0) > 0;
   const deleteEnabled = selectedGroupHasLines || labels.length > 0;
+  const multiEditLabel =
+    !folderSelected && selected.size > 1
+      ? t("editorPanels.linePanel.editSelected", { count: selected.size })
+      : undefined;
 
   /** Deletes the active folder's lines, or the folder itself when empty. */
   const deleteSelected = () => {
@@ -737,6 +751,8 @@ export const LineTree = memo(function LineTree({
       <LineTreeFooter
         deleteEnabled={deleteEnabled}
         selectedGroupHasLines={selectedGroupHasLines}
+        multiEditLabel={multiEditLabel}
+        onEditSelection={() => onOpenDetail?.()}
         onBeginCreatePress={beginCreatePress}
         onEndCreatePress={endCreatePress}
         onCreate={clickCreate}

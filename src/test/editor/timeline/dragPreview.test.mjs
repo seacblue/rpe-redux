@@ -4,7 +4,10 @@ import test from "node:test";
 import { createChart, createNote } from "../../../core/global/chart/chart.ts";
 import { beatValue } from "../../../core/global/chart/timing/beat.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
-import { moveTimelineNote } from "../../../core/edit/timeline/dragPreview.ts";
+import {
+  eventEdgePointerDelta,
+  moveTimelineNote,
+} from "../../../core/edit/timeline/dragPreview.ts";
 import { prekeyHoldDrag } from "../../../core/edit/timeline/dragPrekey.ts";
 
 function drag(currentX, currentY = 100) {
@@ -76,12 +79,10 @@ test("playback origin changes cannot pull an active note drag", () => {
   const chart = createChart();
   chart.judgeLineList[0].notes = [createNote(1, 100, 37)];
   const session = new EditorSession(chart);
-  const moved = moveTimelineNote(
-    chart.judgeLineList[0].notes[0],
-    { ...drag(100), originSeconds: 0 },
-    session,
-    { ...context(), origin: 200 },
-  );
+  const moved = moveTimelineNote(chart.judgeLineList[0].notes[0], drag(100), session, {
+    ...context(),
+    origin: 200,
+  });
 
   assert.equal(beatValue(moved.startTime), 100);
 });
@@ -92,12 +93,36 @@ test("an active drag still applies explicit timeline auto-scroll", () => {
   const session = new EditorSession(chart);
   const moved = moveTimelineNote(
     chart.judgeLineList[0].notes[0],
-    { ...drag(100), originSeconds: 0, scrollSeconds: 12 },
+    { ...drag(100), scrollSeconds: 12 },
     session,
     { ...context(), origin: 200 },
   );
 
   assert.equal(beatValue(moved.startTime), 112);
+});
+
+test("an event edge drag uses the live pointer time without re-adding edge scroll", () => {
+  const delta = eventEdgePointerDelta(
+    {
+      kind: "startTime",
+      anchor: [2, 0, 1],
+      currentSeconds: 6,
+      scrollSeconds: 2,
+    },
+    {
+      tempo: {
+        beat: (seconds) => seconds,
+        seconds: (beat) => (Array.isArray(beat) ? beat[0] + beat[1] / beat[2] : beat),
+      },
+      origin: 0,
+      scale: 1,
+      division: 4,
+      snapY: false,
+    },
+    1,
+  );
+
+  assert.equal(beatValue(delta), 4);
 });
 
 test("a Z click moves the Hold edge without crossing the drag threshold", () => {

@@ -1,10 +1,13 @@
 /**
- * Mounts the line form for the current snapshot.
+ * Mounts the judge-line list and its detail page for the current snapshot.
  *
- * The revision keys the properties face, so its uncontrolled fields remount
- * instead of reconciling stale default values. The line list face stays mounted
- * across commits: folder disclosure, the add-group form, and drag state must
- * survive adding, renaming, or moving lines.
+ * The compact Inspector shows only one face at a time: the list is the default,
+ * and a plain row click, a folder selection, or the multi-selection edit action
+ * swaps the surface to its detail page. The expanded task reveals the list
+ * column beside the detail column. The revision keys the detail face, so its
+ * uncontrolled fields remount instead of reconciling stale default values. The
+ * list stays mounted across commits: folder disclosure, the add-group form, and
+ * drag state must survive adding, renaming, or moving lines.
  *
  * The selection itself is shared with the toolbar (`editor.lineSelection`); a
  * selected folder uses `editor.lineFolderGroup` instead and leaves the line
@@ -12,7 +15,7 @@
  * is only a set of lines; it does not enable multi-line timeline editing. That
  * switch stays in the multi-line inspector.
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { LinePanelView } from "./LinePanel.tsx";
 import type { LineInspectorView } from "./LinePanel.tsx";
 import { useEditorRuntimeValue } from "../../../editor/workspace/runtime/composition/EditorRuntime.tsx";
@@ -52,14 +55,8 @@ function useSharedLineFolderGroup(): number | null {
   );
 }
 
-/** Mounts the line form for the current snapshot and keeps the toolbar selection in sync. */
-export function LinesPanel({
-  showTitle = true,
-  variant = "all",
-}: {
-  showTitle?: boolean;
-  variant?: "all" | "stacked";
-} = {}) {
+/** Mounts the line list/detail page for the current snapshot and keeps the toolbar selection in sync. */
+export function LinesPanel() {
   const linePanel = useEditorRuntimeValue(
     (runtime) => runtime.ui.linePanel,
     null as LinePanelSnapshot | null,
@@ -108,18 +105,6 @@ export function LinesPanel({
     return () => window.removeEventListener(OPEN_LINE_PROPERTIES_EVENT, showProperties);
   }, []);
 
-  // Entering the global sidebar with several toolbar-selected lines should land
-  // on the batch form. Once the panel is open, changing the selection must not
-  // interrupt tree interaction.
-  const hadSnapshot = useRef(false);
-  useEffect(() => {
-    const becameAvailable = !hadSnapshot.current && linePanel !== null;
-    hadSnapshot.current = linePanel !== null;
-    if (variant === "all" && becameAvailable && selectedLineIds.size > 1) {
-      setLineView("properties");
-    }
-  }, [linePanel, selectedLineIds.size, variant]);
-
   const toggleLineGroup = (name: string) => {
     setCollapsedLineGroups((previous) => {
       const next = new Set(previous);
@@ -164,8 +149,6 @@ export function LinesPanel({
       lineView={lineView}
       onLineViewChange={setLineView}
       treeLayout={layout}
-      showTitle={showTitle}
-      variant={variant}
     />
   );
 }

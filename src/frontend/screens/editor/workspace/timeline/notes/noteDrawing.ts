@@ -878,6 +878,9 @@ export function drawMultiLineNotes(
         Array.isArray(lineList) && Object.hasOwn(lineList, lineIndex)
           ? lineList[lineIndex]
           : undefined;
+      const selectedSet = selectedNoteIndices(session, lineIndex);
+      const draggingLine = this.gestures.drag?.lineIndex === lineIndex && !this.gestures.preview;
+      const dragCandidates = draggingLine ? selectedSet : undefined;
       let lineBeatRange = mergedBeatRange;
       if (!lineBeatRange) {
         const factor = this.viewport.noteFactorForLine(lineIndex);
@@ -900,7 +903,10 @@ export function drawMultiLineNotes(
       const rawNotes = Array.isArray(line?.notes) ? line.notes : [];
       this.cache.refreshNotes(lineIndex, rawNotes);
       const noteIndex = this.cache.noteIndex(lineIndex);
-      if (!noteIndex || !this.cache.hasNotesInBeatRange(lineIndex, bottomBeat, topBeat)) {
+      if (
+        !noteIndex ||
+        (!this.cache.hasNotesInBeatRange(lineIndex, bottomBeat, topBeat) && !dragCandidates?.size)
+      ) {
         continue;
       }
       const lineOpacity = multiLineLineOpacity(
@@ -925,12 +931,10 @@ export function drawMultiLineNotes(
         this.viewport.gridCount,
       );
       const panelProjection = this.viewport.notePanelProjectionForLine(width, lineIndex);
-      const selectedSet = selectedNoteIndices(session, lineIndex);
-      const draggingLine = this.gestures.drag?.lineIndex === lineIndex && !this.gestures.preview;
       // Paint layer first so Holds stay beneath note heads; author order keeps
       // the original index order inside one layer.
       const hidden = this.getPreviewSession?.() ? undefined : this.hiddenNotes;
-      const entries = this.cache.paintOrderedNotes(lineIndex, bottomBeat, topBeat);
+      const entries = this.cache.paintOrderedNotes(lineIndex, bottomBeat, topBeat, dragCandidates);
       for (const entry of hidden
         ? entries.filter((candidate) => candidate && !hidden.has(candidate.item))
         : entries) {

@@ -3,6 +3,12 @@ import type { ResourceScope } from "../../../../../../core/utils/resourceScope.t
 import type { Timeline } from "../../timeline/surface/timeline.ts";
 import type { WorkspaceSelectionManager } from "../../selection/workspaceSelectionManager.ts";
 import type { SweepDrag } from "../../../../../../core/edit/timeline/types.ts";
+import {
+  dragPrekeyClaimsPress,
+  dragPrekeyHeld,
+  selectedHoldTarget,
+} from "../../../../../../core/edit/timeline/dragPrekey.ts";
+import { captureSelection } from "../../../../../../core/edit/selection/snapshot.ts";
 import { timelineSweepEnabled } from "../../../../../../core/edit/timeline/selection.ts";
 import { lockSweepArea, timelineSweepMode } from "../../timeline/selection/sweepSelection.ts";
 import { matchesSelectionShortcut } from "../../timeline/selection/selectionShortcuts.ts";
@@ -105,12 +111,33 @@ export function attachWorkspaceInputDispatcher(
       const sweepMode = timelineSweepEnabled({ multiLineActive, panelCount })
         ? timelineSweepMode(session, event, area)
         : null;
-      const sourceHit =
-        area === "notes"
-          ? Boolean(timeline.hit(sourcePoint))
-          : Boolean(timeline.gestures.eventInteraction.hit(sourcePoint));
+      const noteHit = area === "notes" ? timeline.hit(sourcePoint) : undefined;
+      const eventHit =
+        area === "events" ? timeline.gestures.eventInteraction.hit(sourcePoint) : undefined;
+      const sourceHit = Boolean(noteHit ?? eventHit);
+      const prekey = dragPrekeyHeld();
+      const singleSelectedHold =
+        area === "notes" && prekey && !timeline.gestures.pendingHold && session.focus === "notes"
+          ? Boolean(selectedHoldTarget(session.selectedNoteEntries()))
+          : false;
+      const singleSelectedEvent =
+        area === "events" &&
+        prekey &&
+        !timeline.gestures.eventInteraction.pending &&
+        captureSelection(session).events.length === 1;
+      const edgeGestureOwnsPress = dragPrekeyClaimsPress({
+        area,
+        button: event.button,
+        ctrlKey: event.ctrlKey,
+        prekey,
+        holdHit: area === "notes" && noteHit?.item.type === 2,
+        eventHit: Boolean(eventHit),
+        singleSelectedHold,
+        singleSelectedEvent,
+      });
       if (
         sweepMode &&
+        !edgeGestureOwnsPress &&
         !isShiftLeftPointer(event) &&
         (event.button === 2 ||
           (!sourceHit && !timeline.gestures.tool && !timeline.gestures.pendingHold))

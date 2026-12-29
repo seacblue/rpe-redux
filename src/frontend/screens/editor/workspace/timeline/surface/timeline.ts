@@ -200,6 +200,7 @@ export class Timeline {
     this.gestures = new TimelineGestures(new EventInteraction(this, reportError), () =>
       this.liveSession(),
     );
+    this.gestures.dragPreviewRefresh = () => this.refreshDragPreview();
     this.gestures.onEvent = onEvent;
     this.changed = () => {
       this.renderRevision += 1;
