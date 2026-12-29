@@ -66,8 +66,6 @@ export default {
   "chrome.toolbar.noiseOpenHint": "打开该噪域的事件时间轴",
   "chrome.sidebar.more": "更多导航",
   "chrome.sidebar.moreMenu": "更多导航项",
-  "chrome.sidebar.scrollLeft": "向左滚动侧边栏",
-  "chrome.sidebar.scrollRight": "向右滚动侧边栏",
   "chrome.global.timing.emptyTitle": "还没有时值点",
   "chrome.global.timing.empty": "在播放头处添加一个 BPM 时值点，开始为谱面定速。",
   "chrome.developer.devtools": "切换 DevTools",

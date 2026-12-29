@@ -1137,12 +1137,13 @@
   --icon-color: var(--active-accent);
 }
 
-// Scroll overflow mode: one horizontal scroll track with edge chevrons and
-// wheel mapping, never wrapping onto another row.
+// Scroll overflow mode: one horizontal scroll track with pure edge fades and
+// normal wheel, trackpad, and touch scrolling, never wrapping onto another row.
 .redux-app-root
   .sidebar[data-surface-variant="top-bar"]
   .surface-topbar-nav[data-surface-overflow="scroll"]
   .surface-topbar-list {
+  --surface-topbar-scroll-fade: calc(40px * var(--ui-scale, 1));
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -1155,33 +1156,68 @@
   display: none;
 }
 
-.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-scroll {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: var(--control-height);
-  min-width: var(--control-height);
-  height: 100%;
-  padding: 0;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--design-dur-tint) ease;
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-nav[data-topbar-scroll-start="true"]
+  .surface-topbar-list {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--foreground) var(--surface-topbar-scroll-fade),
+    var(--foreground) 100%
+  );
+  mask-repeat: no-repeat;
+  mask-size: 100% 100%;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--foreground) var(--surface-topbar-scroll-fade),
+    var(--foreground) 100%
+  );
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
 }
 
-.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-scroll.is-visible {
-  opacity: 1;
-  pointer-events: auto;
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-nav[data-topbar-scroll-end="true"]
+  .surface-topbar-list {
+  mask-image: linear-gradient(
+    to right,
+    var(--foreground) 0,
+    var(--foreground) calc(100% - var(--surface-topbar-scroll-fade)),
+    transparent 100%
+  );
+  mask-repeat: no-repeat;
+  mask-size: 100% 100%;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    var(--foreground) 0,
+    var(--foreground) calc(100% - var(--surface-topbar-scroll-fade)),
+    transparent 100%
+  );
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
 }
 
-.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-scroll.is-start {
-  left: 0;
-}
-
-.redux-app-root .sidebar[data-surface-variant="top-bar"] .surface-topbar-scroll.is-end {
-  right: 0;
+.redux-app-root
+  .sidebar[data-surface-variant="top-bar"]
+  .surface-topbar-nav[data-topbar-scroll-start="true"][data-topbar-scroll-end="true"]
+  .surface-topbar-list {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--foreground) var(--surface-topbar-scroll-fade),
+    var(--foreground) calc(100% - var(--surface-topbar-scroll-fade)),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    var(--foreground) var(--surface-topbar-scroll-fade),
+    var(--foreground) calc(100% - var(--surface-topbar-scroll-fade)),
+    transparent 100%
+  );
 }
 
 .redux-app-root .surface-topbar-menu {

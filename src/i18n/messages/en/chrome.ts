@@ -78,8 +78,6 @@ export default {
   "chrome.toolbar.noiseOpenHint": "Open noise area event timeline",
   "chrome.sidebar.more": "More navigation",
   "chrome.sidebar.moreMenu": "More navigation items",
-  "chrome.sidebar.scrollLeft": "Scroll sidebar left",
-  "chrome.sidebar.scrollRight": "Scroll sidebar right",
   "chrome.global.timing.emptyTitle": "No timing points yet",
   "chrome.global.timing.empty": "Add a BPM point at the playhead to start timing this chart.",
   "chrome.developer.devtools": "Toggle DevTools",
