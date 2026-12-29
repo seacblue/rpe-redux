@@ -1,5 +1,7 @@
 # 交接 Prompt：RPE Redux 滚动箭头删除与 Toast 关闭按钮热区修复
 
+> 状态：本 prompt 对应的两项任务已在提交 `71062687` 完成；再次接手时请先核对最新分支状态，不要重复实现。
+
 你接手的是 RPE Redux 仓库（`D:\project\WIP\RPE-Redux`）的 UI 收尾工作。当前分支是 `feat/empty-state-ui-polish`，代码基线提交为 `61eed563720b5c501863b422ee895451fca58747`（`feat(ui): unify empty states and polish tab indicators`）。请先读 `AGENTS.md` 和 `docs/handoff-empty-state-ui-polish-zh.md`，再开始修改。
 
 ## 最重要的协作前提：可能有多位 AI 在同一个工作树里工作
