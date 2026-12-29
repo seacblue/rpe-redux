@@ -144,6 +144,10 @@
   padding: var(--space-1) 0 var(--space-1) var(--space-2);
 }
 
+.asset-tree .asset-folder .redux-tree-folder-count {
+  display: none;
+}
+
 .asset-folder-rows {
   gap: var(--tree-folder-gap);
 }
@@ -164,26 +168,16 @@
 }
 
 .asset-row {
-  display: grid;
-  grid-template-columns: calc(28px * var(--ui-scale, 1)) minmax(0, 1fr) auto;
-  gap: var(--space-2);
+  display: flex;
   align-items: center;
+  width: 100%;
   min-width: 0;
-  min-height: calc(36px * var(--ui-scale, 1));
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-control);
+  min-height: calc(30px * var(--ui-scale, 1));
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0 var(--space-2);
+  font-size: var(--type-body);
   text-align: left;
-  background: transparent;
-}
-
-.asset-row:hover {
-  background: var(--surface-hover);
-}
-
-.asset-row.is-selected {
-  border-color: var(--accent);
-  background: var(--design-fill-selected);
 }
 
 .asset-row.is-missing {
@@ -194,12 +188,6 @@
 .asset-row.is-missing .asset-image {
   color: var(--placeholder-text);
   background: var(--surface-muted);
-}
-
-// An audio row is the preview target, not a filled selection block: the accent
-// edge is enough, so the row keeps the library's dark surface behind it.
-.asset-row[data-asset-kind="audio"].is-selected {
-  background: transparent;
 }
 
 // Thumbnail box: the positioned ancestor for the loading spinner and the icon
@@ -213,6 +201,7 @@
 }
 
 .asset-row .asset-image {
+  flex: none;
   width: calc(28px * var(--ui-scale, 1));
   height: calc(28px * var(--ui-scale, 1));
 }
@@ -228,6 +217,8 @@
 }
 
 .asset-row-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   font-size: var(--type-body);
   line-height: var(--line-label);
