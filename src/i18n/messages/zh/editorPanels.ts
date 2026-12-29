@@ -641,9 +641,9 @@ export default {
   "editorPanels.multiEdit.tools.tangentShort": "切线",
   "editorPanels.multiEdit.tools.tangentTooltip": "生成事件切线",
   "editorPanels.multiEdit.tools.tangentHint": "根据选中事件的变化方向生成切线参考",
-  "editorPanels.multiEdit.tools.trace": "追踪事件速度",
-  "editorPanels.multiEdit.tools.traceShort": "追踪事件速度",
-  "editorPanels.multiEdit.tools.traceTooltip": "追踪事件速度",
+  "editorPanels.multiEdit.tools.trace": "追踪",
+  "editorPanels.multiEdit.tools.traceShort": "追踪",
+  "editorPanels.multiEdit.tools.traceTooltip": "追踪",
   "editorPanels.multiEdit.tools.traceHint":
     "选择一个moveX 或 moveY 事件和一个速度事件，用位移事件推算速度事件",
   "editorPanels.multiEdit.tools.fit": "拟合",

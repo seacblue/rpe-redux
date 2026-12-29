@@ -685,9 +685,9 @@ export default {
   "editorPanels.multiEdit.tools.tangentTooltip": "Generate event tangent",
   "editorPanels.multiEdit.tools.tangentHint":
     "Generate a tangent reference from the selected events' direction of change",
-  "editorPanels.multiEdit.tools.trace": "Trace Event Speed",
-  "editorPanels.multiEdit.tools.traceShort": "Trace Event Speed",
-  "editorPanels.multiEdit.tools.traceTooltip": "Trace event speed",
+  "editorPanels.multiEdit.tools.trace": "Trace",
+  "editorPanels.multiEdit.tools.traceShort": "Trace",
+  "editorPanels.multiEdit.tools.traceTooltip": "Trace",
   "editorPanels.multiEdit.tools.traceHint":
     "Select one moveX or moveY event and one speed event, then infer the speed event from the displacement event",
   "editorPanels.multiEdit.tools.fit": "Fit",
