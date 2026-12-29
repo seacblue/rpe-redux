@@ -190,7 +190,7 @@
   border-radius: var(--radius-panel);
   color: var(--foreground);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
   visibility: hidden;
   pointer-events: auto;
   outline: none;
@@ -242,6 +242,7 @@
   height: 3px;
   overflow: hidden;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--edge-emphasis);
 }
 
@@ -249,6 +250,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--accent);
   transition: width var(--design-dur-disclosure) ease-out;
 }

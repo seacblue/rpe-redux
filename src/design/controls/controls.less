@@ -865,7 +865,7 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
   color: var(--foreground);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
   animation: redux-control-in var(--design-dur-overlay) var(--design-ease-enter);
 }
 
@@ -966,7 +966,7 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   color: var(--foreground);
   border: 1px solid var(--edge-emphasis);
   border-radius: var(--radius-panel);
-  box-shadow: 0 16px 44px var(--shadow-color);
+  box-shadow: var(--shadow-overlay);
   transform: scale(var(--redux-control-scale));
   transform-origin: var(--control-origin-x, 50%) var(--control-origin-y, 0%);
   animation: redux-control-in var(--design-dur-overlay) var(--design-ease-enter);
@@ -1252,6 +1252,7 @@ input[type="checkbox"]:disabled:indeterminate ~ .redux-check-bar {
   margin: -7px 0 0 -7px;
   border: 2px solid var(--foreground);
   border-radius: 50%;
+  corner-shape: round;
   box-shadow: 0 0 0 1px var(--shadow-color);
 }
 

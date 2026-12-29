@@ -172,7 +172,7 @@
   border: 1px solid var(--control-on-border);
   border-radius: 0 var(--radius-control) var(--radius-control) 0;
   background: var(--surface-muted);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
   pointer-events: auto;
   transition: width var(--design-dur-overlay) var(--design-ease-enter);
 }
@@ -191,7 +191,7 @@
   border: 1px solid var(--control-on-border);
   border-radius: var(--radius-control) 0 0 var(--radius-control);
   background: var(--preview-frame);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
   pointer-events: auto;
   transition: width var(--design-dur-overlay) var(--design-ease-enter);
 }
@@ -295,7 +295,7 @@
   border: 1px solid var(--control-on-border);
   background: var(--preview-frame);
   color: var(--control-on-surface);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
 
   &:hover:not(:disabled) {
     background: color-mix(in srgb, var(--control-on-surface) 8%, var(--preview-frame));
@@ -320,7 +320,7 @@
   border: 1px solid var(--control-on-border);
   background: var(--preview-frame);
   color: var(--control-on-surface);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
 
   &:hover:not(:disabled),
   &:focus-visible {
@@ -423,7 +423,7 @@
   border: 1px dashed var(--edge-emphasis);
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
   text-align: center;
 
   strong {

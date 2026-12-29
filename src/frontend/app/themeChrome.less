@@ -6,9 +6,9 @@
 
 :root {
   --chrome-panel-surface: var(--surface-raised);
-  --chrome-panel-shadow: none;
   --chrome-motion-speed: 1;
   --chrome-motion-level: 1;
+  --chrome-corner-shape: round;
   --theme-backdrop-blur: 0px;
   // Windows 10/11 caption buttons are 46 logical pixels wide. The platform
   // scales that value for high-DPI displays (46px becomes about 58px at 125%).
@@ -56,32 +56,60 @@
   --design-radius-overlay: 0;
 }
 
+// ---------------------------------------------------------- corner continuity
+// `shape` controls the authored radius scale. `cornerContinuity` controls the
+// geometry used to arrive at that radius, so old theme packages remain valid
+// while new packages can opt into curvature-continuous corners.
+// G2 selects a curvature-continuous superellipse; G1 stays on the root default
+// (`round`) and G0 removes the radius scale below.
+:root[data-chrome-corner-continuity="g2"] {
+  --chrome-corner-shape: superellipse(1.2);
+}
+
+// Modern Chromium/WebView2 can draw a superellipse-like continuous corner. The
+// existing border-radius tokens remain the size fallback when this property is
+// unavailable, so a theme never loses its surface or becomes unpainted.
+@supports (corner-shape: superellipse(1.2)) {
+  // Zero specificity lets elements with dedicated circle or capsule geometry
+  // opt out beside their own radius with `corner-shape: round` or `inherit`.
+  :where(:root[data-chrome-corner-continuity="g2"] .redux-app-root *) {
+    corner-shape: var(--chrome-corner-shape);
+  }
+}
+
 :root[data-chrome-shape="round"] {
   --radius-panel: var(--design-radius-overlay);
   --radius-control: var(--design-radius-overlay);
 }
 
+// G0 wins over the authored radius scale: it is the explicit sharp-corner
+// mode, even when a legacy theme still says `shape: "round"`.
+:root[data-chrome-corner-continuity="g0"] {
+  --radius-panel: 0;
+  --radius-control: 0;
+  --design-radius-micro: 0;
+  --design-radius-chip: 0;
+  --design-radius-inline: 0;
+  --design-radius-overlay: 0;
+}
+
 // ------------------------------------------------------------------ surface
 :root[data-chrome-material="solid"] {
   --chrome-panel-surface: var(--surface-raised);
-  --chrome-panel-shadow: none;
 }
 
 :root[data-chrome-material="raised"] {
   --chrome-panel-surface: var(--surface-raised);
-  --chrome-panel-shadow: 0 6px 20px var(--shadow-color);
 }
 
 :root[data-chrome-material="glass"] {
   --chrome-panel-surface: color-mix(in srgb, var(--surface-raised) 84%, transparent);
-  --chrome-panel-shadow: var(--shadow-panel);
 }
 
 // Flat removes the frame from around the chrome: panels share the window
 // surface instead of reading as cards laid on top of it.
 :root[data-chrome-material="flat"] {
   --chrome-panel-surface: transparent;
-  --chrome-panel-shadow: none;
 }
 
 :root[data-chrome-material="flat"] .redux-app-root .redux-toolbar,
@@ -107,7 +135,7 @@
   > .inspector:not([data-mode-surface="true"]),
 :root[data-chrome-material="raised"] .redux-app-root .workbench-body > .sidebar,
 :root[data-chrome-material="raised"] .redux-app-root .shell-body > footer {
-  box-shadow: var(--chrome-panel-shadow);
+  box-shadow: var(--shadow-raised);
 }
 
 :root[data-chrome-material="glass"] .redux-app-root .redux-toolbar,
@@ -118,15 +146,15 @@
 :root[data-chrome-material="glass"] .redux-app-root .workbench-body > .sidebar,
 :root[data-chrome-material="glass"] .redux-app-root .shell-body > footer {
   background: var(--chrome-panel-surface);
+  box-shadow: var(--shadow-overlay);
   backdrop-filter: blur(var(--theme-backdrop-blur));
 }
 
-// The compact inspector keeps its geometry, but its surface is transparent in
-// every material mode so the owned fields are the only filled controls inside
-// it. An expanded workspace page is a floating surface and is intentionally
-// excluded from this rule.
+// The compact inspector is a persistent base surface. Material presets may
+// override its paint above; an expanded workspace page is a floating surface
+// and is intentionally excluded from this rule.
 .redux-app-root .workbench-inspector > .inspector:not([data-mode-surface="true"]) {
-  background: transparent;
+  background: var(--surface);
   border-left-color: var(--edge-divider);
 }
 
@@ -388,4 +416,10 @@
   )
   .redux-icon {
   transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-chrome-entrance] .redux-app-root .redux-settings-panel:not([hidden]) {
+    animation: none;
+  }
 }

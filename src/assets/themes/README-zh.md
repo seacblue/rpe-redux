@@ -35,6 +35,7 @@ rpe-classic/          随应用发布的 RPE Classic 主题
   "chrome": {
     "surface": {
       "shape": "round",
+      "cornerContinuity": "g2",
       "material": "glass",
       "backdropBlur": 16,
       "pattern": "none",
@@ -74,7 +75,7 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 
 ## 字体
 
-主题可以为 `sans` 和 `mono` 各提供一个界面字体。每项包含 `source`、可选的 `weight`（`normal`、`bold`、`100`–`900`，或 `100 900` 这样的有界范围）和可选的 `style`（`normal` 或 `italic`）。宿主用生成的字体族名把它加载为 `FontFace`，插到宿主现有字体栈的最前面；Source Han Sans、Saira 的 CJK 回退和系统 sans/mono 字体仍排在后面，缺失字形会继续回退。字体应用于整个界面，加载完成后原位替换；不改变画布上的谱面文本，也不改变设置窗口中主题预览框自己的字体。
+主题可以为 `sans` 和 `mono` 各提供一个界面字体。每项包含 `source`、可选的 `weight`（`normal`、`bold`、`100`–`900`，或 `100 900` 这样的有界范围）和可选的 `style`（`normal` 或 `italic`）。宿主用生成的字体族名把它加载为 `FontFace`，插到内置界面字体栈的最前面；没有覆盖时，界面拉丁文字使用 IBM Plex Sans，中文使用 Source Han Sans CN，其余字形继续使用系统 sans/mono 字体。字体应用于整个界面，加载完成后原位替换；不改变画布上的谱面文本和游戏预览渲染，它们继续使用 Saira 与 Source Han Sans。
 
 内置源主题的字体是 `fonts/` 下包内相对的 `.woff2`、`.woff`、`.ttf` 或 `.otf` 文件；可分发的主题 JSON 必须把同一个字体内联成 base64 `data:font/...` 地址。远程 URL、CSS、SVG、路径穿越、错误 MIME、单个字体源超过 3 MiB，或两项合计超过 4 MiB，都会拒绝整个主题包。
 
@@ -93,6 +94,7 @@ rpe-classic/          随应用发布的 RPE Classic 主题
 | 字段 | 值 | 默认 | 效果 |
 | --- | --- | --- | --- |
 | `shape` | `square`、`soft`、`round` | `soft` | 面板与控件圆角。 |
+| `cornerContinuity` | `g0`、`g1`、`g2` | `g2` | 圆角几何：直角（`g0`）、普通圆弧（`g1`）或曲率连续的超椭圆（`g2`）。矩形表面跟随该模式，圆形与胶囊控件保留专用几何。`shape` 仍负责半径大小；`g0` 将所有半径置零。宿主不支持 `corner-shape` 时，`g2` 回退为普通 `border-radius` 圆弧。 |
 | `material` | `solid`、`raised`、`glass`、`flat` | `solid` | 面板底色与阴影；`glass` 使用 `backdropBlur`，`flat` 去掉面板边框与阴影。 |
 | `backdropBlur` | 整数 `0`–`24` | `0` | `glass` 使用的背景模糊半径。 |
 | `pattern` | `none`、`grid`、`dots`、`scanlines` | `none` | 工作区背后由主题 token 绘制的底纹。 |

@@ -12,6 +12,10 @@ import { Preview } from "../scene/preview.ts";
 import { createPreviewDisplay } from "../surface/previewDisplay.ts";
 import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
 import { canvasPixelRatio } from "../../../canvas/canvas2d.ts";
+import {
+  CANVAS_LATIN_FONT_FAMILY,
+  CJK_FONT_FAMILY,
+} from "../../../../../../design/styles/fontTokens.ts";
 import { PreviewCompositeRenderDevice } from "./previewCompositeRenderDevice.ts";
 import { runtimeShaders } from "../../../../../../core/edit/preview/runtimeShaders.ts";
 import {
@@ -171,8 +175,8 @@ export class OffscreenPreviewRenderer {
     const noise = hasNoise ? preview.prepareNoise().catch(() => false) : Promise.resolve(true);
     await Promise.all([
       document.fonts.ready,
-      document.fonts.load('35px "Saira"'),
-      document.fonts.load('35px "Source Han Sans CN"'),
+      document.fonts.load(`35px "${CANVAS_LATIN_FONT_FAMILY}"`),
+      document.fonts.load(`35px "${CJK_FONT_FAMILY}"`),
     ]);
     this.assertActive(signal);
     while (preview.shaderRuntime.loading.size > 0) {

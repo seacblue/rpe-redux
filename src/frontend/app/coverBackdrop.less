@@ -70,8 +70,9 @@
 }
 
 // The artwork supplies the surface while either window-level backdrop is
-// mounted. The chrome shares one continuous image: bars keep a light tint for
-// contrast, and the content panels let more of the artwork through.
+// mounted. Persistent editor chrome stays nearly opaque so the artwork is a
+// quiet material hint rather than competing with controls; the welcome page
+// keeps a lighter chrome tint for its hero composition.
 .redux-app-root .redux-app-shell:has(> .cover-backdrop-welcome) .shell-content,
 .redux-app-root .redux-app-shell:has(> .cover-backdrop-welcome) .redux-home-page,
 .redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .shell-content,
@@ -80,15 +81,21 @@
 }
 
 .redux-app-root .redux-app-shell:has(> .cover-backdrop-welcome) .redux-titlebar,
-.redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .redux-titlebar,
-.redux-app-root .redux-app-shell:has(> .cover-backdrop-welcome) .redux-toolbar,
-.redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .redux-toolbar {
-  background: color-mix(in srgb, var(--panel-header) 55%, transparent);
+.redux-app-root .redux-app-shell:has(> .cover-backdrop-welcome) .redux-toolbar {
+  background: var(--surface-cover-welcome);
 }
 
-.redux-app-root .redux-app-shell:has(> .cover-backdrop-welcome) .shell-body > footer,
+.redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .redux-titlebar,
+.redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .redux-toolbar {
+  background: var(--surface-cover-chrome);
+}
+
+.redux-app-root .redux-app-shell:has(> .cover-backdrop-welcome) .shell-body > footer {
+  background: var(--surface-cover-welcome);
+}
+
 .redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .shell-body > footer {
-  background: color-mix(in srgb, var(--status-bar) 55%, transparent);
+  background: var(--surface-cover-chrome);
 }
 
 // A cover image changes local contrast from one chart to the next. Keep each
@@ -125,7 +132,7 @@
   .redux-app-shell:has(> .cover-backdrop-editor)
   .workbench-inspector
   > .inspector:not(.is-drawer) {
-  background: color-mix(in srgb, var(--surface) 50%, transparent);
+  background: var(--surface-cover-content);
 }
 
 // An expanded Inspector covers the workspace with the same cover image and
@@ -139,7 +146,7 @@
 }
 
 .redux-app-root .redux-app-shell:has(> .cover-backdrop-editor) .workbench-body > .sidebar {
-  background: color-mix(in srgb, var(--panel-header) 55%, transparent);
+  background: var(--surface-cover-chrome);
 }
 
 // The inspector header and summary rows sit over the same image instead of
@@ -152,7 +159,7 @@
   .redux-app-shell:has(> .cover-backdrop-editor)
   .inspector:not(.is-drawer):not(:has(.redux-script-workbench))
   summary {
-  background: color-mix(in srgb, var(--panel-header) 55%, transparent);
+  background: var(--surface-cover-chrome);
 }
 
 // The editor image carries the chrome, so its contrast floor stays lighter than

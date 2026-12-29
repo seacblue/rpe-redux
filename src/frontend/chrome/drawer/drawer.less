@@ -11,12 +11,8 @@
 .inspector.is-drawer {
   // The drawer is an overlay island, but its material follows the active chrome
   // recipe while retaining enough tint for the property fields to stay legible.
-  --drawer-surface: color-mix(in srgb, var(--chrome-panel-surface) 78%, transparent);
+  --drawer-surface: var(--surface-drawer);
   --drawer-list-surface: var(--drawer-surface);
-
-  // The drawer always reveals toward the stage, keeping the inspector's right
-  // edge on its grid track.
-  --drawer-edge-shadow: var(--shadow-drawer-edge);
 
   // Stay above the stage's local layers but below the sidebar rail, which owns
   // the window's navigation surface and may expand over the inspector.
@@ -40,7 +36,7 @@
 // Outrank the material recipes that paint the resting inspector surface so the
 // expanded drawer keeps its overlay elevation in every theme.
 .redux-app-root .workbench-inspector > .inspector.is-drawer:has(.inspector-drawer.is-expanded) {
-  box-shadow: var(--drawer-edge-shadow);
+  box-shadow: var(--shadow-overlay);
 }
 
 .inspector.is-drawer .inspector-body {

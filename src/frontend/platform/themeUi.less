@@ -236,7 +236,7 @@
 .theme-ui-surface[data-variant="raised"] {
   border: 1px solid var(--edge-divider);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
 }
 
 .theme-ui-surface[data-variant="glass"] {
@@ -259,6 +259,7 @@
 
 .theme-ui-surface[data-shape="pill"] {
   border-radius: 999px;
+  corner-shape: round;
 }
 
 .theme-ui-text {
@@ -305,7 +306,6 @@
   max-width: 100%;
   padding: 0 var(--space-2);
   border: 1px solid var(--edge-divider);
-  border-radius: 999px;
   color: var(--foreground-muted);
   font-size: var(--type-caption);
   line-height: var(--line-label);
@@ -331,6 +331,12 @@
 
 .theme-ui-badge[data-shape="round"] {
   border-radius: var(--radius-panel);
+}
+
+.theme-ui-badge:not([data-shape]),
+.theme-ui-badge[data-shape="pill"] {
+  border-radius: 999px;
+  corner-shape: round;
 }
 
 .theme-ui-badge[data-tone="accent"] {
@@ -373,6 +379,7 @@
   width: var(--space-1-5);
   height: var(--space-1-5);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--accent);
 }
 
@@ -411,6 +418,7 @@
 
 .theme-ui-action[data-shape="pill"] {
   border-radius: 999px;
+  corner-shape: round;
 }
 
 .theme-ui-action-label {

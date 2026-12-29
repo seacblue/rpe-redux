@@ -33,12 +33,18 @@
 
 :root[data-chrome-window-controls="capsule"] .redux-window-controls {
   border-radius: 999px;
+  corner-shape: round;
   background: var(--surface-raised);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
+}
+
+:root[data-chrome-window-controls="capsule"] .redux-window-controls .redux-window-control {
+  corner-shape: round;
 }
 
 :root[data-chrome-window-controls="capsule"] .redux-window-controls button:hover:not(:disabled) {
   border-radius: 999px;
+  corner-shape: round;
 }
 
 // Every caption button uses the same host-owned cell contract. The shared
@@ -102,5 +108,5 @@
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
   color: var(--danger);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
 }

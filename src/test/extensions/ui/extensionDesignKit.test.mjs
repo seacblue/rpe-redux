@@ -63,7 +63,8 @@ function themeSnapshot() {
       "--radius-panel": "8px",
       "--space-2": "8px",
       "--type-body": "14px",
-      "--shadow-panel": "0 20px 64px #000",
+      "--shadow-raised": "0 2px 8px #000",
+      "--shadow-overlay": "0 8px 24px #000",
       "--design-dur-tint": "140ms",
       "--design-ease-enter": "cubic-bezier(0.16, 1, 0.3, 1)",
       "font-family": "Saira, sans-serif",
@@ -158,7 +159,8 @@ test("theme.tokens publishes the official token shape as JSON scalars", () => {
   assert.equal(tokens.spacing["2"], "8px");
   assert.equal(tokens.fonts.family, "Saira, sans-serif");
   assert.equal(tokens.fonts.sizes.body, "14px");
-  assert.equal(tokens.shadows.panel, "0 20px 64px #000");
+  assert.equal(tokens.shadows.raised, "0 2px 8px #000");
+  assert.equal(tokens.shadows.overlay, "0 8px 24px #000");
   assert.equal(tokens.motion.durations.tint, "140ms");
   assert.equal(tokens.motion.easings.enter, "cubic-bezier(0.16, 1, 0.3, 1)");
   assertJsonScalars(tokens);

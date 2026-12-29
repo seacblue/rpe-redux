@@ -120,6 +120,7 @@
   width: 24px;
   height: 2px;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--accent);
 }
 
@@ -164,6 +165,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
+  corner-shape: round;
 }
 
 .collab-member-role {
@@ -291,10 +293,11 @@
   padding: 2px var(--space-2);
   border: 1px solid color-mix(in srgb, var(--foreground) 16%, transparent);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--surface-raised);
   color: var(--foreground);
   font-size: var(--type-caption);
-  box-shadow: 0 1px 4px var(--shadow-color);
+  box-shadow: var(--shadow-raised);
 }
 
 // Other members' playheads occupy the lower half of the transport marker band.
@@ -323,6 +326,7 @@
   height: 8px;
   transform: translateX(-50%);
   border-radius: 999px;
+  corner-shape: round;
   background: currentColor;
   transition: opacity var(--design-dur-tint) ease;
 }

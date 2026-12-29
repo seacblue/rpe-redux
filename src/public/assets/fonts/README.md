@@ -1,18 +1,24 @@
 # Fonts
 
-This directory owns the bundled application UI typefaces and their notices:
-Saira for Latin text and a Source Han Sans CN face for CJK, kana, and full-width
-punctuation. Both are SIL Open Font License 1.1; the license texts and the
-product notice stay beside the font files. The generated
-`src/design/styles/uiFontFaces.less` references these files, and Vite copies
-`src/public/assets/fonts/` to `assets/fonts/` in the packaged frontend.
+This directory owns the bundled application UI and canvas typefaces and their
+notices: IBM Plex Sans for Latin interface text, Saira for authored canvas and
+game-preview Latin text, and a Source Han Sans CN face for CJK, kana, and
+full-width punctuation. All are SIL Open Font License 1.1; the license texts
+and the product notice stay beside the font files. `tokens.less` declares the
+IBM Plex and Saira faces, the generated `src/design/styles/uiFontFaces.less`
+references Source Han Sans, and Vite copies `src/public/assets/fonts/` to
+`assets/fonts/` in the packaged frontend.
 
 | File                        | Purpose                                                     |
 | --------------------------- | ----------------------------------------------------------- |
-| `Saira-Regular.ttf`         | Latin UI face.                                              |
-| `SourceHanSansCN-UI.woff2`  | CJK interface subset; loaded after the editor shell mounts. |
+| `IBMPlexSans-400.woff2`     | Latin interface face, regular weight.                       |
+| `IBMPlexSans-500.woff2`     | Latin interface face, medium weight.                        |
+| `IBMPlexSans-600.woff2`     | Latin interface face, semibold weight.                      |
+| `Saira-Regular.ttf`         | Authored canvas and game-preview Latin face.                |
+| `SourceHanSansCN-UI.woff2`  | CJK interface and canvas subset; warmed before shell mount. |
 | `ui/*.woff2`                | Exact-range CJK slices targeting 200 KiB each; loaded only for entered characters. |
 | `LICENSE-Saira.txt`         | Saira license text.                                         |
+| `LICENSE-IBMPlexSans.txt`   | IBM Plex Sans license text.                                 |
 | `LICENSE-SourceHanSans.txt` | Source Han Sans license text.                               |
 | `NOTICE.txt`                | Required product notice for the bundle.                     |
 

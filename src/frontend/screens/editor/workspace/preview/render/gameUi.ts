@@ -7,6 +7,7 @@ import { gameUiLayout, gameUiBindings, type GameUiItem } from "../drawing/gameUi
 import { scoreAt } from "../../../../../../core/global/chart/runtime/gameScoring.ts";
 import { clamp01 } from "../../../../../../core/utils/numbers.ts";
 import type { LineState } from "../../../../../../core/global/chart/runtime/scene.ts";
+import { CANVAS_FONT_FAMILY } from "../../../../../../design/styles/fontTokens.ts";
 import type { PreviewViewport } from "../scene/viewport.ts";
 
 /** Screen-space camera projection used to place the HUD inside the chart frame. */
@@ -113,7 +114,7 @@ export function drawGameUi(
     ? itemScreenX(centerItem, undefined, centerX, baseScale, viewScale)
     : centerX;
   const centerFont = centerItem
-    ? `${(centerItem.fontSize ?? 0) * baseScale}px Saira, 'Source Han Sans CN', sans-serif`
+    ? `${(centerItem.fontSize ?? 0) * baseScale}px ${CANVAS_FONT_FAMILY}`
     : "0px sans-serif";
   context.save();
   context.font = centerFont;
@@ -177,7 +178,7 @@ export function drawGameUi(
         (item.height ?? 0) * baseScale,
       );
     } else {
-      context.font = `${(item.fontSize ?? 0) * baseScale}px Saira, 'Source Han Sans CN', sans-serif`;
+      context.font = `${(item.fontSize ?? 0) * baseScale}px ${CANVAS_FONT_FAMILY}`;
       context.textAlign = item.anchorX === 1 ? "right" : item.anchorX === 0 ? "left" : "center";
       context.textBaseline = item.anchorY === 1 ? "top" : item.anchorY === 0 ? "bottom" : "middle";
       if (item.key === "name" || item.key === "level") {

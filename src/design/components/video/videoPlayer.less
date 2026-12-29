@@ -62,9 +62,10 @@
   padding-left: 3px;
   border: 1px solid var(--edge-emphasis);
   border-radius: 50%;
+  corner-shape: round;
   background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
   color: var(--foreground);
-  box-shadow: 0 8px 24px var(--shadow-color);
+  box-shadow: var(--shadow-raised);
   transform: scale(1);
   transition: transform var(--design-dur-tint) var(--design-ease-enter);
 }
@@ -82,6 +83,7 @@
   padding: 1px var(--space-2);
   border: 1px solid var(--edge-divider);
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--media-surface) 55%, transparent);
   color: color-mix(in srgb, var(--foreground) 82%, transparent);
   font-size: var(--type-caption);

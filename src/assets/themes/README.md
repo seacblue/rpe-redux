@@ -35,6 +35,7 @@ rpe-classic/          bundled RPE Classic theme
   "chrome": {
     "surface": {
       "shape": "round",
+      "cornerContinuity": "g2",
       "material": "glass",
       "backdropBlur": 16,
       "pattern": "none",
@@ -74,7 +75,7 @@ The optional `background` rides the existing cover-background layer: the user's 
 
 ## Fonts
 
-A theme may supply one interface face for `sans` and one for `mono`. Each entry carries a `source`, an optional `weight` (`normal`, `bold`, `100`–`900`, or a bounded `100 900` range), and an optional `style` (`normal` or `italic`). The host loads it as a `FontFace` under a generated family name and puts that family at the front of the host's existing stack; Source Han Sans, Saira's CJK fallback, and the system sans/mono families remain after it, so missing glyphs keep falling back. The setting applies to the whole interface and swaps in place when the face loads; it does not change canvas-authored chart text or the Theme settings window's own preview frame.
+A theme may supply one interface face for `sans` and one for `mono`. Each entry carries a `source`, an optional `weight` (`normal`, `bold`, `100`–`900`, or a bounded `100 900` range), and an optional `style` (`normal` or `italic`). The host loads it as a `FontFace` under a generated family name and puts that family at the front of the bundled UI stack; without an override, interface chrome uses IBM Plex Sans for Latin text and Source Han Sans CN for CJK, with the matching system sans/mono fallbacks. The setting applies to the whole interface and swaps in place when the face loads; it does not change canvas-authored chart text or game-preview rendering, which keep Saira and Source Han Sans.
 
 A bundled source is a package-relative `.woff2`, `.woff`, `.ttf`, or `.otf` file in `fonts/`. A distributable theme JSON must inline the same face as a base64 `data:font/...` URL. Remote URLs, CSS, SVG, path traversal, wrong MIME types, a source over 3 MiB, and more than 4 MiB across both roles reject the package.
 
@@ -93,6 +94,7 @@ The recipe controls presentation only. It selects host-owned surfaces and motion
 | Field | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `shape` | `square`, `soft`, `round` | `soft` | Panel and control radii. |
+| `cornerContinuity` | `g0`, `g1`, `g2` | `g2` | Corner geometry: square (`g0`), ordinary circular arc (`g1`), or curvature-continuous superellipse (`g2`). Rectangular surfaces follow this mode while intentional circles and pills keep their dedicated geometry. `shape` still chooses the radius scale; `g0` sets all radii to zero. `g2` falls back to the normal `border-radius` arc when the host does not support `corner-shape`. |
 | `material` | `solid`, `raised`, `glass`, `flat` | `solid` | Panel paint and shadow; `glass` uses `backdropBlur`, `flat` removes the panel border and shadow. |
 | `backdropBlur` | Integer `0`–`24` | `0` | Blur radius used by `glass`. |
 | `pattern` | `none`, `grid`, `dots`, `scanlines` | `none` | A token-drawn backdrop pattern behind the workbench. |

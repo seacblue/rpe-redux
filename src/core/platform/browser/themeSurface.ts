@@ -59,6 +59,7 @@ export function applyThemeToDocument(
   root.dataset.theme = mode;
 
   root.dataset.chromeShape = chrome.surface.shape;
+  root.dataset.chromeCornerContinuity = chrome.surface.cornerContinuity;
   root.dataset.chromeMaterial = chrome.surface.material;
   root.dataset.chromePattern = chrome.surface.pattern;
   root.dataset.chromeAmbient = chrome.surface.ambient;

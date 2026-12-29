@@ -763,10 +763,8 @@ const TOKEN_GROUPS = Object.freeze([
   {
     title: "阴影",
     tokens: [
-      ["--shadow-panel", "面板和卡片阴影"],
-      ["--shadow-overlay-panel", "侧边浮层阴影"],
-      ["--shadow-overlay-popover", "弹出层阴影"],
-      ["--shadow-overlay-tooltip", "tooltip 阴影"],
+      ["--shadow-raised", "常驻凸起表面阴影"],
+      ["--shadow-overlay", "菜单、抽屉、tooltip 与对话框等所有浮层阴影"],
     ],
   },
 ]);

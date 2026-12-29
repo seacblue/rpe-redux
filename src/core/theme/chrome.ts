@@ -13,6 +13,10 @@ import { record } from "../utils/guards.ts";
 export const THEME_SHAPES = ["square", "soft", "round"] as const;
 export type ThemeShape = (typeof THEME_SHAPES)[number];
 
+/** Geometric continuity used where a surface has a rounded corner. */
+export const THEME_CORNER_CONTINUITIES = ["g0", "g1", "g2"] as const;
+export type ThemeCornerContinuity = (typeof THEME_CORNER_CONTINUITIES)[number];
+
 /** Panel material presets. */
 export const THEME_MATERIALS = ["solid", "raised", "glass", "flat"] as const;
 export type ThemeMaterial = (typeof THEME_MATERIALS)[number];
@@ -52,6 +56,8 @@ export type ThemeMenuStyle = (typeof THEME_MENU_STYLES)[number];
 /** Surface presets the theme picks for panel paint. */
 export interface ThemeChromeSurface {
   shape: ThemeShape;
+  /** Corner geometry: square, circular-arc, or curvature-continuous. */
+  cornerContinuity: ThemeCornerContinuity;
   material: ThemeMaterial;
   /** Backdrop blur in CSS pixels, bounded by the parser. */
   backdropBlur: number;
@@ -91,6 +97,7 @@ export interface ThemeChrome {
 export const DEFAULT_THEME_CHROME: ThemeChrome = Object.freeze({
   surface: Object.freeze({
     shape: "soft",
+    cornerContinuity: "g2",
     material: "solid",
     backdropBlur: 0,
     pattern: "none",
@@ -126,6 +133,7 @@ const CHROME_KEYS: ReadonlySet<string> = new Set([
 ]);
 const CHROME_SURFACE_KEYS: ReadonlySet<string> = new Set([
   "shape",
+  "cornerContinuity",
   "material",
   "backdropBlur",
   "pattern",
@@ -190,6 +198,12 @@ export function parseChrome(value: unknown): ThemeChrome | null {
     return null;
   }
   const shape = chromeEnum(surfaceInput, "shape", THEME_SHAPES, DEFAULT_THEME_CHROME.surface.shape);
+  const cornerContinuity = chromeEnum(
+    surfaceInput,
+    "cornerContinuity",
+    THEME_CORNER_CONTINUITIES,
+    DEFAULT_THEME_CHROME.surface.cornerContinuity,
+  );
   const material = chromeEnum(
     surfaceInput,
     "material",
@@ -208,7 +222,7 @@ export function parseChrome(value: unknown): ThemeChrome | null {
     THEME_AMBIENTS,
     DEFAULT_THEME_CHROME.surface.ambient,
   );
-  if (!shape || !material || !pattern || !ambient) {
+  if (!shape || !cornerContinuity || !material || !pattern || !ambient) {
     return null;
   }
   let backdropBlur = DEFAULT_THEME_CHROME.surface.backdropBlur;
@@ -258,7 +272,7 @@ export function parseChrome(value: unknown): ThemeChrome | null {
   }
 
   return {
-    surface: { shape, material, backdropBlur, pattern, ambient },
+    surface: { shape, cornerContinuity, material, backdropBlur, pattern, ambient },
     motion: { level, speed, hover, entrance },
     titlebar,
   };

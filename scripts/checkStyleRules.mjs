@@ -57,6 +57,8 @@ const fieldRhythmFailures = [];
 const zIndexFailures = [];
 const cssIdSelectorFailures = [];
 const edgeRoleFailures = [];
+const subpixelStrokeFailures = [];
+const shadowTokenFailures = [];
 const usedZIndexTokens = new Set();
 const definedZIndexTokens = new Set();
 const allowedSize = /^var\(--(?:type|glyph-size)-[a-z0-9-]+\)$/u;
@@ -65,6 +67,10 @@ const rawColor = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(/u;
 const namedColorDeclaration =
   /(?:^|[;{])\s*(?:color|background|background-color|border|border-color|outline|fill|stroke|box-shadow|text-shadow)\s*:\s*[^;{}]*\b(?:white|black|red|blue|green|yellow|orange|gray|grey)\b/iu;
 const fontDeclaration = /font-family\s*:\s*([^;]+);/u;
+const subpixelStrokeDeclaration =
+  /\b(?:border(?:-(?:top|right|bottom|left|inline|block)(?:-(?:start|end))?)?|outline)(?:-(?:width|color|style))?\s*:[^;]*\b0\.\d+px\b/u;
+const shadowTokenUsage = /var\((--shadow-[a-z-]+)\)/gu;
+const allowedShadowTokens = new Set(["--shadow-raised", "--shadow-overlay", "--shadow-color"]);
 const radiusDeclaration = /border-radius\s*:\s*([^;]+);/u;
 const spacingDeclaration =
   /^\s*(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z]+)?\s*:\s*([^;]+);/u;
@@ -180,6 +186,18 @@ function visit(directory) {
         const font = code.match(fontDeclaration);
         if (font && !/^\s*(?:inherit|var\(--font-)/u.test(font[1])) {
           fontFailures.push(`${location}: ${line.trim()}`);
+        }
+        if (subpixelStrokeDeclaration.test(code)) {
+          subpixelStrokeFailures.push(
+            `${location}: ${line.trim()} (use a whole CSS pixel or let the device snap 1px)`,
+          );
+        }
+        for (const match of code.matchAll(shadowTokenUsage)) {
+          if (!allowedShadowTokens.has(match[1])) {
+            shadowTokenFailures.push(
+              `${location}: ${line.trim()} (use --shadow-raised or --shadow-overlay)`,
+            );
+          }
         }
         const radius = code.match(radiusDeclaration);
         if (
@@ -330,6 +348,22 @@ if (fontFailures.length) {
   process.exitCode = 1;
 } else {
   console.log("PASS style rules: font families use tokens");
+}
+
+if (subpixelStrokeFailures.length) {
+  console.error("Forbidden subpixel strokes:\n" + subpixelStrokeFailures.join("\n"));
+  process.exitCode = 1;
+} else {
+  console.log("PASS style rules: strokes stay on whole CSS pixels");
+}
+
+if (shadowTokenFailures.length) {
+  console.error(
+    "Feature sheets must use the two elevation tokens:\n" + shadowTokenFailures.join("\n"),
+  );
+  process.exitCode = 1;
+} else {
+  console.log("PASS style rules: elevation uses raised and overlay tokens");
 }
 
 if (radiusFailures.length) {
