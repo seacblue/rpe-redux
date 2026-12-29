@@ -8,7 +8,7 @@
 >
 > 交接日期：2026-12-30
 >
-> 后续状态：第 3 节两项 UI 修复已在提交 `71062687` 完成；下方保留原始需求与实现记录，供审计。
+> 后续状态：第 3 节相关 UI 修复已在提交 `71062687` 与 `a9d9390f` 完成；顶部横向导航的左右滚动箭头也已按同一原则替换为边缘渐隐。下方保留原始需求与实现记录，供审计。
 
 ## 0. 先读：AI 协作与共享工作树纪律（重要）
 
@@ -124,7 +124,7 @@
 - 侧边栏顶部/底部上下箭头：`src/frontend/chrome/sidebar/SidebarScrollArea.tsx` 第 118–144 行通过 portal 渲染两个 `IconButton`（`chevronUp` / `chevronDown`，`redux-sidebar-scroll-affordance`）。
 - 对应样式：`src/frontend/chrome/sidebar/sidebar.less` 第 149–234 行的 `.redux-sidebar-scroll-affordance` 及其 hover/focus/渐变规则，以及为了让底部箭头让位的 `.sidebar:has(... .is-end.is-visible) .sidebar-audio-volume { visibility: hidden; }`。
 - 现在的渐隐逻辑：`sidebar.less` 第 101–147 行根据 `.sidebar-scroll-area` 的 `data-sidebar-scroll-start/end` 对 `.sidebar-content` 使用 `mask-image` 渐变。
-- 工具栏左右箭头：当前源码中已没有 `chrome.toolbar.scrollStart` / `chrome.toolbar.scrollEnd` 的 TSX 使用，之前工作树已移除或已不存在工具栏滚动箭头；仍需在浏览器中确认没有残留，并只清理确认无引用的 i18n key。`SidebarTopBar.tsx` 的左右滚动按钮是另一组横向滚动控件（`chrome.sidebar.scrollLeft/Right`），不要和本次用户要删除的垂直侧栏上下箭头混淆。
+- 工具栏左右箭头：当前源码中已没有 `chrome.toolbar.scrollStart` / `chrome.toolbar.scrollEnd` 的 TSX 使用，之前工作树已移除或已不存在工具栏滚动箭头；本次已清理残留 i18n key。`SidebarTopBar.tsx` 在横向顶部导航滚动模式下的左右滚动按钮也已在提交 `a9d9390f` 移除，改为对 `.surface-topbar-list` 使用 `mask-image` 边缘渐隐，并清理 `chrome.sidebar.scrollLeft/Right`。
 
 建议方向：
 
