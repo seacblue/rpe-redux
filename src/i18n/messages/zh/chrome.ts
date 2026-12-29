@@ -210,8 +210,11 @@ export default {
   "chrome.inspector.empty": "选择音符、事件或判定线以查看属性。",
   "chrome.inspector.timing.empty": "选择一个时值点以编辑 BPM。",
   "chrome.inspector.curveTitle": "曲线音符",
-  "chrome.inspector.curveStart": "选曲线起点",
-  "chrome.inspector.curveEnd": "选曲线终点",
+  "chrome.inspector.curvePickMode": "曲线端点选择",
+  "chrome.inspector.curveStartShort": "快速选起点",
+  "chrome.inspector.curveStart": "快速选择曲线起点",
+  "chrome.inspector.curveEndShort": "快速选终点",
+  "chrome.inspector.curveEnd": "快速选择曲线终点",
   "chrome.inspector.curveGenerate": "生成音符",
 
   "chrome.statusBar.notes": "本线音符：{count}",
