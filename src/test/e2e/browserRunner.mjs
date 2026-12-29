@@ -104,7 +104,7 @@ export class BrowserSmokeRunner {
         "--autoplay-policy=no-user-gesture-required",
         "--mute-audio",
         "--force-device-scale-factor=1",
-        "--window-size=1600,1000",
+        `--window-size=${process.env.REDUX_SMOKE_WINDOW_SIZE ?? "1600,1000"}`,
         `--remote-debugging-port=${this.port}`,
         `--user-data-dir=${this.profileDir}`,
         "about:blank",

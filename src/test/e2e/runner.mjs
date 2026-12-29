@@ -151,14 +151,48 @@ export class SmokeRunner {
       deadline,
     );
     if (this.startupPath) {
-      await this.waitFor(
-        "startup chart installation",
-        () =>
-          this.evaluate(
-            "(() => { const state = globalThis.window?.redux?.document?.state?.(); return state?.status === 'open' && Boolean(state?.path || state?.name); })()",
-          ),
-        deadline,
-      );
+      try {
+        await this.waitFor(
+          "startup chart installation",
+          () =>
+            this.evaluate(
+              "(() => { const state = globalThis.window?.redux?.document?.state?.(); return state?.status === 'open' && Boolean(state?.path || state?.name); })()",
+            ),
+          deadline,
+        );
+      } catch (error) {
+        const snapshot = await this.evaluate(
+          `(async () => {
+          const redux = globalThis.window?.redux;
+          let documentState = null;
+          try {
+            documentState = await redux?.document?.state?.();
+          } catch (snapshotError) {
+            documentState = { error: String(snapshotError) };
+          }
+          return {
+            href: location.href,
+            title: document.title,
+            atHome: document.querySelector(".redux-app-shell")?.dataset.atHome ?? null,
+            environment: document.body.dataset.environment ?? null,
+            documentState,
+            dialogs: [...document.querySelectorAll("dialog[open]")].map((dialog) => ({
+              className: dialog.className,
+              text: (dialog.textContent ?? "").trim().slice(0, 300),
+            })),
+            notices: [...document.querySelectorAll('[role="alert"], .redux-toast, .redux-notice')]
+              .map((node) => node.textContent)
+              .slice(-5),
+            body: (document.body.innerText ?? "").slice(0, 400),
+          };
+        })()`,
+        ).catch((snapshotError) => ({ error: String(snapshotError) }));
+        await this.screenshot("startup-failure").catch(() => undefined);
+        throw new Error(
+          `${error instanceof Error ? error.message : String(error)} snapshot=${JSON.stringify(snapshot)}`,
+          { cause: error },
+        );
+      }
       // The document is installed before its loading modal finishes closing, and
       // a scenario that creates or replaces a document during that window races
       // the modal stack instead of the editor.

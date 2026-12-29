@@ -22,6 +22,7 @@ import {
   selectDrawnNote,
   settle,
   shiftClickPoint,
+  zoomTimeline,
 } from "./experienceJourneys.mjs";
 
 const ENTER = { key: "Enter", code: "Enter", keyCode: 13, modifiers: 0 };
@@ -430,6 +431,7 @@ async function editNotesAndBatch(runner) {
 async function editEventsAndLayers(runner) {
   const eventsCanvas = await boundsOf(runner, "#events");
   runner.assert(Boolean(eventsCanvas), "the events timeline canvas is missing");
+  await zoomTimeline(runner, { x: eventsCanvas.centerX, y: eventsCanvas.centerY }, "out");
   const before = await readEditor(runner);
   const beforeCount = eventsOnLine(before, 3, 0).length;
   // A click focuses the events surface so the placement keys target it.

@@ -220,6 +220,26 @@ export function settle(milliseconds) {
 }
 
 /**
+ * Zoom the timeline vertically through its default Alt+Shift+wheel shortcut.
+ *
+ * Fresh charts can expose only one beat on a short desktop window, so journeys
+ * that author new events zoom out first to reach an empty beat range.
+ */
+export async function zoomTimeline(runner, point, direction, notches = 4) {
+  for (let index = 0; index < notches; index += 1) {
+    await runner.command("Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x: point.x,
+      y: point.y,
+      deltaX: 0,
+      deltaY: direction === "out" ? 300 : -300,
+      modifiers: 9,
+    });
+    await settle(350);
+  }
+}
+
+/**
  * Clear the note selection and click the drawn note body near one placement point.
  *
  * The timeline draws a note above the snapped beat row, so the visible body sits
@@ -544,6 +564,7 @@ export async function experienceEventField(runner) {
   assertFreshChart(runner, before, "Ctrl+N");
   const eventCanvas = await boundsOf(runner, "#events");
   runner.assert(Boolean(eventCanvas), "the event timeline canvas is missing");
+  await zoomTimeline(runner, { x: eventCanvas.centerX, y: eventCanvas.centerY }, "out");
 
   // Q over the event field starts one event; R completes its range without a hook.
   await hover(runner, {
