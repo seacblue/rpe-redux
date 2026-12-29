@@ -5,6 +5,7 @@
  * list face without interrupting the 120 ms playback-follow loop.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useTranslation } from "../../../../../i18n/react.ts";
 import { InspectorPage } from "../../../../chrome/inspectorPage/InspectorPage.tsx";
 import { beatValue } from "../../../../../core/global/chart/timing/beat.ts";
 import type { Chart } from "../../../../../core/global/chart/chart.ts";
@@ -12,6 +13,8 @@ import { useEditorRuntime } from "../../../editor/workspace/runtime/composition/
 import { useGlobalChartRevision } from "../../useGlobalChart.ts";
 import { GlobalTimingInspector } from "./GlobalTimingInspector.tsx";
 import { GlobalTimingWorkspace } from "./GlobalTimingWorkspace.tsx";
+import { TimingBeatWaveform } from "./TimingBeatWaveform.tsx";
+import { Metronome } from "../../../editor/inspector/bpm/BpmPanel.tsx";
 import {
   timingInspectorTarget,
   timingPageView,
@@ -65,6 +68,7 @@ function useTimingPlaybackSelection(
 export function TimingPageLayout() {
   const { chart, revision } = useGlobalChartRevision();
   const runtime = useEditorRuntime();
+  const { t } = useTranslation();
   const pageView = useSyncExternalStore(
     timingPageView.subscribe,
     timingPageView.get,
@@ -86,11 +90,29 @@ export function TimingPageLayout() {
   return (
     <div className="global-timing-page" data-view={pageView}>
       <InspectorPage key={pageView}>
-        {pageView === "detail" ? (
-          <GlobalTimingInspector onBack={() => timingPageView.set("list")} />
-        ) : (
-          <GlobalTimingWorkspace onOpenDetail={openDetail} playing={playing} />
-        )}
+        <div className="global-timing-split">
+          <div className="global-timing-main">
+            <TimingBeatWaveform chart={chart} revision={revision} />
+            {pageView === "detail" ? (
+              <GlobalTimingInspector onBack={() => timingPageView.set("list")} />
+            ) : (
+              <GlobalTimingWorkspace onOpenDetail={openDetail} playing={playing} />
+            )}
+          </div>
+          <section
+            className="global-timing-metronome-pane"
+            aria-label={t("editorPanels.inspector.metronome.title")}
+          >
+            <h2>{t("editorPanels.inspector.metronome.title")}</h2>
+            {chart && chart.BPMList.length > 0 && runtime ? (
+              <Metronome chart={chart} enabled interactive />
+            ) : (
+              <span className="global-timing-metronome-empty">
+                {t("chrome.inspector.timing.empty")}
+              </span>
+            )}
+          </section>
+        </div>
       </InspectorPage>
     </div>
   );

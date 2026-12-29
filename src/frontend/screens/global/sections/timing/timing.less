@@ -8,6 +8,77 @@
   min-height: 0;
 }
 
+.global-timing-split {
+  display: flex;
+  flex: 1 1 auto;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.global-timing-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.global-timing-main > .global-timing-workspace,
+.global-timing-main > .global-timing-detail-page {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.global-timing-metronome-pane {
+  display: flex;
+  flex: 0 0 clamp(150px, 30%, 260px);
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-panel);
+  background: var(--surface-muted);
+  position: sticky;
+  top: 0;
+  align-self: stretch;
+
+  h2 {
+    margin: 0;
+    color: var(--foreground);
+    font-size: var(--type-label);
+    font-weight: 600;
+  }
+
+  .bpm-metronome {
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .bpm-metronome-stage {
+    width: 100%;
+    height: clamp(180px, 36vh, 300px);
+  }
+}
+
+.global-timing-metronome-empty {
+  color: var(--foreground-muted);
+  font-size: var(--type-body);
+  line-height: var(--line-body);
+}
+
 .global-timing-detail-page {
   display: flex;
   flex: 1 1 auto;
@@ -185,67 +256,114 @@
   margin: 0;
 }
 
-.global-timing-overview {
+.timing-beat-waveform {
   flex: none;
+  min-width: 0;
   padding: var(--space-3);
   border: 1px solid var(--edge-divider);
   border-radius: var(--radius-panel);
   background: var(--surface-muted);
 }
 
-.global-timing-overview-plot {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  column-gap: var(--space-2);
+.timing-beat-waveform-header {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+
+  h2 {
+    margin: 0;
+    color: var(--foreground);
+    font-size: var(--type-label);
+    font-weight: 600;
+  }
+
+  span {
+    color: var(--foreground-muted);
+    font-size: var(--type-micro);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.timing-beat-waveform-controls {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.timing-beat-waveform-stage {
+  position: relative;
+  min-height: calc(180px * var(--ui-scale, 1));
+  overflow: hidden;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface);
 
   svg {
-    grid-column: 2;
-    grid-row: 1 / span 2;
+    display: block;
     width: 100%;
-    height: calc(112px * var(--ui-scale, 1));
-    min-height: 0;
-    overflow: visible;
+    height: calc(180px * var(--ui-scale, 1));
   }
 }
 
-.global-timing-overview-scale {
-  color: var(--foreground-muted);
-  font-size: var(--type-micro);
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-
-  &.is-high {
-    align-self: start;
-  }
-
-  &.is-low {
-    align-self: end;
-  }
-}
-
-.global-timing-overview-grid {
+.timing-beat-waveform-center {
   stroke: var(--edge-divider);
   stroke-width: 1;
-  opacity: 0.75;
 }
 
-.global-timing-overview-fill {
+.timing-beat-waveform-boundary {
+  stroke: var(--edge-emphasis);
+  stroke-width: 1;
+  stroke-dasharray: 3 5;
+
+  &.is-current {
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-dasharray: none;
+  }
+}
+
+.timing-beat-waveform-label {
+  fill: var(--foreground-muted);
+  font-size: var(--type-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+.timing-beat-waveform-path {
   fill: var(--accent);
-  opacity: 0.12;
+  opacity: 0.55;
 }
 
-.global-timing-overview-line {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.timing-beat-waveform-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-3);
+  color: var(--foreground-muted);
+  font-size: var(--type-body);
+  text-align: center;
 }
 
-.global-timing-overview-point {
-  fill: var(--surface-raised);
-  stroke: var(--accent);
-  stroke-width: 2;
+@media (max-width: 560px) {
+  .global-timing-split {
+    flex-direction: column;
+  }
+
+  .global-timing-metronome-pane {
+    position: static;
+    flex-basis: auto;
+    min-height: 0;
+  }
+
+  .global-timing-metronome-pane .bpm-metronome {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .global-timing-metronome-pane .bpm-metronome-stage {
+    width: 112px;
+    height: 136px;
+  }
 }

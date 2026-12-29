@@ -259,7 +259,6 @@ export default {
     "The editor is no longer available. Reopen the creation dialog.",
   "editorPanels.inspector.form.bpm.title": "BPM list",
   "editorPanels.inspector.form.bpm.listLabel": "Timing list",
-  "editorPanels.inspector.form.bpm.overview": "Chart BPM overview",
 
   "editorPanels.inspector.form.bpm.add": "Add timing point",
   "editorPanels.inspector.form.bpm.offset": "Offset",
@@ -275,6 +274,15 @@ export default {
 
   "editorPanels.inspector.metronome.title": "Metronome",
   "editorPanels.inspector.metronome.hint": "Current BPM",
+  "editorPanels.inspector.metronome.pause": "Pause metronome playback",
+  "editorPanels.inspector.metronome.resume": "Resume metronome playback",
+  "editorPanels.timingAlignment.title": "Beat alignment",
+  "editorPanels.timingAlignment.range": "Beat preview length",
+  "editorPanels.timingAlignment.beats4": "4 beats",
+  "editorPanels.timingAlignment.beats8": "8 beats",
+  "editorPanels.timingAlignment.waveform": "Audio waveform aligned to the next beats",
+  "editorPanels.timingAlignment.waiting": "Preparing the audio waveform…",
+  "editorPanels.timingAlignment.empty": "Add a BPM point and audio to preview beat alignment.",
 
   "editorPanels.timeline.canvasContext": "Cannot get a 2D canvas context",
   "editorPanels.timeline.notesCanvas": "Note timeline",

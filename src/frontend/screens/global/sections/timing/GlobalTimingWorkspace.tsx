@@ -16,12 +16,10 @@ import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import type { ListboxOptionProps } from "../../../../../design/patterns/list/useListbox.ts";
 import {
   compareBeats,
-  beatValue,
   formatBeat,
   normalizeBeat,
   type Beat,
 } from "../../../../../core/global/chart/timing/beat.ts";
-import { chartContentRange } from "../../../../../core/global/chart/chartRange.ts";
 import { snapTime } from "../../../../../core/global/chart/editing/editGrid.ts";
 import type { Chart } from "../../../../../core/global/chart/chart.ts";
 import { useEditorRuntime } from "../../../editor/workspace/runtime/composition/EditorRuntime.tsx";
@@ -195,7 +193,6 @@ export function GlobalTimingWorkspace({
 
   return (
     <div className="global-timing-workspace">
-      <TimingBpmOverview chart={chart} entries={entries} revision={revision} />
       <div className="global-timing-body">
         <div className="global-timing-list-shell">
           <div ref={listRef} className="global-timing-list">
@@ -308,94 +305,5 @@ function TimingOffsetRow({
         <small>{t("editorPanels.inspector.form.bpm.milliseconds")}</small>
       </span>
     </ListRow>
-  );
-}
-
-/** Draws a compact step chart of the chart-wide BPM changes. */
-function TimingBpmOverview({
-  chart,
-  entries,
-  revision,
-}: {
-  chart: Chart | null;
-  entries: Chart["BPMList"];
-  revision: number;
-}) {
-  const { t } = useTranslation();
-  const points = useMemo(
-    () =>
-      entries
-        .map((entry) => ({ beat: beatValue(entry.startTime), bpm: entry.bpm }))
-        .filter((entry) => Number.isFinite(entry.beat) && Number.isFinite(entry.bpm)),
-    [entries],
-  );
-  const contentEnd = useMemo(() => chartContentRange(chart).endBeat, [chart, revision]);
-  if (!points.length) {
-    return null;
-  }
-  const firstBeat = points[0].beat;
-  const lastBeat = points[points.length - 1].beat;
-  const endBeat = Math.max(contentEnd ?? 0, lastBeat + Math.max(4, lastBeat - firstBeat));
-  const minBpm = Math.min(...points.map((point) => point.bpm));
-  const maxBpm = Math.max(...points.map((point) => point.bpm));
-  const bpmPadding = Math.max(1, (maxBpm - minBpm) * 0.15);
-  const minScale = Math.max(1, minBpm - bpmPadding);
-  const maxScale = maxBpm + bpmPadding;
-  const width = 320;
-  const height = 112;
-  const left = 10;
-  const right = width - 10;
-  const top = 10;
-  const bottom = height - 12;
-  const plotWidth = right - left;
-  const plotHeight = bottom - top;
-  const span = Math.max(1, endBeat - firstBeat);
-  const xAt = (beat: number) => left + ((beat - firstBeat) / span) * plotWidth;
-  const yAt = (bpm: number) => bottom - ((bpm - minScale) / (maxScale - minScale)) * plotHeight;
-  let linePath = `M ${left} ${yAt(points[0].bpm)}`;
-  for (const point of points.slice(1)) {
-    linePath += ` H ${xAt(point.beat)} V ${yAt(point.bpm)}`;
-  }
-  linePath += ` H ${right}`;
-  const fillPath = `${linePath} V ${bottom} H ${left} Z`;
-  const formatBpm = (value: number) => value.toFixed(2).replace(/\.?0+$/u, "");
-  return (
-    <section
-      className="global-timing-overview"
-      aria-label={t("editorPanels.inspector.form.bpm.overview")}
-    >
-      <div className="global-timing-overview-plot">
-        <span className="global-timing-overview-scale is-high">{formatBpm(maxBpm)}</span>
-        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-hidden="true">
-          <line className="global-timing-overview-grid" x1={left} x2={right} y1={top} y2={top} />
-          <line
-            className="global-timing-overview-grid"
-            x1={left}
-            x2={right}
-            y1={top + plotHeight / 2}
-            y2={top + plotHeight / 2}
-          />
-          <line
-            className="global-timing-overview-grid"
-            x1={left}
-            x2={right}
-            y1={bottom}
-            y2={bottom}
-          />
-          <path className="global-timing-overview-fill" d={fillPath} />
-          <path className="global-timing-overview-line" d={linePath} />
-          {points.map((point) => (
-            <circle
-              key={`${point.beat}:${point.bpm}`}
-              className="global-timing-overview-point"
-              cx={xAt(point.beat)}
-              cy={yAt(point.bpm)}
-              r="3"
-            />
-          ))}
-        </svg>
-        <span className="global-timing-overview-scale is-low">{formatBpm(minBpm)}</span>
-      </div>
-    </section>
   );
 }

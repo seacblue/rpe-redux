@@ -1,4 +1,4 @@
-﻿// BPM pane styling: the selected timing point, the offset row, the
+// BPM pane styling: the selected timing point, the offset row, the
 // playback-following metronome, and the auto-detect entry.
 //
 // The timing-point list belongs to the global timing workspace; this sheet only
@@ -164,6 +164,25 @@
   place-items: center;
   width: 112px;
   height: 136px;
+}
+
+.bpm-metronome-toggle {
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+
+  &:hover,
+  &:focus-visible {
+    background: transparent;
+  }
+
+  .bpm-metronome-stage {
+    cursor: var(--app-cursor-pointer);
+  }
 }
 
 .bpm-metronome-stage svg {
