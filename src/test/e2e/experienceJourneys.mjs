@@ -183,7 +183,7 @@ const FIND_RADIO_BOUNDS = `function (groupSelector, label) {
   if (!button) return null;
   const rect = button.getBoundingClientRect();
   if (rect.width < 1 || rect.height < 1) return null;
-  return { centerX: Math.round(rect.x + rect.width / 2), centerY: Math.round(rect.y + rect.height / 2) };
+  return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
 }`;
 
 const IS_RADIO_CHECKED = `function (groupSelector, label) {
