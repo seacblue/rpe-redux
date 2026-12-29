@@ -224,17 +224,20 @@ async function openFixture(runner) {
   let opened = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      opened = await runner.callApi(`(async () => {
-        const binary = atob(${JSON.stringify(bytes)});
-        const data = new Uint8Array(binary.length);
-        for (let index = 0; index < binary.length; index += 1) {
-          data[index] = binary.charCodeAt(index);
-        }
-        return await window.redux.document.openBytes(data, {
-          name: ${JSON.stringify(fixtureName)},
-          replace: "discard",
-        });
-      })()`);
+      opened = await runner.callFunction(
+        `async function(base64, name) {
+          const binary = atob(base64);
+          const data = new Uint8Array(binary.length);
+          for (let index = 0; index < binary.length; index += 1) {
+            data[index] = binary.charCodeAt(index);
+          }
+          return await window.redux.document.openBytes(data, {
+            name,
+            replace: "discard",
+          });
+        }`,
+        [bytes, fixtureName],
+      );
       if (opened?.ok) {
         break;
       }

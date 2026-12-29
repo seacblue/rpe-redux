@@ -145,6 +145,14 @@ export class BrowserSmokeRunner {
     return this.client.evaluate(expression, { timeoutMs: 30000 });
   }
 
+  /** Invoke a fixed browser function with structured CDP arguments. */
+  async callFunction(functionDeclaration, args = []) {
+    if (!this.client) {
+      throw new Error("Browser smoke runner is not connected");
+    }
+    return this.client.callFunction(functionDeclaration, args, { timeoutMs: 30000 });
+  }
+
   /** Send a browser-protocol input command to the headless page. */
   async command(method, params = {}) {
     if (!this.client) {

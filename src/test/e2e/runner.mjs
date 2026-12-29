@@ -226,6 +226,14 @@ export class SmokeRunner {
     return this.client.evaluate(expression);
   }
 
+  /** Invoke a fixed browser function with structured CDP arguments. */
+  async callFunction(functionDeclaration, args = []) {
+    if (!this.client) {
+      throw new Error("Smoke runner is not connected");
+    }
+    return this.client.callFunction(functionDeclaration, args, { timeoutMs: 30000 });
+  }
+
   /** Send a browser-protocol input command to the real packaged WebView. */
   async command(method, params = {}) {
     if (!this.client) {
