@@ -37,7 +37,7 @@ RPE Redux 是一款面向 Phigros 自制谱面的编辑器。
 
 ## 构建
 
-**环境要求：** Windows 10/11 及 WebView2 运行时，或带 WebKitGTK 4.1 的 Linux；Node.js 22.18+、Go 1.25.3+、Rust stable 及平台 C++ 工具链（Windows 用 MSVC，Linux 用 `build-essential`）。Debian/Ubuntu 上可用 `sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf` 安装桌面依赖。
+**环境要求：** Windows 10/11 及 WebView2 运行时，或带 WebKitGTK 4.1 的 Linux；Node.js 22.18+、Go 1.26.12+、Rust stable 及平台 C++ 工具链（Windows 用 MSVC，Linux 用 `build-essential`）。Debian/Ubuntu 上可用 `sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf` 安装桌面依赖。
 
 ```powershell
 npm ci

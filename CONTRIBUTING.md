@@ -16,7 +16,7 @@ Read these documents first:
 
 ## Set up
 
-Requirements: Node.js 22.18+ and Go 1.25.3+ for the browser loop. The desktop loop additionally needs Windows 10/11 with the WebView2 runtime or Linux with WebKitGTK 4.1, Rust stable, and the platform C++ toolchain (MSVC on Windows, `build-essential` on Linux).
+Requirements: Node.js 22.18+ and Go 1.26.12+ for the browser loop. The desktop loop additionally needs Windows 10/11 with the WebView2 runtime or Linux with WebKitGTK 4.1, Rust stable, and the platform C++ toolchain (MSVC on Windows, `build-essential` on Linux).
 
 ```powershell
 npm ci

@@ -37,7 +37,7 @@ The [Getting started guide](docs/getting-started.md) covers the first chart, the
 
 ## Build
 
-**Requirements:** Windows 10/11 with the WebView2 runtime, or Linux with WebKitGTK 4.1; Node.js 22.18+, Go 1.25.3+, and Rust stable with the platform C++ toolchain (MSVC on Windows, `build-essential` on Linux). On Debian/Ubuntu, install the desktop libraries with `sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`.
+**Requirements:** Windows 10/11 with the WebView2 runtime, or Linux with WebKitGTK 4.1; Node.js 22.18+, Go 1.26.12+, and Rust stable with the platform C++ toolchain (MSVC on Windows, `build-essential` on Linux). On Debian/Ubuntu, install the desktop libraries with `sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`.
 
 ```powershell
 npm ci

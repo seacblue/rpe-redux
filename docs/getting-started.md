@@ -23,7 +23,7 @@ RPE Redux ships as a desktop application for Windows and Linux. Windows 10/11 ne
 
 Every build published so far is an alpha pre-release. The repository home page only shows the newest stable release, so an alpha series is listed on the Releases page rather than in the repository sidebar.
 
-Building from source instead is described in the [README](../README.md#build). The first development launch requires Node.js 22.18+, Go 1.25.3+, Rust stable, and the platform C++ toolchain.
+Building from source instead is described in the [README](../README.md#build). The first development launch requires Node.js 22.18+, Go 1.26.12+, Rust stable, and the platform C++ toolchain.
 
 ## First launch: the Project document list
 
