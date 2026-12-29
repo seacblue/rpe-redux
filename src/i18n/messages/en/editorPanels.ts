@@ -258,6 +258,8 @@ export default {
   "editorPanels.newChart.unavailable":
     "The editor is no longer available. Reopen the creation dialog.",
   "editorPanels.inspector.form.bpm.title": "BPM list",
+  "editorPanels.inspector.form.bpm.listLabel": "Timing list",
+  "editorPanels.inspector.form.bpm.overview": "Chart BPM overview",
 
   "editorPanels.inspector.form.bpm.add": "Add timing point",
   "editorPanels.inspector.form.bpm.offset": "Offset",

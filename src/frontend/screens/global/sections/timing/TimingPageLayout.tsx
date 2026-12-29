@@ -1,10 +1,8 @@
 /**
- * The timing page: a compact list that drills into one detail face.
+ * The timing page: a list face that opens a focused timing editor.
  *
- * The list and editor are mutually exclusive, like the asset and script pages:
- * the first frame stays dense, and selecting a timing point replaces it with a
- * focused editor that has an explicit return action. Playback selection lives in
- * this stable owner so leaving the list does not stop the 120 ms follow loop.
+ * List/detail navigation lives here so selecting a timing target replaces the
+ * list face without interrupting the 120 ms playback-follow loop.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { InspectorPage } from "../../../../chrome/inspectorPage/InspectorPage.tsx";
@@ -24,7 +22,7 @@ import {
 /** The list a chart without timing points renders; shared to keep the memo stable. */
 const EMPTY_TIMING_POINTS: Chart["BPMList"] = [];
 
-/** Follow the active BPM row without requiring the list face to stay mounted. */
+/** Follow the active BPM row while list/detail navigation changes the visible face. */
 function useTimingPlaybackSelection(
   entries: Chart["BPMList"],
   runtime: ReturnType<typeof useEditorRuntime>,
@@ -63,7 +61,7 @@ function useTimingPlaybackSelection(
   return playing;
 }
 
-/** Places the timing list and detail editor in one mutually exclusive page. */
+/** Places the timing list and focused editor behind one page-level navigation state. */
 export function TimingPageLayout() {
   const { chart, revision } = useGlobalChartRevision();
   const runtime = useEditorRuntime();

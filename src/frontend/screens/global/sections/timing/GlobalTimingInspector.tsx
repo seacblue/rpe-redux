@@ -1,8 +1,8 @@
 /**
- * Timing detail face for the compact timing page.
+ * Timing detail face for the timing page.
  *
  * Renders the BPM panel for either the selected timing point's attributes or
- * the chart offset, depending on which header/row the author picked in the list.
+ * the chart offset, depending on which row the author picked in the unified list.
  */
 import { useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "../../../../../i18n/react.ts";

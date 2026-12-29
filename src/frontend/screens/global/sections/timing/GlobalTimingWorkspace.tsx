@@ -1,8 +1,9 @@
 /**
- * Timing workspace: the timing-point rows, the chart offset, and add/delete.
+ * Timing workspace: the BPM overview, one unified timing list, and add/delete.
  *
- * Rows follow osu!'s timing screen: selecting one shows its attributes in the
- * inspector beside the list. The inspector also owns the BPM auto-detect entry.
+ * The chart-wide offset and every BPM point share one listbox, so exactly one
+ * timing target can be active at a time. Selecting a target delegates to
+ * `TimingPageLayout`, which switches to the focused editor face.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "../../../../../i18n/react.ts";
@@ -12,12 +13,15 @@ import { EmptyState } from "../../../../../design/components/empty-state/EmptySt
 import { ListRow } from "../../../../../design/components/list/ListRow.tsx";
 import { useListbox } from "../../../../../design/patterns/list/useListbox.ts";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
+import type { ListboxOptionProps } from "../../../../../design/patterns/list/useListbox.ts";
 import {
   compareBeats,
+  beatValue,
   formatBeat,
   normalizeBeat,
   type Beat,
 } from "../../../../../core/global/chart/timing/beat.ts";
+import { chartContentRange } from "../../../../../core/global/chart/chartRange.ts";
 import { snapTime } from "../../../../../core/global/chart/editing/editGrid.ts";
 import type { Chart } from "../../../../../core/global/chart/chart.ts";
 import { useEditorRuntime } from "../../../editor/workspace/runtime/composition/EditorRuntime.tsx";
@@ -30,7 +34,7 @@ import {
 } from "./timingSelection.ts";
 import { selectTimingPoint } from "./timingActions.ts";
 import { errorMessage } from "../../../../../core/utils/errors.ts";
-import { FooterActions, FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
+import { FooterBar } from "../../../../../design/components/footer/FooterBar.tsx";
 
 /** The list a chart without timing points renders; shared to keep the memo stable. */
 const EMPTY_TIMING_POINTS: Chart["BPMList"] = [];
@@ -40,7 +44,7 @@ export function GlobalTimingWorkspace({
   onOpenDetail,
   playing = false,
 }: {
-  /** Opens the secondary face after a timing point or the Offset row is selected. */
+  /** Opens the focused editor after a timing target is selected. */
   onOpenDetail?: (target: TimingInspectorTarget) => void;
   /** Keeps the selected row scroll animation in step with transport playback. */
   playing?: boolean;
@@ -71,6 +75,8 @@ export function GlobalTimingWorkspace({
   );
   const listRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<number, HTMLElement>());
+  const pointSelection = Math.max(0, Math.min(selected, Math.max(0, entries.length - 1)));
+  const activeListIndex = entries.length === 0 ? 0 : target === "offset" ? 0 : pointSelection + 1;
 
   useEffect(() => {
     clampTimingSelection(entries.length);
@@ -83,7 +89,10 @@ export function GlobalTimingWorkspace({
     if (!list) {
       return;
     }
-    const row = rowRefs.current.get(selected);
+    if (target === "offset") {
+      return;
+    }
+    const row = rowRefs.current.get(pointSelection);
     if (!row) {
       return;
     }
@@ -92,7 +101,7 @@ export function GlobalTimingWorkspace({
     const top =
       list.scrollTop + rowRect.top - listRect.top - (list.clientHeight - rowRect.height) / 2;
     list.scrollTo({ top: Math.max(0, top), behavior: playing ? "smooth" : "auto" });
-  }, [selected, playing, entries.length]);
+  }, [pointSelection, target, playing, entries.length]);
 
   /** Selects a timing point and moves the playhead to its chart time. */
   const selectPoint = (index: number): void => {
@@ -100,9 +109,16 @@ export function GlobalTimingWorkspace({
     onOpenDetail?.("point");
   };
   const listbox = useListbox({
-    count: entries.length,
-    selected,
-    onSelect: selectPoint,
+    count: entries.length + 1,
+    selected: activeListIndex,
+    onSelect: (index) => {
+      if (index === 0) {
+        timingInspectorTarget.set("offset");
+        onOpenDetail?.("offset");
+        return;
+      }
+      selectPoint(index - 1);
+    },
     idPrefix: "global-timing-option",
   });
 
@@ -163,7 +179,7 @@ export function GlobalTimingWorkspace({
     if (!chart || entries.length <= 1) {
       return;
     }
-    const index = Math.max(0, Math.min(selected, entries.length - 1));
+    const index = pointSelection;
     const next = entries.filter((unused, current) => current !== index);
     try {
       commit(
@@ -179,59 +195,61 @@ export function GlobalTimingWorkspace({
 
   return (
     <div className="global-timing-workspace">
+      <TimingBpmOverview chart={chart} entries={entries} revision={revision} />
       <div className="global-timing-body">
         <div className="global-timing-list-shell">
           <div ref={listRef} className="global-timing-list">
-            <TimingOffsetRow
-              chart={chart}
-              selected={target === "offset"}
-              onOpenDetail={onOpenDetail}
-            />
-            {entries.length ? (
-              <div
-                className="global-timing-bpm-list"
-                role="listbox"
-                aria-label={t("editorPanels.inspector.form.bpm.title")}
-                data-inline-shortcut-surface
-                {...listbox.listProps}
-              >
-                {entries.map((entry, index) => {
-                  return (
-                    <ListRow
-                      key={`${index}:${entry.startTime.join(":")}:${entry.bpm}`}
-                      ref={(row) => {
-                        if (row) {
-                          rowRefs.current.set(index, row);
-                        } else {
-                          rowRefs.current.delete(index);
-                        }
-                      }}
-                      selected={selected === index}
-                      className="global-timing-row"
-                      data-bpm-index={index}
-                      {...listbox.optionProps(index)}
-                    >
-                      <span className="global-timing-row-time">{formatBeat(entry.startTime)}</span>
-                      <span className="global-timing-row-bpm">
-                        {entry.bpm.toFixed(3).replace(/\.?0+$/u, "")}
-                        <small>BPM</small>
-                      </span>
-                    </ListRow>
-                  );
-                })}
-              </div>
-            ) : (
-              <EmptyState
-                icon="bpm"
-                title={t("chrome.global.timing.emptyTitle")}
-                description={t("chrome.global.timing.empty")}
+            <div className="global-timing-list-heading">
+              <strong>{t("editorPanels.inspector.form.bpm.title")}</strong>
+            </div>
+            <div
+              className="global-timing-bpm-list"
+              role="listbox"
+              aria-label={t("editorPanels.inspector.form.bpm.listLabel")}
+              data-inline-shortcut-surface
+              {...listbox.listProps}
+            >
+              <TimingOffsetRow
+                chart={chart}
+                selected={activeListIndex === 0}
+                optionProps={listbox.optionProps(0)}
               />
-            )}
+              {entries.length ? (
+                entries.map((entry, index) => (
+                  <ListRow
+                    key={`${index}:${entry.startTime.join(":")}:${entry.bpm}`}
+                    ref={(row) => {
+                      if (row) {
+                        rowRefs.current.set(index, row);
+                      } else {
+                        rowRefs.current.delete(index);
+                      }
+                    }}
+                    selected={activeListIndex === index + 1}
+                    className="global-timing-row"
+                    data-bpm-index={index}
+                    {...listbox.optionProps(index + 1)}
+                  >
+                    <span className="global-timing-row-time">{formatBeat(entry.startTime)}</span>
+                    <span className="global-timing-row-bpm">
+                      {entry.bpm.toFixed(3).replace(/\.?0+$/u, "")}
+                      <small>BPM</small>
+                    </span>
+                  </ListRow>
+                ))
+              ) : (
+                <EmptyState
+                  icon="bpm"
+                  title={t("chrome.global.timing.emptyTitle")}
+                  description={t("chrome.global.timing.empty")}
+                />
+              )}
+            </div>
           </div>
         </div>
       </div>
       {error && <InlineAlert className="global-timing-error">{error}</InlineAlert>}
-      <FooterBar variant="compact" className="global-timing-footer">
+      <FooterBar className="global-timing-footer">
         <Button
           type="button"
           variant="solid"
@@ -242,20 +260,16 @@ export function GlobalTimingWorkspace({
           <Icon name="plus" size={14} />
           <span className="redux-button-label">{t("editorPanels.inspector.form.bpm.add")}</span>
         </Button>
-        <FooterActions>
-          <Button
-            type="button"
-            variant="danger"
-            disabled={!chart || entries.length <= 1}
-            data-tip-title={t("editorPanels.inspector.form.bpm.delete")}
-            onClick={removeSelected}
-          >
-            <Icon name="trash" size={14} />
-            <span className="redux-button-label">
-              {t("editorPanels.inspector.form.bpm.delete")}
-            </span>
-          </Button>
-        </FooterActions>
+        <Button
+          type="button"
+          variant="danger"
+          disabled={!chart || target !== "point" || entries.length <= 1}
+          data-tip-title={t("editorPanels.inspector.form.bpm.delete")}
+          onClick={removeSelected}
+        >
+          <Icon name="trash" size={14} />
+          <span className="redux-button-label">{t("editorPanels.inspector.form.bpm.delete")}</span>
+        </Button>
       </FooterBar>
     </div>
   );
@@ -269,11 +283,11 @@ export function GlobalTimingWorkspace({
 function TimingOffsetRow({
   chart,
   selected,
-  onOpenDetail,
+  optionProps,
 }: {
   chart: Chart | null;
   selected: boolean;
-  onOpenDetail?: (target: TimingInspectorTarget) => void;
+  optionProps: ListboxOptionProps;
 }) {
   const { t } = useTranslation();
   const offset = Number(chart?.META.offset ?? 0);
@@ -286,10 +300,7 @@ function TimingOffsetRow({
       selected={selected}
       className="global-timing-row"
       data-timing-offset
-      onClick={() => {
-        timingInspectorTarget.set("offset");
-        onOpenDetail?.("offset");
-      }}
+      {...optionProps}
     >
       <span className="global-timing-row-time">{t("editorPanels.inspector.form.bpm.offset")}</span>
       <span className="global-timing-row-bpm">
@@ -297,5 +308,94 @@ function TimingOffsetRow({
         <small>{t("editorPanels.inspector.form.bpm.milliseconds")}</small>
       </span>
     </ListRow>
+  );
+}
+
+/** Draws a compact step chart of the chart-wide BPM changes. */
+function TimingBpmOverview({
+  chart,
+  entries,
+  revision,
+}: {
+  chart: Chart | null;
+  entries: Chart["BPMList"];
+  revision: number;
+}) {
+  const { t } = useTranslation();
+  const points = useMemo(
+    () =>
+      entries
+        .map((entry) => ({ beat: beatValue(entry.startTime), bpm: entry.bpm }))
+        .filter((entry) => Number.isFinite(entry.beat) && Number.isFinite(entry.bpm)),
+    [entries],
+  );
+  const contentEnd = useMemo(() => chartContentRange(chart).endBeat, [chart, revision]);
+  if (!points.length) {
+    return null;
+  }
+  const firstBeat = points[0].beat;
+  const lastBeat = points[points.length - 1].beat;
+  const endBeat = Math.max(contentEnd ?? 0, lastBeat + Math.max(4, lastBeat - firstBeat));
+  const minBpm = Math.min(...points.map((point) => point.bpm));
+  const maxBpm = Math.max(...points.map((point) => point.bpm));
+  const bpmPadding = Math.max(1, (maxBpm - minBpm) * 0.15);
+  const minScale = Math.max(1, minBpm - bpmPadding);
+  const maxScale = maxBpm + bpmPadding;
+  const width = 320;
+  const height = 112;
+  const left = 10;
+  const right = width - 10;
+  const top = 10;
+  const bottom = height - 12;
+  const plotWidth = right - left;
+  const plotHeight = bottom - top;
+  const span = Math.max(1, endBeat - firstBeat);
+  const xAt = (beat: number) => left + ((beat - firstBeat) / span) * plotWidth;
+  const yAt = (bpm: number) => bottom - ((bpm - minScale) / (maxScale - minScale)) * plotHeight;
+  let linePath = `M ${left} ${yAt(points[0].bpm)}`;
+  for (const point of points.slice(1)) {
+    linePath += ` H ${xAt(point.beat)} V ${yAt(point.bpm)}`;
+  }
+  linePath += ` H ${right}`;
+  const fillPath = `${linePath} V ${bottom} H ${left} Z`;
+  const formatBpm = (value: number) => value.toFixed(2).replace(/\.?0+$/u, "");
+  return (
+    <section
+      className="global-timing-overview"
+      aria-label={t("editorPanels.inspector.form.bpm.overview")}
+    >
+      <div className="global-timing-overview-plot">
+        <span className="global-timing-overview-scale is-high">{formatBpm(maxBpm)}</span>
+        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-hidden="true">
+          <line className="global-timing-overview-grid" x1={left} x2={right} y1={top} y2={top} />
+          <line
+            className="global-timing-overview-grid"
+            x1={left}
+            x2={right}
+            y1={top + plotHeight / 2}
+            y2={top + plotHeight / 2}
+          />
+          <line
+            className="global-timing-overview-grid"
+            x1={left}
+            x2={right}
+            y1={bottom}
+            y2={bottom}
+          />
+          <path className="global-timing-overview-fill" d={fillPath} />
+          <path className="global-timing-overview-line" d={linePath} />
+          {points.map((point) => (
+            <circle
+              key={`${point.beat}:${point.bpm}`}
+              className="global-timing-overview-point"
+              cx={xAt(point.beat)}
+              cy={yAt(point.bpm)}
+              r="3"
+            />
+          ))}
+        </svg>
+        <span className="global-timing-overview-scale is-low">{formatBpm(minBpm)}</span>
+      </div>
+    </section>
   );
 }

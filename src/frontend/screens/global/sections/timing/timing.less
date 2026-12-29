@@ -1,6 +1,5 @@
-// Timing Inspector surfaces: the compact timing table and its drill-down form.
-// The page owns one scrolling InspectorPage and swaps list/detail faces without
-// reserving a second stacked column for the editor.
+// Timing Inspector surfaces: the BPM overview, unified timing list, and detail face.
+// The page swaps the list and editor within one InspectorPage surface.
 
 .global-timing-page {
   display: flex;
@@ -38,7 +37,7 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--space-1-5);
+  gap: var(--space-3);
   width: 100%;
   min-width: 0;
   min-height: 0;
@@ -75,6 +74,32 @@
   background: transparent;
 }
 
+.global-timing-list-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) var(--space-2);
+  color: var(--foreground);
+
+  strong {
+    font-size: var(--type-label);
+    font-weight: 600;
+  }
+
+  span {
+    color: var(--foreground-muted);
+    font-size: var(--type-micro);
+  }
+}
+
+.global-timing-bpm-list {
+  padding: var(--space-1);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-panel);
+  background: var(--surface-muted);
+}
+
 .global-timing-bpm-list {
   display: flex;
   flex-direction: column;
@@ -103,6 +128,20 @@
     color var(--design-dur-tint) ease;
 }
 
+.global-timing-row[data-timing-offset] {
+  margin-bottom: var(--space-1);
+  border-bottom: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+
+.global-timing-row[data-timing-offset] .global-timing-row-time::before {
+  content: "全局";
+  margin-right: var(--space-2);
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  letter-spacing: 0.08em;
+}
+
 .global-timing-row-time {
   flex: 1;
   min-width: 0;
@@ -128,9 +167,85 @@
 }
 
 .global-timing-footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
   margin-top: auto;
+
+  > .redux-button {
+    min-width: 0;
+  }
+
+  > .redux-button-danger {
+    margin-left: 0;
+  }
 }
 
 .global-timing-error {
   margin: 0;
+}
+
+.global-timing-overview {
+  flex: none;
+  padding: var(--space-3);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-panel);
+  background: var(--surface-muted);
+}
+
+.global-timing-overview-plot {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: var(--space-2);
+  align-items: center;
+
+  svg {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    width: 100%;
+    height: calc(112px * var(--ui-scale, 1));
+    min-height: 0;
+    overflow: visible;
+  }
+}
+
+.global-timing-overview-scale {
+  color: var(--foreground-muted);
+  font-size: var(--type-micro);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+
+  &.is-high {
+    align-self: start;
+  }
+
+  &.is-low {
+    align-self: end;
+  }
+}
+
+.global-timing-overview-grid {
+  stroke: var(--edge-divider);
+  stroke-width: 1;
+  opacity: 0.75;
+}
+
+.global-timing-overview-fill {
+  fill: var(--accent);
+  opacity: 0.12;
+}
+
+.global-timing-overview-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.global-timing-overview-point {
+  fill: var(--surface-raised);
+  stroke: var(--accent);
+  stroke-width: 2;
 }

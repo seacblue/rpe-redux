@@ -235,6 +235,8 @@ export default {
   "editorPanels.metadata.selectAudio": "选择音频",
   "editorPanels.newChart.unavailable": "编辑器已不可用，请重新打开新建谱面窗口。",
   "editorPanels.inspector.form.bpm.title": "BPM 列表",
+  "editorPanels.inspector.form.bpm.listLabel": "时值列表",
+  "editorPanels.inspector.form.bpm.overview": "整曲 BPM 走势",
 
   "editorPanels.inspector.form.bpm.add": "添加时值点",
   "editorPanels.inspector.form.bpm.offset": "时间偏移",
