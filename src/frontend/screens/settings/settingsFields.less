@@ -119,6 +119,7 @@
   height: var(--space-5);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--edge-divider));
   border-radius: 999px;
+  corner-shape: round;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
   font-size: var(--type-micro);
@@ -419,7 +420,7 @@
   display: grid;
   gap: var(--space-3);
   margin-top: var(--space-4);
-  box-shadow: 0 6px 20px var(--shadow-color);
+  box-shadow: var(--shadow-raised);
 }
 
 .redux-theme-preview-heading {
@@ -491,6 +492,17 @@
   --preview-radius: var(--space-2-5);
 }
 
+.redux-theme-preview-layout[data-corner-continuity="g0"] {
+  --preview-radius: 0;
+}
+
+@supports (corner-shape: superellipse(1.2)) {
+  .redux-theme-preview-layout[data-corner-continuity="g2"],
+  .redux-theme-preview-layout[data-corner-continuity="g2"] > * {
+    corner-shape: superellipse(1.2);
+  }
+}
+
 .redux-theme-preview-layout::before {
   content: "";
   position: absolute;
@@ -552,7 +564,7 @@
     .redux-theme-preview-inspector,
     .redux-theme-preview-sidebar
   ) {
-  box-shadow: 0 2px 8px var(--shadow-color);
+  box-shadow: var(--shadow-raised);
 }
 
 .redux-theme-preview-layout[data-material="glass"]
@@ -651,6 +663,7 @@
   width: var(--space-2);
   height: var(--space-2);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--accent);
   animation: redux-theme-preview-pulse 1.8s ease-in-out infinite;
 }
@@ -946,7 +959,7 @@
   top: var(--space-1);
   right: var(--space-1);
   background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
-  box-shadow: 0 1px 4px var(--shadow-color);
+  box-shadow: var(--shadow-raised);
   color: var(--foreground);
 }
 
@@ -1015,4 +1028,20 @@
 
 .redux-setting-pair-input > .redux-setting-reset {
   flex: 0 0 var(--control-height-compact);
+}
+
+// Settings keep the shared field controls in place. Number fields expose the
+// browser spinner, while range and checkbox visuals stay owned by the design
+// primitives so every page uses the same interaction language.
+.redux-settings input[type="number"] {
+  appearance: auto;
+  -webkit-appearance: auto;
+}
+
+.redux-settings input[type="number"]::-webkit-inner-spin-button,
+.redux-settings input[type="number"]::-webkit-outer-spin-button {
+  appearance: auto;
+  -webkit-appearance: auto;
+  margin: 0;
+  opacity: 1;
 }
