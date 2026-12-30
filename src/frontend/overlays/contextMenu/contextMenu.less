@@ -11,7 +11,7 @@
   background: var(--popover-surface);
   color: var(--foreground);
   border: 1px solid var(--popover-border);
-  box-shadow: var(--popover-shadow);
+  box-shadow: var(--shadow-overlay);
   width: 304px;
   // The menu frame stays visible so a submenu can extend past its right or
   // left edge; the inner scroll area owns overflow.
@@ -56,7 +56,7 @@
   background: var(--popover-surface);
   color: var(--foreground);
   border: 1px solid var(--popover-border);
-  box-shadow: var(--popover-shadow);
+  box-shadow: var(--shadow-overlay);
   transform-origin: top left;
   animation: redux-menu-in var(--design-dur-tint) var(--design-ease-enter) both;
 
@@ -92,7 +92,7 @@
   border: 1px solid var(--popover-border);
   border-radius: var(--radius-panel);
   background: var(--popover-surface);
-  box-shadow: var(--popover-shadow);
+  box-shadow: var(--shadow-overlay);
   pointer-events: none;
 
   &[data-side="right"] {

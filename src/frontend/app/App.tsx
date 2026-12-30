@@ -51,6 +51,7 @@ import {
 } from "../platform/desktop/windowDisplay.ts";
 import { EditorShellBoundary } from "./EditorShellBoundary.tsx";
 import type { EditorShellProps } from "./EditorShell.tsx";
+import { loadEditorFonts } from "../platform/editorFonts.ts";
 
 /**
  * Loads the editor shell after the startup screen has mounted.
@@ -63,9 +64,15 @@ function EditorShellLoader({ onError, resetKey, ...props }: EditorShellProps) {
 
   useEffect(() => {
     let cancelled = false;
-    // The shell and the Extension/host-API pipeline load in parallel. The shell
-    // renders only after both finish; the startup screen covers the wait.
-    void Promise.all([ensureExtensionPipeline(), import("./EditorShell.tsx")]).then(
+    // The shell, the Extension/host-API pipeline, and the bundled interface and
+    // canvas faces load in parallel. The shell renders only after all three
+    // finish; the startup screen covers the wait so the first frame already has
+    // its IBM Plex, Saira, and Source Han faces.
+    void Promise.all([
+      ensureExtensionPipeline(),
+      import("./EditorShell.tsx"),
+      loadEditorFonts(),
+    ]).then(
       ([, module]) => {
         if (!cancelled) {
           // Wrap the component in a function so React does not treat it as an

@@ -13,6 +13,7 @@ import { NOTE_SKIN_EVENT } from "../../../../../platform/noteSkinBridge.ts";
 import type { ToastContent } from "../../../../../../design/patterns/ToastHost.tsx";
 import { Preview } from "../../preview/scene/preview.ts";
 import { RpeSkin } from "../../../canvas/skin.ts";
+import { CJK_FONT_FAMILY } from "../../../../../../design/styles/fontTokens.ts";
 import { createPreviewDisplay } from "../../preview/surface/previewDisplay.ts";
 import { TimelineThumbnail } from "../../timeline/overview/timelineThumbnail.ts";
 import { createLineInfoController } from "../../stage/lineInfo/lineInfoController.ts";
@@ -351,7 +352,7 @@ export function createPreviewRuntime(options: {
           refreshPreviewLayers();
         });
       });
-      document.fonts.load('35px "Source Han Sans CN"').then(options.invalidate);
+      document.fonts.load(`35px "${CJK_FONT_FAMILY}"`).then(options.invalidate);
     },
     /** Detaches every subscription and disposes preview-owned media. */
     dispose() {

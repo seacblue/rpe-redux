@@ -48,15 +48,19 @@
   --icon-color: var(--foreground-muted);
 }
 
-.inspector-navigation-item:hover:not(:disabled),
-.inspector-navigation-item:focus-visible:not(:disabled) {
-  border-color: var(--accent);
+.inspector-navigation-item:hover:not(:disabled) {
+  border-color: var(--edge-emphasis);
   background: var(--surface-hover);
+}
+
+.inspector-navigation-item:focus-visible:not(:disabled) {
+  border-color: var(--edge-emphasis);
+  .focus-ring(-2px);
 }
 
 .inspector-navigation-item:hover:not(:disabled) .inspector-navigation-item-icon,
 .inspector-navigation-item:focus-visible:not(:disabled) .inspector-navigation-item-icon {
-  --icon-color: var(--accent);
+  --icon-color: var(--foreground);
 }
 
 .inspector-navigation-item-label {

@@ -60,6 +60,7 @@
   height: calc(4px * var(--ui-scale, 1));
   overflow: hidden;
   border-radius: 999px;
+  corner-shape: round;
   background: var(--edge-emphasis);
 
   > span {
@@ -109,8 +110,7 @@
   color: var(--foreground);
   font-size: var(--type-label);
   line-height: var(--line-label);
-  box-shadow: 0 calc(8px * var(--ui-scale)) calc(20px * var(--ui-scale))
-    color-mix(in oklab, var(--shadow-color) 72%, transparent);
+  box-shadow: var(--shadow-overlay);
   opacity: 0;
   transform: translateY(calc(8px * var(--ui-scale))) scale(0.985);
   transform-origin: left bottom;

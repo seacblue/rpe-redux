@@ -6,6 +6,10 @@
  * the result. The fallbacks repeat the documented token values and cover
  * workers and tests where no document exists.
  */
+import { CANVAS_FONT_FAMILY } from "../../../../design/styles/fontTokens.ts";
+
+export { CANVAS_FONT_FAMILY };
+
 export type CanvasTypeRole = "micro" | "caption" | "label" | "body" | "heading" | "title";
 
 /** Fallback sizes matching the design token defaults. */
@@ -17,9 +21,6 @@ const FALLBACK_PX: Record<CanvasTypeRole, number> = {
   heading: 16,
   title: 20,
 };
-
-/** Font stack shared by every canvas surface. */
-export const CANVAS_FONT_FAMILY = "Saira, 'Source Han Sans CN', sans-serif";
 
 let resolved: Record<CanvasTypeRole, number> | null = null;
 

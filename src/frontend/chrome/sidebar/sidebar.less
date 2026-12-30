@@ -193,8 +193,9 @@
   min-width: calc(17px * var(--ui-scale, 1));
   height: calc(17px * var(--ui-scale, 1));
   padding: 0 var(--space-1);
-  border: calc(2px * var(--ui-scale, 1)) solid var(--panel-header);
+  border: max(1px, calc(2px * var(--ui-scale, 1))) solid var(--panel-header);
   border-radius: 999px;
+  corner-shape: round;
   background: var(--danger);
   color: var(--surface);
   font-size: var(--type-micro);
@@ -327,7 +328,7 @@
   border: 1px solid var(--edge-emphasis);
   border-radius: var(--radius-panel);
   background: var(--panel-header);
-  box-shadow: var(--shadow-overlay-popover);
+  box-shadow: var(--shadow-overlay);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

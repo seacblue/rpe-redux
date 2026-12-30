@@ -55,7 +55,7 @@ npm run test:server
 
 `npm run verify` adds `prettier --check` over source, scripts, and all maintained Markdown, TypeScript, JavaScript, JSON, and HTML files. `npm run fix` applies ESLint and Prettier fixes to source, scripts, and maintained Markdown, TypeScript, JavaScript, JSON, and HTML files.
 
-`npm run check:font` validates the generated Source Han Sans UI face and lazy slices. It rejects missing or orphaned WOFF2 files, overlapping or uncoalesced `unicode-range` declarations, UI/lazy range overlap, and slices over 200 KiB.
+`npm run check:font` validates the generated Source Han Sans face used by interface, canvas, and game-preview text and its lazy slices. It rejects missing or orphaned WOFF2 files, overlapping or uncoalesced `unicode-range` declarations, subset/lazy range overlap, and slices over 200 KiB.
 
 The style gate rejects raw colours, fonts, radii, and `!important`; take values from the design tokens. The docs gate rejects Han characters in English documents under `docs/` (only `*-zh.md` may contain Chinese), a missing local link target, and resurrecting `docs/agents/`. It scans `docs/` only: relative links in the root `README`, `AGENTS.md`, and `CONTRIBUTING` are not gated, and Prettier in `npm run verify` covers `docs/**/*.md`, not the root Markdown files.
 

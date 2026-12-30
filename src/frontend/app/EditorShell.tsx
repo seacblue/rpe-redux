@@ -62,14 +62,12 @@ import { NOTE_SKIN_EVENT } from "../platform/noteSkinEvents.ts";
 import { refreshExternalNoteSkins } from "../../core/platform/desktop/noteSkinPackages.ts";
 import { installLoadingPaint } from "../screens/editor/workspace/document/loading/loadingPaint.ts";
 import { registerDeferredCatalogs } from "../../i18n/deferred.ts";
-import { loadUiFont } from "../platform/uiFont.ts";
 import type { Theme } from "../../core/theme/themes.ts";
 
-// Register the product-page text with the shell's chunk, start the CJK face
-// without blocking the first shell paint, and install the note-skin
-// bridge/loading paint with the surfaces they serve.
+// Register the product-page text with the shell's chunk and install the
+// note-skin bridge/loading paint with the surfaces they serve. Bundled UI and
+// canvas faces are warmed by App before this lazy shell is mounted.
 registerDeferredCatalogs();
-void loadUiFont();
 installNoteSkinBridge();
 installLoadingPaint();
 

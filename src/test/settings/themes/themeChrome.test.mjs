@@ -113,6 +113,7 @@ test("chrome accepts every documented preset group", () => {
       chrome: {
         surface: {
           shape: "round",
+          cornerContinuity: "g2",
           material: "glass",
           backdropBlur: 18,
           pattern: "dots",
@@ -137,6 +138,7 @@ test("chrome accepts every documented preset group", () => {
   assert.deepEqual(parsed.chrome, {
     surface: {
       shape: "round",
+      cornerContinuity: "g2",
       material: "glass",
       backdropBlur: 18,
       pattern: "dots",
@@ -217,8 +219,30 @@ test("a partial chrome group keeps defaults for omitted fields", () => {
   assert.ok(parsed);
   assert.equal(parsed.chrome.surface.material, "raised");
   assert.equal(parsed.chrome.surface.shape, DEFAULT_THEME_CHROME.surface.shape);
+  assert.equal(
+    parsed.chrome.surface.cornerContinuity,
+    DEFAULT_THEME_CHROME.surface.cornerContinuity,
+  );
   assert.deepEqual(parsed.chrome.motion, DEFAULT_THEME_CHROME.motion);
   assert.deepEqual(parsed.chrome.titlebar, DEFAULT_THEME_CHROME.titlebar);
+});
+
+test("corner continuity is a closed G0/G1/G2 enum and defaults to G2", () => {
+  const defaultTheme = parseThemePackage(basePackage(), "user");
+  assert.equal(defaultTheme?.chrome.surface.cornerContinuity, "g2");
+
+  for (const value of ["g0", "g1", "g2"]) {
+    const parsed = parseThemePackage(
+      basePackage({ chrome: { surface: { cornerContinuity: value } } }),
+      "user",
+    );
+    assert.equal(parsed?.chrome.surface.cornerContinuity, value);
+  }
+
+  assert.equal(
+    parseThemePackage(basePackage({ chrome: { surface: { cornerContinuity: "g3" } } }), "user"),
+    null,
+  );
 });
 
 test("an unknown chrome key rejects the package", () => {

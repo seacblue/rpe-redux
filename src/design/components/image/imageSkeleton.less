@@ -3,16 +3,26 @@
 .redux-image-skeleton {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   border-radius: inherit;
-  background: linear-gradient(
-    105deg,
-    var(--surface-muted) 25%,
-    color-mix(in srgb, var(--surface-hover) 72%, var(--foreground) 8%) 45%,
-    var(--surface-muted) 65%
-  );
-  background-size: 220% 100%;
-  animation: redux-image-shimmer 1.2s linear infinite;
+  corner-shape: inherit;
+  background: var(--surface-muted);
   pointer-events: none;
+}
+
+.redux-image-skeleton::after {
+  position: absolute;
+  inset: 0 auto 0 -35%;
+  width: 28%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--surface-hover) 58%, transparent),
+    transparent
+  );
+  content: "";
+  transform: skewX(-14deg) translateX(-240%);
+  animation: redux-image-shimmer calc(var(--design-dur-search) * 7) var(--design-ease-move) infinite;
 }
 
 // A blank empty state, not a decode. Keep the same footprint without the
@@ -22,11 +32,21 @@
   animation: none;
 }
 
+.redux-image-skeleton.is-plain::after {
+  display: none;
+}
+
 @keyframes redux-image-shimmer {
   from {
-    background-position: 100% 0;
+    transform: skewX(-14deg) translateX(-240%);
   }
   to {
-    background-position: -120% 0;
+    transform: skewX(-14deg) translateX(480%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .redux-image-skeleton::after {
+    animation: none;
   }
 }

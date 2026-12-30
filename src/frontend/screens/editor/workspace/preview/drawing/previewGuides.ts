@@ -14,6 +14,7 @@ import { viewportTextureScale } from "../../../../../../core/media/images.ts";
 import { clamp01 } from "../../../../../../core/utils/numbers.ts";
 import type { Chart, JudgeLine } from "../../../../../../core/global/chart/chart.ts";
 import type { LineState } from "../../../../../../core/global/chart/runtime/scene.ts";
+import { CANVAS_FONT_FAMILY } from "../../../../../../design/styles/fontTokens.ts";
 import type { PreviewImage, PreviewTextureSurface } from "../scene/previewTypes.ts";
 import { canvasPixelRatio } from "../../../canvas/canvas2d.ts";
 import { readCanvasPalette, rgbChannels } from "../../../canvas/palette.ts";
@@ -316,7 +317,7 @@ export function buildGuidePacket(
     (!context.filter || context.filter === "none");
   context.save();
   if (surface.lineNumbers) {
-    context.font = `${30 * scale}px Saira, 'Source Han Sans CN', sans-serif`;
+    context.font = `${30 * scale}px ${CANVAS_FONT_FAMILY}`;
     context.textAlign = "center";
     context.textBaseline = "top";
   }
@@ -519,7 +520,7 @@ export function drawGuides(
   const atlas = packet.atlas.getCanvas();
   context.save();
   if (surface.lineNumbers) {
-    context.font = `${30 * scale}px Saira, 'Source Han Sans CN', sans-serif`;
+    context.font = `${30 * scale}px ${CANVAS_FONT_FAMILY}`;
     context.textAlign = "center";
     context.textBaseline = "top";
   }
@@ -577,7 +578,7 @@ export function drawLineLyrics(
   context.globalAlpha =
     clamp01(state.alpha / 255) * clamp01(state.color[3] ?? 1) * clamp01(opacity);
   context.fillStyle = lineColor(state.color);
-  context.font = `${52 * scale}px Saira, 'Source Han Sans CN', sans-serif`;
+  context.font = `${52 * scale}px ${CANVAS_FONT_FAMILY}`;
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillText(state.text, 0, 0);

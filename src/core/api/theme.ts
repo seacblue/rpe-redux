@@ -135,12 +135,8 @@ const FONT_SIZE_TOKENS: Readonly<Record<string, string>> = Object.freeze({
 
 /** Elevation roles published to packages. */
 const SHADOW_TOKENS: Readonly<Record<string, string>> = Object.freeze({
-  panel: "--shadow-panel",
-  overlayPanel: "--shadow-overlay-panel",
-  overlayPopover: "--shadow-overlay-popover",
-  drawerEdge: "--shadow-drawer-edge",
-  tooltip: "--shadow-overlay-tooltip",
-  popover: "--popover-shadow",
+  raised: "--shadow-raised",
+  overlay: "--shadow-overlay",
 });
 
 /** Motion duration roles published to packages. */

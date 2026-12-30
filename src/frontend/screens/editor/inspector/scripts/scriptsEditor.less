@@ -11,7 +11,7 @@
   border: 1px solid var(--edge-emphasis);
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
   opacity: 0;
   transform: scale(0.92);
   pointer-events: none;
@@ -34,7 +34,7 @@
   border: 1px solid var(--edge-emphasis);
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--shadow-overlay);
   animation: redux-script-source-popover-enter var(--design-dur-enter) var(--design-ease-enter);
 }
 
@@ -211,6 +211,7 @@
   z-index: 1;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   padding: 1px;
   background: linear-gradient(
     110deg,
@@ -238,7 +239,7 @@
 .redux-script-floating-window.is-active-surface {
   border-color: var(--accent-hover);
   box-shadow:
-    var(--shadow-panel),
+    var(--shadow-overlay),
     0 0 0 1px color-mix(in srgb, var(--accent-hover) 40%, transparent);
 }
 
@@ -950,7 +951,7 @@ select.redux-script-operator {
   border-radius: var(--radius-control);
   background: var(--surface-raised);
   color: var(--foreground);
-  box-shadow: var(--shadow-overlay-popover);
+  box-shadow: var(--shadow-overlay);
 }
 
 .reduxScriptExpressionCompletionOptions {

@@ -50,6 +50,11 @@ const TRAIT_KEYS = {
     soft: "settings.theme.trait.shape.soft",
     round: "settings.theme.trait.shape.round",
   },
+  cornerContinuity: {
+    g0: "settings.theme.trait.cornerContinuity.g0",
+    g1: "settings.theme.trait.cornerContinuity.g1",
+    g2: "settings.theme.trait.cornerContinuity.g2",
+  },
   material: {
     solid: "settings.theme.trait.material.solid",
     raised: "settings.theme.trait.material.raised",
@@ -132,6 +137,7 @@ export function ThemePreview({ theme }: { theme: ThemePackage }) {
   ];
   const surfaceTraits = [
     t(TRAIT_KEYS.shape[surface.shape]),
+    t(TRAIT_KEYS.cornerContinuity[surface.cornerContinuity]),
     t(TRAIT_KEYS.material[surface.material]),
     t(TRAIT_KEYS.pattern[surface.pattern]),
     t(TRAIT_KEYS.ambient[surface.ambient]),
@@ -157,6 +163,7 @@ export function ThemePreview({ theme }: { theme: ThemePackage }) {
       <div
         className="redux-theme-preview-layout"
         data-shape={surface.shape}
+        data-corner-continuity={surface.cornerContinuity}
         data-material={surface.material}
         data-pattern={surface.pattern}
         data-ambient={surface.ambient}
