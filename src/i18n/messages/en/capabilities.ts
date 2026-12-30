@@ -55,7 +55,7 @@ export default {
     "Show notices and progress messages in the host interface.",
   "settings.extensions.capability.audio.play.label": "Play UI sounds",
   "settings.extensions.capability.audio.play.description":
-    "Play short host-owned sound cues using the custom effects volume.",
+    "Play short host-owned sound cues using the background sound effects volume.",
   "settings.extensions.capability.ui.dialog.label": "Ask the user",
   "settings.extensions.capability.ui.dialog.description":
     "Open host confirm, input, select, guide, and image-picker dialogs.",

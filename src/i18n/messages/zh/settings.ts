@@ -186,7 +186,9 @@ export default {
   "settings.group.livePreviewLines": "预览显示",
   "settings.group.previewScope": "预览范围",
 
-  "settings.group.volume": "音量与打击音效",
+  "settings.group.music": "音乐",
+  "settings.group.soundEffects": "音效",
+  "settings.field.external-sound-volume.label": "背景音效音量",
   "settings.group.backup": "应用数据",
   "settings.group.extensions": "扩展",
 

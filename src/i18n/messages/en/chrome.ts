@@ -139,7 +139,8 @@ export default {
   "chrome.performanceHud.download": "Download",
   "chrome.audioVolume.title": "Audio volume",
   "chrome.audioVolume.music": "Music",
-  "chrome.audioVolume.effects": "Sound effects",
+  "chrome.audioVolume.effects": "General sound effects",
+  "chrome.audioVolume.external": "Background sound effects",
 
   "chrome.sidebar.label": "Workspace navigation",
 

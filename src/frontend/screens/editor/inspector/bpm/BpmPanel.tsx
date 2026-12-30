@@ -14,6 +14,7 @@ import {
   chartWithOffsetDraft,
 } from "../../../../../core/global/chart/editing/drafts.ts";
 import { formatBeat, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
+import { audioMixer } from "../../../../../core/media/audioMixer.ts";
 import { t } from "../../../../../i18n/index.ts";
 import { InlineAlert } from "../../../../../design/components/alert/InlineAlert.tsx";
 import { Button } from "../../../../../design/components/button/Button.tsx";
@@ -189,6 +190,11 @@ export function Metronome({
 
     const click = (beatIndex: number) => {
       try {
+        const externalVolume = audioMixer.snapshot().values.external;
+        if (externalVolume <= 0) {
+          beatPulse(pulse.current);
+          return;
+        }
         // Playback already owns a running context after the user starts the
         // transport, so the click is audible without a second autoplay unlock.
         // A chart without a track falls back to a metronome-owned context.
@@ -205,7 +211,7 @@ export function Metronome({
         const gain = context.createGain();
         oscillator.frequency.value = beatIndex % 4 === 0 ? 1320 : 880;
         gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.exponentialRampToValueAtTime(0.16, now + 0.002);
+        gain.gain.exponentialRampToValueAtTime(0.16 * externalVolume, now + 0.002);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
         oscillator.connect(gain);
         gain.connect(context.destination);

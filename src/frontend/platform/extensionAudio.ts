@@ -49,7 +49,7 @@ function scheduleTone(
 /** Schedule one named cue using a deliberately small host-owned sound palette. */
 function scheduleCue(context: AudioContext, request: ExtensionSoundRequest): void {
   const start = context.currentTime + 0.01;
-  const volume = (request.volume ?? 1) * audioMixer.snapshot().values.custom * 0.14;
+  const volume = (request.volume ?? 1) * audioMixer.snapshot().values.external * 0.14;
   if (volume <= 0) {
     return;
   }

@@ -1,6 +1,6 @@
 /**
- * The audio settings category: music volume, per-hitsound levels and offsets,
- * waveform analysis, and speed/pitch policy.
+ * The audio settings category: music, background and general sound-effect volumes,
+ * per-hitsound offsets, waveform analysis, and speed/pitch policy.
  *
  * Every row answers the same question — what will the user hear? — so the root
  * is one scrolling page with two section headings. Rows are registered under the
@@ -27,7 +27,7 @@ const AudioSettingsSchema: SettingDefinition[] = [
   {
     key: "volume",
     navigation: "playback",
-    group: "settings.group.volume",
+    group: "settings.group.music",
     label: "settings.field.volume.label",
     control: "range",
     default: 0.75,
@@ -38,7 +38,7 @@ const AudioSettingsSchema: SettingDefinition[] = [
   {
     key: "background-volume",
     navigation: "playback",
-    group: "settings.group.volume",
+    group: "settings.group.music",
     label: "settings.field.background-volume.label",
     description: "settings.field.background-volume.description",
     keywords: "settings.keywords.background-volume",
@@ -49,10 +49,22 @@ const AudioSettingsSchema: SettingDefinition[] = [
     step: 0.01,
     percentage: true,
   },
+  {
+    key: "external-sound-volume",
+    navigation: "playback",
+    group: "settings.group.soundEffects",
+    label: "settings.field.external-sound-volume.label",
+    control: "range",
+    default: 0.3,
+    min: 0,
+    max: 1,
+    step: 0.01,
+    percentage: true,
+  },
   ...HIT_SOUND_KINDS.map((sound) => ({
     key: `hitsound-${sound}`,
     navigation: "playback",
-    group: "settings.group.volume" as const,
+    group: "settings.group.soundEffects" as const,
     label: `settings.hitsound.slot.${sound}` as SettingDefinition["label"],
     control: "range" as const,
     default: 0.3,
@@ -63,7 +75,7 @@ const AudioSettingsSchema: SettingDefinition[] = [
   ...HIT_SOUND_KINDS.map((sound) => ({
     key: `hitsound-offset-${sound}`,
     navigation: "playback",
-    group: "settings.group.volume" as const,
+    group: "settings.group.soundEffects" as const,
     label: `settings.hitsound.offset.${sound}` as SettingDefinition["label"],
     control: "number" as const,
     default: 0,

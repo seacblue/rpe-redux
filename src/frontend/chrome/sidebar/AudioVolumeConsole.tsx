@@ -1,5 +1,5 @@
 /**
- * Sidebar audio console for the existing music and hitsound settings.
+ * Sidebar audio console for music, background sound effects, and general sound effects.
  *
  * The trigger stays in the compact rail while the expanded controls render in
  * the shared floating host, so the rail can keep its narrow layout and clipping
@@ -70,6 +70,11 @@ export function AudioVolumeConsole() {
               label={tRaw("chrome.audioVolume.music")}
               value={snapshot.values.music}
               onChange={(value) => audioMixer.set("music", value)}
+            />
+            <AudioVolumeColumn
+              label={tRaw("chrome.audioVolume.external")}
+              value={snapshot.values.external}
+              onChange={(value) => audioMixer.setExternal(value)}
             />
             <AudioVolumeColumn
               label={tRaw("chrome.audioVolume.effects")}

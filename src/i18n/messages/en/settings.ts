@@ -209,7 +209,9 @@ export default {
   "settings.group.livePreviewLines": "Preview display",
   "settings.group.previewScope": "Preview scope",
 
-  "settings.group.volume": "Volume and hit sounds",
+  "settings.group.music": "Music",
+  "settings.group.soundEffects": "Sound effects",
+  "settings.field.external-sound-volume.label": "Background sound effects volume",
   "settings.group.backup": "Application data",
   "settings.group.extensions": "Extensions",
 

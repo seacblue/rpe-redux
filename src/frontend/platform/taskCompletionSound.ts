@@ -6,6 +6,8 @@
  * browsers that block audio before a gesture simply drop the sound.
  */
 
+import { audioMixer } from "../../core/media/audioMixer.ts";
+
 let sharedContext: AudioContext | null = null;
 
 /** Returns the shared audio context, or null when Web Audio is unavailable. */
@@ -27,13 +29,14 @@ function scheduleTone(
   frequency: number,
   start: number,
   duration: number,
+  volume: number,
 ): void {
   const oscillator = context.createOscillator();
   const gain = context.createGain();
   oscillator.type = "sine";
   oscillator.frequency.setValueAtTime(frequency, start);
   gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.linearRampToValueAtTime(0.07, start + 0.012);
+  gain.gain.linearRampToValueAtTime(volume, start + 0.012);
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
   oscillator.connect(gain).connect(context.destination);
   oscillator.start(start);
@@ -42,14 +45,18 @@ function scheduleTone(
 
 /** Plays a short two-note chime when a background task completes. */
 export function playTaskCompletionChime(): void {
+  const volume = 0.07 * audioMixer.snapshot().values.external;
+  if (volume <= 0) {
+    return;
+  }
   const context = chimeContext();
   if (!context) {
     return;
   }
   const play = () => {
     const start = context.currentTime + 0.01;
-    scheduleTone(context, 880, start, 0.18);
-    scheduleTone(context, 1318.51, start + 0.1, 0.3);
+    scheduleTone(context, 880, start, 0.18, volume);
+    scheduleTone(context, 1318.51, start + 0.1, 0.3, volume);
   };
   if (context.state === "suspended") {
     void context
