@@ -7,18 +7,21 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useEditorRuntime } from "../workspace/runtime/composition/EditorRuntime.tsx";
 import { closeInspector } from "../inspector/controller.ts";
 import { t } from "../../../../i18n/index.ts";
 import {
+  attachComponentAtEndpoint,
   componentEndpoints,
   componentFromNodes,
   connectEndpoints,
   fitStroke,
   reverseComponent,
   subdivideComponent,
+  type CurvePathEndpoint,
   type CurvePathPoint,
 } from "./pathModel.ts";
 import { rotateComponent } from "./pathGeometry.ts";
@@ -35,7 +38,7 @@ import {
   curvePreviewState,
   updateCurvePreview,
 } from "./store.ts";
-import { CURVE_HIT_RADIUS, pickCurveTarget } from "./curveHitTest.ts";
+import { CURVE_HIT_RADIUS, nearestCurveEndpoint, pickCurveTarget } from "./curveHitTest.ts";
 import {
   curveEditPoint,
   curveGridSpacing,
@@ -55,7 +58,6 @@ import {
 } from "../workspace/stage/freeCamera/freeCamera.ts";
 import {
   finishesOnDoubleClick,
-  TOOL_HINTS,
   translateComponent,
   type CanvasDrag,
   type Draft,
@@ -76,6 +78,11 @@ const CREATION_TOOLS: ReadonlySet<CurveTool> = new Set(
 interface CurveHover {
   componentId: string;
   segmentIndex: number | null;
+}
+
+interface DraftPoint {
+  point: CurvePathPoint;
+  endpoint: CurvePathEndpoint | null;
 }
 
 /** Compare hover targets without re-rendering when both are equal. */
@@ -263,6 +270,7 @@ export function CurveEventsOverlay() {
         hover: showSelection ? hover : null,
         connectFirstId: showSelection ? connectFirstId : null,
         draft: drawing ? draft : null,
+        endpointSnap: drawing ? (draft?.snapEnd?.point ?? draft?.snapStart?.point ?? null) : null,
         gridDistance: gridEnabled ? gridSpacing : null,
         gridHover: gridEnabled ? gridHover.current : null,
         view: viewFor(element),
@@ -403,7 +411,6 @@ export function CurveEventsOverlay() {
     drawing,
     selectedId,
     selectedSegment,
-    tool,
     connectFirstId,
     hasDraft: () => draftRef.current !== null,
     cancelDraft: () => {
@@ -439,6 +446,29 @@ export function CurveEventsOverlay() {
       return null;
     }
     return curveEditPoint(raw, gridEnabled, gridSpacing);
+  };
+
+  /** Convert a pointer event for a new stroke, preferring nearby open endpoints. */
+  const draftPointFor = (
+    event: {
+      clientX: number;
+      clientY: number;
+      shiftKey?: boolean;
+    },
+    snapEndpoint = true,
+  ): DraftPoint | null => {
+    const raw = rawPointFor(event);
+    if (!raw) {
+      return null;
+    }
+    const endpoint =
+      !snapEndpoint || event.shiftKey
+        ? null
+        : nearestCurveEndpoint(components, raw, viewFor(canvas.current!), undefined);
+    return {
+      point: endpoint?.point ?? curveEditPoint(raw, gridEnabled, gridSpacing),
+      endpoint,
+    };
   };
 
   /** Publish hover state only when it changed and update the canvas cursor. */
@@ -525,7 +555,7 @@ export function CurveEventsOverlay() {
     const component =
       pick.kind === "path" ? components.find((entry) => entry.id === pick.componentId) : undefined;
     if (pick.kind !== "path" || !component) {
-      setStatus(t(TOOL_HINTS.subdivide));
+      setStatus("");
       return;
     }
     const next = subdivideComponent(component, pick.segmentIndex, pick.progress);
@@ -559,36 +589,49 @@ export function CurveEventsOverlay() {
   };
 
   /** Start a new pencil, line, polyline, or curve draft at `point`. */
-  const beginDraft = (kind: Draft["kind"], point: CurvePathPoint) => {
+  const beginDraft = (
+    kind: Draft["kind"],
+    point: CurvePathPoint,
+    snapStart: CurvePathEndpoint | null,
+  ) => {
     const next: Draft = {
       kind,
       points: kind === "line" ? [point, point] : [point],
+      snapStart,
+      snapEnd: null,
     };
     draftRef.current = next;
     setDraft(next);
     setConnectFirstId(null);
     setActiveHandle(null);
-    setStatus(t(TOOL_HINTS[kind]));
+    setStatus("");
   };
 
   /** Add a clicked node to a polyline or curve draft, ignoring near-duplicates. */
-  const appendDraftPoint = (kind: "polyline" | "curve", point: CurvePathPoint) => {
+  const appendDraftPoint = (
+    kind: "polyline" | "curve",
+    point: CurvePathPoint,
+    snapEnd: CurvePathEndpoint | null,
+  ) => {
     const current = draftRef.current;
     if (!current || current.kind !== kind) {
-      beginDraft(kind, point);
+      beginDraft(kind, point, snapEnd);
       return;
     }
     const last = current.points.at(-1);
     if (last && Math.hypot(point.x - last.x, point.y - last.y) < 2) {
+      const next = { ...current, snapEnd };
+      draftRef.current = next;
+      setDraft(next);
       return;
     }
-    const next = { ...current, points: [...current.points, point] };
+    const next = { ...current, points: [...current.points, point], snapEnd };
     draftRef.current = next;
     setDraft(next);
   };
 
   /** Commit the current draft as a component when it has enough points. */
-  const finishDraft = () => {
+  const finishDraft = (shiftDisabled = false) => {
     const current = draftRef.current;
     draftRef.current = null;
     setDraft(null);
@@ -601,13 +644,33 @@ export function CurveEventsOverlay() {
         setStatus(t("editorPanels.curvePreview.pencilTooShort"));
         return;
       }
+      const snapStart = shiftDisabled ? null : current.snapStart;
+      const snapEnd = shiftDisabled ? null : current.snapEnd;
+      const attachment = snapStart ?? snapEnd;
+      const incomingAtStart = snapStart !== null;
+      const state = curvePreviewState.get();
+      const nextComponents =
+        attachment && !component.closed
+          ? attachComponentAtEndpoint(
+              state.components,
+              attachment,
+              component,
+              incomingAtStart,
+              true,
+            )
+          : [...state.components, component];
+      const attached = nextComponents.length === state.components.length;
       beginCurveEdit();
-      updateCurvePreview((state) => ({
-        components: [...state.components, component],
-        selectedId: component.id,
+      updateCurvePreview({
+        components: nextComponents,
+        selectedId: attached && attachment ? attachment.componentId : component.id,
         selectedSegment: null,
-        status: t("editorPanels.curvePreview.pencilCreated"),
-      }));
+        status: t(
+          attached
+            ? "editorPanels.curvePreview.connected"
+            : "editorPanels.curvePreview.pencilCreated",
+        ),
+      });
       return;
     }
     const name = t(
@@ -624,13 +687,32 @@ export function CurveEventsOverlay() {
       setStatus(t("editorPanels.curvePreview.pathTooShort"));
       return;
     }
+    const snapStart = shiftDisabled ? null : current.snapStart;
+    const snapEnd = shiftDisabled ? null : current.snapEnd;
+    const attachment = snapStart ?? snapEnd;
+    const incomingAtStart = snapStart !== null;
+    const state = curvePreviewState.get();
+    const nextComponents =
+      attachment && !component.closed
+        ? attachComponentAtEndpoint(
+            state.components,
+            attachment,
+            component,
+            incomingAtStart,
+            current.kind === "curve",
+          )
+        : [...state.components, component];
+    const attached = nextComponents.length === state.components.length;
     beginCurveEdit();
-    updateCurvePreview((state) => ({
-      components: [...state.components, component],
-      selectedId: component.id,
+    updateCurvePreview({
+      components: nextComponents,
+      selectedId: attached && attachment ? attachment.componentId : component.id,
       selectedSegment: null,
-      status: t("editorPanels.curvePreview.pathCreated", { name }),
-    }));
+      status: t(
+        attached ? "editorPanels.curvePreview.connected" : "editorPanels.curvePreview.pathCreated",
+        attached ? undefined : { name },
+      ),
+    });
   };
 
   /** Start dragging the canvas from anywhere the tool does not claim the press. */
@@ -671,6 +753,7 @@ export function CurveEventsOverlay() {
       return;
     }
     if (!drawing) {
+      beginPan(event, false);
       return;
     }
     try {
@@ -682,16 +765,16 @@ export function CurveEventsOverlay() {
     const view = viewFor(element);
 
     if (tool === "pencil" || tool === "line") {
-      const point = editPointFor(event);
-      if (point) {
-        beginDraft(tool, point);
+      const authored = draftPointFor(event);
+      if (authored) {
+        beginDraft(tool, authored.point, authored.endpoint);
       }
       return;
     }
     if (tool === "polyline" || tool === "curve") {
-      const point = editPointFor(event);
-      if (point) {
-        appendDraftPoint(tool, point);
+      const authored = draftPointFor(event);
+      if (authored) {
+        appendDraftPoint(tool, authored.point, authored.endpoint);
       }
       return;
     }
@@ -786,8 +869,13 @@ export function CurveEventsOverlay() {
     const currentDraft = draftRef.current;
     if (currentDraft) {
       if (currentDraft.kind === "line") {
-        const end = editPointFor(event) ?? point;
-        const next = { ...currentDraft, points: [currentDraft.points[0], end] };
+        const authored = draftPointFor(event);
+        const end = authored?.point ?? point;
+        const next = {
+          ...currentDraft,
+          points: [currentDraft.points[0], end],
+          snapEnd: authored?.endpoint ?? null,
+        };
         draftRef.current = next;
         setDraft(next);
         return;
@@ -796,12 +884,24 @@ export function CurveEventsOverlay() {
         return;
       }
       const last = currentDraft.points.at(-1);
-      // Freehand sampling is coarser than the pointer rate; the stroke is
-      // simplified afterwards and smaller samples keep undo snapshots light.
-      if (last && Math.hypot(point.x - last.x, point.y - last.y) < 4) {
+      const authored = draftPointFor(event, false);
+      if (!authored) {
         return;
       }
-      const next = { ...currentDraft, points: [...currentDraft.points, point] };
+      // Freehand sampling is coarser than the pointer rate; the stroke is
+      // simplified afterwards and smaller samples keep undo snapshots light.
+      if (
+        last &&
+        Math.hypot(authored.point.x - last.x, authored.point.y - last.y) < 4 &&
+        !authored.endpoint
+      ) {
+        return;
+      }
+      const next = {
+        ...currentDraft,
+        points: [...currentDraft.points, authored.point],
+        snapEnd: authored.endpoint,
+      };
       draftRef.current = next;
       setDraft(next);
       return;
@@ -922,7 +1022,18 @@ export function CurveEventsOverlay() {
     }
     const current = draftRef.current;
     if (current && current.kind !== "polyline" && current.kind !== "curve") {
-      finishDraft();
+      const authored = draftPointFor(event);
+      if (authored) {
+        const lastIndex = current.points.length - 1;
+        const next = {
+          ...current,
+          points: [...current.points.slice(0, lastIndex), authored.point],
+          snapEnd: authored.endpoint,
+        };
+        draftRef.current = next;
+        setDraft(next);
+      }
+      finishDraft(event.shiftKey);
       return;
     }
     dragCanvas.current = null;
@@ -931,10 +1042,18 @@ export function CurveEventsOverlay() {
   };
 
   /** Commit a polyline or curve draft on double-click. */
-  const onCanvasDoubleClick = () => {
+  const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLCanvasElement>) => {
     if (finishesOnDoubleClick(draftRef.current)) {
-      finishDraft();
+      finishDraft(event.shiftKey);
     }
+  };
+
+  /** Cancel an interrupted pointer gesture without committing its draft. */
+  const onCanvasPointerCancel = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    cancelGestures();
   };
 
   /** Clear hover and grid guides when the pointer leaves and no gesture is active. */
@@ -965,7 +1084,7 @@ export function CurveEventsOverlay() {
     setActiveHandle(null);
     setHoveredHandle(null);
     setHover(null);
-    updateCurvePreview({ selectedSegment: null, status: t(TOOL_HINTS[next]) });
+    updateCurvePreview({ selectedSegment: null, status: "" });
   };
 
   return (
@@ -1008,7 +1127,7 @@ export function CurveEventsOverlay() {
         onPointerDown={onCanvasPointerDown}
         onPointerMove={onCanvasPointerMove}
         onPointerUp={onCanvasPointerUp}
-        onPointerCancel={onCanvasPointerUp}
+        onPointerCancel={onCanvasPointerCancel}
         onPointerLeave={onCanvasPointerLeave}
         onDoubleClick={onCanvasDoubleClick}
       />

@@ -828,8 +828,6 @@ export default {
   "editorPanels.trajectory.overlayLabel": "Trajectory preview, L{index}",
 
   "editorPanels.curvePreview.title": "Curve trajectory generation",
-  "editorPanels.curvePreview.hint":
-    "Drag a shape onto the preview, then drag its nodes or handles.",
   "editorPanels.curvePreview.editMode": "Editing",
   "editorPanels.curvePreview.cutDensity": "Cut density",
   "editorPanels.curvePreview.cutInvalid": "Cut density must be an integer from 1 to 16.",
@@ -845,8 +843,6 @@ export default {
   "editorPanels.curvePreview.equationPath": "Equation curve",
   "editorPanels.curvePreview.equation.tStart": "t start",
   "editorPanels.curvePreview.equation.tEnd": "t end",
-  "editorPanels.curvePreview.equationHint":
-    "x(t) and y(t) are sampled live into the equation path. Invalid expressions keep the last valid path visible but block generation until they are fixed.",
   "editorPanels.curvePreview.equationInvalid":
     "The equation is invalid. The preview keeps the last valid path; fix the expressions before generating.",
   "editorPanels.curvePreview.equationModal.open": "Open this equation editor",
@@ -873,19 +869,6 @@ export default {
   "editorPanels.curvePreview.tool.connect": "Connect",
   "editorPanels.curvePreview.tool.subdivide": "Subdivide",
   "editorPanels.curvePreview.tool.reverse": "Reverse",
-  "editorPanels.curvePreview.hint.pencil":
-    "Draw a stroke; it will be fitted to editable Bezier nodes.",
-  "editorPanels.curvePreview.hint.line":
-    "Drag from the start point to the end point to create a straight line.",
-  "editorPanels.curvePreview.hint.polyline":
-    "Click points in order; double-click to finish the polyline.",
-  "editorPanels.curvePreview.hint.curve":
-    "Click points in order; double-click to finish the smooth curve.",
-  "editorPanels.curvePreview.hint.select":
-    "Drag a shape to move it, the dot above it to rotate it, or a node/handle to reshape it. Ctrl+Z undoes the last edit.",
-  "editorPanels.curvePreview.hint.connect":
-    "Click the first shape, then the second; the tail joins the head.",
-  "editorPanels.curvePreview.hint.subdivide": "Click a path segment to split it between two nodes.",
   "editorPanels.curvePreview.linePath": "Line",
   "editorPanels.curvePreview.polylinePath": "Polyline",
   "editorPanels.curvePreview.curvePath": "Curve",
@@ -944,13 +927,6 @@ export default {
   "editorPanels.curvePreview.authoring.error.line": "Select a judge line first.",
   "editorPanels.curvePreview.authoring.error.readonly": "This chart is read-only.",
   "editorPanels.curvePreview.target.label": "Target",
-  "editorPanels.curvePreview.target.auto": "Auto ({current})",
-  "editorPanels.curvePreview.target.autoOption": "Auto",
-  "editorPanels.curvePreview.target.lineOption": "Line {index}",
-  "editorPanels.curvePreview.target.noiseAll": "All noise areas (#all)",
-  "editorPanels.curvePreview.target.placeholder": "Auto ({current})",
-  "editorPanels.curvePreview.target.placeholderEmpty": "0, #0, #1-3",
-  "editorPanels.curvePreview.target.presetAria": "Choose target preset",
   "editorPanels.curvePreview.target.noiseSummary": "{count} noise areas · X / Y",
   "editorPanels.curvePreview.target.noiseSingleSummary": "{label} · X / Y",
   "editorPanels.curvePreview.target.invalid": "Enter a valid target, e.g. 0, #0, #1-3, #all.",

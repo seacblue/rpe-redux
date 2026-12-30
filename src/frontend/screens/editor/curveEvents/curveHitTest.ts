@@ -13,14 +13,18 @@ import {
   type OverlayView,
 } from "./drawOverlay.ts";
 import {
+  componentEndpoints,
   nearestPointOnSegment,
   type CurvePathComponent,
+  type CurvePathEndpoint,
   type CurvePathPoint,
 } from "./pathModel.ts";
 import { componentVisualBounds, segmentControlBounds } from "./pathBounds.ts";
 
 /** Pointer radius for nodes, control handles, and path strokes. */
 export const CURVE_HIT_RADIUS = 11;
+/** Screen-space radius within which a new stroke attaches to an open endpoint. */
+export const CURVE_ENDPOINT_SNAP_RADIUS = 18;
 /** The rotation handle has its own, slightly larger, screen radius. */
 const ROTATION_HIT_RADIUS = 12;
 /** Grabbable thickness of the selection frame, in screen pixels. */
@@ -49,6 +53,39 @@ interface HandleCandidate {
 
 function screenDistance(left: CurvePathPoint, right: CurvePathPoint): number {
   return Math.hypot(left.x - right.x, left.y - right.y);
+}
+
+/** Find the nearest open endpoint in the same screen-space units the user sees. */
+export function nearestCurveEndpoint(
+  components: readonly CurvePathComponent[],
+  target: CurvePathPoint,
+  view: OverlayView,
+  radius = CURVE_ENDPOINT_SNAP_RADIUS,
+): CurvePathEndpoint | null {
+  const cursor = overlayToScreen(view, target);
+  let found: CurvePathEndpoint | null = null;
+  let best = radius;
+  for (const component of components) {
+    if (component.closed) {
+      continue;
+    }
+    const endpoints = componentEndpoints(component);
+    if (!endpoints) {
+      continue;
+    }
+    for (const [index, endpoint] of endpoints.entries()) {
+      const distance = screenDistance(overlayToScreen(view, endpoint), cursor);
+      if (distance <= best) {
+        best = distance;
+        found = {
+          componentId: component.id,
+          atStart: index === 0,
+          point: endpoint,
+        };
+      }
+    }
+  }
+  return found;
 }
 
 /** Segment-level work counters for tests and pointer-latency diagnostics. */

@@ -17,12 +17,6 @@
   visibility: visible;
 }
 
-// Free camera supplies the shared camera transform and white frame; only its
-// floating dock belongs to the free-camera mode itself.
-.stage.curve-preview-active > .free-camera-layer {
-  display: none;
-}
-
 .curve-preview-layer {
   position: absolute;
   inset: 0;
@@ -56,10 +50,10 @@
   cursor: default;
 }
 
-/* Equation mode is a read-only preview; the inspector owns the inputs. */
+/* Equation mode is read-only for path authoring, but still owns camera gestures. */
 .curve-preview-layer[data-mode="equation"] .curve-preview-edit-canvas {
-  pointer-events: none;
-  cursor: default;
+  pointer-events: auto;
+  cursor: grab;
 }
 
 .curve-mode-toggle {
@@ -170,18 +164,6 @@
 
 .curve-inspector .curve-status:empty {
   display: none;
-}
-
-.curve-target-control {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(84px, 34%);
-  gap: var(--space-1);
-  width: 100%;
-  min-width: 0;
-}
-
-.curve-target-control > .redux-select-shell {
-  min-width: 0;
 }
 
 .curve-inspector .curve-target-note.is-invalid {

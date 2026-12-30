@@ -674,6 +674,25 @@ function drawDraft(
   context.restore();
 }
 
+/** Mark the endpoint currently receiving an automatic drawing snap. */
+function drawEndpointSnap(
+  context: CanvasRenderingContext2D,
+  view: OverlayView,
+  point: CurvePathPoint,
+  colors: Pick<CurveColors, "highlight">,
+): void {
+  const screen = overlayToScreen(view, point);
+  context.save();
+  context.globalAlpha = 0.9;
+  context.strokeStyle = colors.highlight;
+  context.lineWidth = 2;
+  context.setLineDash([4, 3]);
+  context.beginPath();
+  context.arc(screen.x, screen.y, 9, 0, Math.PI * 2);
+  context.stroke();
+  context.restore();
+}
+
 /** Repaint the whole overlay: grid, paths, handles, frame, draft, and marker. */
 export function drawCurveOverlay(
   canvas: HTMLCanvasElement,
@@ -686,6 +705,8 @@ export function drawCurveOverlay(
     hover?: { componentId: string; segmentIndex: number | null } | null;
     connectFirstId?: string | null;
     draft?: OverlayDraft | null;
+    /** Endpoint currently captured by a drawing gesture, if any. */
+    endpointSnap?: CurvePathPoint | null;
     gridDistance?: number | null;
     /** Pointer position in chart coordinates; highlights the nearest grid lines. */
     gridHover?: CurvePathPoint | null;
@@ -739,6 +760,9 @@ export function drawCurveOverlay(
   }
   if (options.draft) {
     drawDraft(context, view, options.draft, colors);
+  }
+  if (options.endpointSnap) {
+    drawEndpointSnap(context, view, options.endpointSnap, colors);
   }
   if (options.previewPoint) {
     drawPreviewMarker(context, view, options.previewPoint, colors);

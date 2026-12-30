@@ -66,7 +66,7 @@ export function CanvasStage() {
       <LineInfoOverlay />
       <TrajectoryOverlay />
       <CurveEventsOverlay />
-      <FreeCameraOverlay allowDragging={!samplingActive && !noiseTransformActive} />
+      <FreeCameraOverlay />
       <SamplingOverlay />
       <NoiseTransformOverlay />
       <OverlapMenuHost />

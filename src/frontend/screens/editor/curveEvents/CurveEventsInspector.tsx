@@ -2,8 +2,9 @@
  * Inspector control surface for curve trajectory generation.
  *
  * Keeps a single top mode bar (`Draw | Equation`) and one compact target row
- * below it that follows the active judge line or noise selection automatically
- * while accepting explicit `0`, `#0`, `#1-3`, or `#all` expressions. Native
+ * below it that accepts explicit `0`, `#0`, `#1-3`, or `#all` expressions. An
+ * empty expression retains the resolver's existing current-target fallback.
+ * Native
  * noise targets write 2D `moveXEvents`/`moveYEvents` only and show a single
  * read-only visibility note whenever the range falls outside a target area's
  * lifetime or active intervals.
@@ -17,7 +18,6 @@ import { FieldReset } from "../../../../design/components/field/FieldReset.tsx";
 import { Input } from "../../../../design/components/input/Input.tsx";
 import { Segmented } from "../../../../design/components/segmented/Segmented.tsx";
 import { SectionHeading } from "../../../../design/components/section/Section.tsx";
-import { Select } from "../../../../design/components/select/Select.tsx";
 import { Slider } from "../../../../design/components/slider/Slider.tsx";
 import { reportValidationIssues } from "../../../../design/patterns/validationFeedback.ts";
 import {
@@ -42,7 +42,6 @@ import {
   editorMultiLineActive,
   editorMultiLineMode,
   editorMultiLineNoiseIndices,
-  editorNoiseOptions,
 } from "../../../../core/edit/state/publishedValues.ts";
 import { errorMessage } from "../../../../core/utils/errors.ts";
 import { EquationEditor } from "./EquationEditor.tsx";
@@ -64,15 +63,11 @@ import {
   type CurveEditMode,
 } from "./store.ts";
 import { FooterActions, FooterBar } from "../../../../design/components/footer/FooterBar.tsx";
-import { formatCurveAutoTargetLabel } from "./target.ts";
 
 const MODE_OPTIONS = [
   { value: "draw", label: "editorPanels.curvePreview.mode.draw" },
   { value: "equation", label: "editorPanels.curvePreview.mode.equation" },
 ] as const;
-
-const PRESET_AUTO = "__auto__";
-const PRESET_CUSTOM = "__custom__";
 
 /** Format one localized message for an invalid explicit curve target. */
 function targetInvalidMessage(target: Extract<ResolvedCurveTarget, { kind: "invalid" }>): string {
@@ -105,11 +100,6 @@ export function CurveEventsInspector() {
     curvePreviewState.get,
   );
   const publishedLine = useSyncExternalStore(editorLine.subscribe, editorLine.get, editorLine.get);
-  const noiseOptions = useSyncExternalStore(
-    editorNoiseOptions.subscribe,
-    editorNoiseOptions.get,
-    editorNoiseOptions.get,
-  );
   useSyncExternalStore(
     editorMultiLineMode.subscribe,
     editorMultiLineMode.get,
@@ -166,26 +156,6 @@ export function CurveEventsInspector() {
   // active noise-area selection; the subscriptions above repaint when it changes.
   const effectiveNoiseMode = session?.noiseMode ?? "none";
 
-  const autoTarget = useMemo<ResolvedCurveTarget | null>(() => {
-    if (!chartSnapshot) {
-      return null;
-    }
-    return resolveCurveTarget({
-      chart: chartSnapshot.chart,
-      expression: "",
-      activeLineIndex,
-      noiseMode: effectiveNoiseMode,
-      selectedNoiseIndex,
-      multiLineNoiseIndices,
-    });
-  }, [
-    activeLineIndex,
-    chartSnapshot,
-    effectiveNoiseMode,
-    multiLineNoiseIndices,
-    selectedNoiseIndex,
-  ]);
-
   const resolvedTarget = useMemo<ResolvedCurveTarget | null>(() => {
     if (!chartSnapshot) {
       return null;
@@ -211,34 +181,6 @@ export function CurveEventsInspector() {
   const targetInvalid = resolvedTarget?.kind === "invalid";
   const targetExplicitInvalid = targetInvalid && resolvedTarget.source === "explicit";
   const targetError = targetInvalid ? targetInvalidMessage(resolvedTarget) : "";
-
-  const autoLabel = useMemo(() => {
-    if (!chartSnapshot || !autoTarget) {
-      return "";
-    }
-    return formatCurveAutoTargetLabel(chartSnapshot.chart, autoTarget);
-  }, [autoTarget, chartSnapshot]);
-
-  const presetValue = useMemo(() => {
-    const trimmed = state.targetExpression.trim();
-    if (!trimmed) {
-      return PRESET_AUTO;
-    }
-    if (trimmed === String(activeLineIndex)) {
-      return `line:${activeLineIndex}`;
-    }
-    if (trimmed.toLowerCase() === "#all" && noiseOptions.length > 0) {
-      return "#all";
-    }
-    const singleNoise = /^#(\d+)$/.exec(trimmed);
-    if (singleNoise) {
-      const idx = Number(singleNoise[1]);
-      if (noiseOptions.some((entry) => entry.index === idx)) {
-        return `#${idx}`;
-      }
-    }
-    return PRESET_CUSTOM;
-  }, [activeLineIndex, noiseOptions, state.targetExpression]);
 
   const noiseVisibility = useMemo(() => {
     if (!chartSnapshot || resolvedTarget?.kind !== "noise") {
@@ -385,10 +327,7 @@ export function CurveEventsInspector() {
     cancelCurveGestures();
     updateCurvePreview({
       editMode: mode,
-      status:
-        mode === "draw"
-          ? t("editorPanels.curvePreview.hint.select")
-          : t("editorPanels.curvePreview.equationHint"),
+      status: "",
     });
     flushCurveDraft();
   };
@@ -396,22 +335,6 @@ export function CurveEventsInspector() {
   /** Patch an equation field and resample its draft path. */
   const updateEquation = (patch: Partial<Omit<typeof state.equation, "component">>) => {
     updateCurveEquation(patch);
-  };
-
-  /** Apply a quick dropdown choice onto the target expression input. */
-  const applyTargetPreset = (value: string) => {
-    if (value === PRESET_AUTO) {
-      updateCurvePreview({ targetExpression: "" });
-      return;
-    }
-    if (value === PRESET_CUSTOM) {
-      return;
-    }
-    if (value.startsWith("line:")) {
-      updateCurvePreview({ targetExpression: value.slice("line:".length) });
-      return;
-    }
-    updateCurvePreview({ targetExpression: value });
   };
 
   /** Validate target, range, and settings, then commit the active path as events. */
@@ -562,8 +485,6 @@ export function CurveEventsInspector() {
     }
   };
 
-  const fallbackNoiseWord = t("editorPanels.noiseArea.groupTitle");
-
   return (
     <>
       <div
@@ -593,49 +514,16 @@ export function CurveEventsInspector() {
             density="compact"
             label={t("editorPanels.curvePreview.target.label")}
             control={(id) => (
-              <div className="curve-target-control">
-                <Input
-                  id={id}
-                  className="curve-target"
-                  type="text"
-                  value={state.targetExpression}
-                  aria-invalid={targetExplicitInvalid || undefined}
-                  placeholder={
-                    autoLabel
-                      ? t("editorPanels.curvePreview.target.placeholder", { current: autoLabel })
-                      : t("editorPanels.curvePreview.target.placeholderEmpty")
-                  }
-                  onChange={(event) =>
-                    updateCurvePreview({ targetExpression: event.currentTarget.value })
-                  }
-                />
-                <Select
-                  className="curve-target-preset"
-                  aria-label={t("editorPanels.curvePreview.target.presetAria")}
-                  value={presetValue}
-                  onChange={(event) => applyTargetPreset(event.currentTarget.value)}
-                >
-                  <option value={PRESET_AUTO}>
-                    {t("editorPanels.curvePreview.target.autoOption")}
-                  </option>
-                  <option value={`line:${activeLineIndex}`}>
-                    {t("editorPanels.curvePreview.target.lineOption", { index: activeLineIndex })}
-                  </option>
-                  {noiseOptions.length > 0 && (
-                    <option value="#all">{t("editorPanels.curvePreview.target.noiseAll")}</option>
-                  )}
-                  {noiseOptions.map((option) => (
-                    <option key={option.key} value={`#${option.index}`}>
-                      {formatNoiseAreaLabel(chart?.blockAreaList?.[option.index], option.index, {
-                        fallbackName: fallbackNoiseWord,
-                      })}
-                    </option>
-                  ))}
-                  {presetValue === PRESET_CUSTOM && (
-                    <option value={PRESET_CUSTOM}>{state.targetExpression.trim()}</option>
-                  )}
-                </Select>
-              </div>
+              <Input
+                id={id}
+                className="curve-target"
+                type="text"
+                value={state.targetExpression}
+                aria-invalid={targetExplicitInvalid || undefined}
+                onChange={(event) =>
+                  updateCurvePreview({ targetExpression: event.currentTarget.value })
+                }
+              />
             )}
           />
           {targetSummary ? (
@@ -824,7 +712,6 @@ export function CurveEventsInspector() {
                 />
               )}
             />
-            <p className="hint">{t("editorPanels.curvePreview.equationHint")}</p>
           </section>
         )}
         <section className="curve-inspector-section">
