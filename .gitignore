@@ -19,6 +19,8 @@ node_modules/
 Thumbs.db
 *.zip
 *.pez
+# Keep the generated smoke package used by the packaged desktop fixture suite.
+!src/test/fixtures/smoke.pez
 
 # Local runtime data belongs to the machine, never to the repository.
 redux.db*
