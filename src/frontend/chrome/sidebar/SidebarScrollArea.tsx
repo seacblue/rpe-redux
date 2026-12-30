@@ -1,20 +1,16 @@
 /**
  * Vertical overflow treatment for the compact sidebar rail.
  *
- * The rail hides its scrollbar and exposes no thumb of its own. The two chevron
- * affordances mirror the toolbar: they fade the content edge and step the rail
- * smoothly only when content is hidden above or below the viewport. They are
- * portaled to the outer sidebar so their bounds and edge fades span the rail
- * itself rather than its padded scroll viewport.
+ * The rail hides its scrollbar and exposes no thumb or scroll controls of its
+ * own. While content is hidden above or below the viewport, the rail only fades
+ * the corresponding content edge; normal wheel, trackpad, touch, and keyboard
+ * scrolling remain the interaction.
  */
 import { useCallback, useEffect, useState, type ReactNode, type RefObject } from "react";
-import { createPortal } from "react-dom";
-import { IconButton } from "../../../design/components/button/IconButton.tsx";
-import { useTranslation } from "../../../i18n/react.ts";
 import { bindSmoothWheelScroll } from "../smoothWheelScroll.ts";
 
 /** Overflow state measured against the live sidebar scroll box. */
-export interface SidebarOverflowState {
+interface SidebarOverflowState {
   readonly canScrollStart: boolean;
   readonly canScrollEnd: boolean;
 }
@@ -22,8 +18,6 @@ export interface SidebarOverflowState {
 interface SidebarScrollAreaProps {
   /** The scrollable `.sidebar-content` element nested inside this area. */
   readonly contentRef: RefObject<HTMLDivElement | null>;
-  /** The outer sidebar that owns the full-bleed chevron controls. */
-  readonly overlayHost: HTMLElement | null;
   readonly children: ReactNode;
 }
 
@@ -36,13 +30,12 @@ function readSidebarOverflowState(element: HTMLElement): SidebarOverflowState {
 }
 
 /**
- * Wrap the rail's scroll box with its top and bottom chevron affordances.
+ * Wrap the rail's scroll box and expose its vertical overflow for edge fades.
  *
  * The edge fade belongs to `.sidebar-content` via the data attributes, so the
  * control never paints over a row that is still fully in view.
  */
-export function SidebarScrollArea({ contentRef, overlayHost, children }: SidebarScrollAreaProps) {
-  const { t } = useTranslation();
+export function SidebarScrollArea({ contentRef, children }: SidebarScrollAreaProps) {
   const [overflow, setOverflow] = useState<SidebarOverflowState>({
     canScrollStart: false,
     canScrollEnd: false,
@@ -95,53 +88,13 @@ export function SidebarScrollArea({ contentRef, overlayHost, children }: Sidebar
     };
   }, [contentRef, measure]);
 
-  const step = (direction: -1 | 1) => {
-    const content = contentRef.current;
-    if (!content) {
-      return;
-    }
-    content.scrollBy({
-      top: direction * Math.max(160, content.clientHeight * 0.75),
-      behavior: "smooth",
-    });
-  };
-
   return (
-    <>
-      <div
-        className="sidebar-scroll-area"
-        data-sidebar-scroll-start={overflow.canScrollStart ? "true" : "false"}
-        data-sidebar-scroll-end={overflow.canScrollEnd ? "true" : "false"}
-      >
-        {children}
-      </div>
-      {overlayHost
-        ? createPortal(
-            <>
-              <IconButton
-                className={`redux-sidebar-scroll-affordance is-start${overflow.canScrollStart ? " is-visible" : ""}`}
-                icon="chevronUp"
-                size={28}
-                label={t("chrome.sidebar.scrollStart")}
-                tooltip={false}
-                disabled={!overflow.canScrollStart}
-                tabIndex={overflow.canScrollStart ? 0 : -1}
-                onClick={() => step(-1)}
-              />
-              <IconButton
-                className={`redux-sidebar-scroll-affordance is-end${overflow.canScrollEnd ? " is-visible" : ""}`}
-                icon="chevronDown"
-                size={28}
-                label={t("chrome.sidebar.scrollEnd")}
-                tooltip={false}
-                disabled={!overflow.canScrollEnd}
-                tabIndex={overflow.canScrollEnd ? 0 : -1}
-                onClick={() => step(1)}
-              />
-            </>,
-            overlayHost,
-          )
-        : null}
-    </>
+    <div
+      className="sidebar-scroll-area"
+      data-sidebar-scroll-start={overflow.canScrollStart ? "true" : "false"}
+      data-sidebar-scroll-end={overflow.canScrollEnd ? "true" : "false"}
+    >
+      {children}
+    </div>
   );
 }

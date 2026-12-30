@@ -602,7 +602,7 @@ export function ToastHost({ className }: { className?: string }) {
           {item.closable && (
             <IconButton
               icon="close"
-              size="small"
+              size="md"
               className="toast-close"
               label={t("common.action.close")}
               onClick={(event) => {

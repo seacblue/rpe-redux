@@ -399,31 +399,14 @@ export function SidebarTopBarNav({
             entry.kind === "item" && !layout.visible?.has(entry.id),
         )
       : [];
-  const scrollBy = (direction: -1 | 1) => {
-    const list = contentRef.current;
-    if (!list) {
-      return;
-    }
-    list.scrollBy({
-      left: direction * Math.max(160, list.clientWidth * 0.75),
-      behavior: "smooth",
-    });
-  };
-
   return (
-    <div ref={navRef} className="surface-topbar-nav" data-surface-overflow={surface.overflow}>
-      {scrollMode && (
-        <IconButton
-          className={`surface-topbar-scroll is-start${scroll.start ? " is-visible" : ""}`}
-          icon="chevronLeft"
-          size={24}
-          label={t("chrome.sidebar.scrollLeft")}
-          tooltip={false}
-          disabled={!scroll.start}
-          tabIndex={scroll.start ? 0 : -1}
-          onClick={() => scrollBy(-1)}
-        />
-      )}
+    <div
+      ref={navRef}
+      className="surface-topbar-nav"
+      data-surface-overflow={surface.overflow}
+      data-topbar-scroll-start={scrollMode && scroll.start ? "true" : "false"}
+      data-topbar-scroll-end={scrollMode && scroll.end ? "true" : "false"}
+    >
       <div
         ref={contentRef}
         className="sidebar-content surface-topbar-list"
@@ -462,18 +445,6 @@ export function SidebarTopBarNav({
             onClick={() => setMenuOpen((current) => !current)}
           />
         </div>
-      )}
-      {scrollMode && (
-        <IconButton
-          className={`surface-topbar-scroll is-end${scroll.end ? " is-visible" : ""}`}
-          icon="chevronRight"
-          size={24}
-          label={t("chrome.sidebar.scrollRight")}
-          tooltip={false}
-          disabled={!scroll.end}
-          tabIndex={scroll.end ? 0 : -1}
-          onClick={() => scrollBy(1)}
-        />
       )}
       {!scrollMode &&
         menuVisible &&
