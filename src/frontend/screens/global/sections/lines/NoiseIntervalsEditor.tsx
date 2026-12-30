@@ -1,8 +1,8 @@
 /**
  * Active-interval editor for a selected native noise area (`blockAreaList`).
  *
- * Manages adding, duplicating, deleting, batch-repeating, and editing the
- * start/end beats and ready-flash duration of each `BlockAreaInterval`. Every
+ * Manages adding, batch-repeating, and editing the start/end beats and
+ * ready-flash duration of each `BlockAreaInterval`. Every
  * mutation flows through `core/edit/noise/blockAreaEdits.ts` as an atomic undo
  * step, leaving unrelated area fields and extra interval properties intact.
  */
@@ -19,13 +19,10 @@ import { TempoMap } from "../../../../../core/global/chart/timing/tempo.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
 import {
   addActiveInterval,
-  duplicateActiveInterval,
-  removeActiveInterval,
   repeatActiveInterval,
   updateActiveInterval,
 } from "../../../../../core/edit/noise/blockAreaEdits.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
-import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
@@ -109,32 +106,6 @@ export function NoiseIntervalsEditor({
     });
     if (!result.ok && result.error) {
       notify(result.error, "warning");
-    }
-  };
-
-  const handleDuplicate = (index: number): void => {
-    const result = duplicateActiveInterval(session, areaKey, index, {
-      label: t("editorPanels.noiseArea.undo.intervals"),
-    });
-    if (!result.ok && result.error) {
-      notify(result.error, "warning");
-    }
-  };
-
-  const handleRemove = (index: number): void => {
-    const result = removeActiveInterval(session, areaKey, index, {
-      label: t("editorPanels.noiseArea.undo.intervals"),
-    });
-    if (!result.ok) {
-      if (result.error) {
-        notify(result.error, "warning");
-      }
-      return;
-    }
-    if (selectedIndex === index) {
-      setSelection(null);
-    } else if (selectedIndex !== null && index < selectedIndex) {
-      setSelection({ areaKey, index: selectedIndex - 1 });
     }
   };
 
@@ -327,21 +298,6 @@ export function NoiseIntervalsEditor({
                       );
                     }}
                   />
-                  <div className="noise-interval-actions">
-                    <IconButton
-                      icon="copy"
-                      size="small"
-                      label={t("editorPanels.noiseArea.intervals.duplicate")}
-                      onClick={() => handleDuplicate(index)}
-                    />
-                    <IconButton
-                      icon="trash"
-                      size="small"
-                      className="noise-interval-delete"
-                      label={t("editorPanels.noiseArea.intervals.delete")}
-                      onClick={() => handleRemove(index)}
-                    />
-                  </div>
                 </div>
                 <FieldRows className="noise-interval-fields">
                   <FieldRow

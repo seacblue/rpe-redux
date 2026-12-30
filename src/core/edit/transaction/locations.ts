@@ -413,6 +413,13 @@ export function collectChartObjectIds(chart: Chart): Set<ChartObjectId> {
       }
     }
   }
+  if (Array.isArray(chart.mediaElementList)) {
+    for (const element of chart.mediaElementList) {
+      if (isRecord(element)) {
+        add(element.id);
+      }
+    }
+  }
   return ids;
 }
 

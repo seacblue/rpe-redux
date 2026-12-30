@@ -186,7 +186,7 @@ export default {
 
   "chrome.pane.notes": "音符编辑",
   "chrome.pane.events": "事件编辑",
-  "chrome.pane.lines": "判定线",
+  "chrome.pane.lines": "谱面元素",
   "chrome.pane.metadata": "谱面信息",
   "chrome.pane.bpm": "时值",
   "chrome.pane.assets": "素材库",

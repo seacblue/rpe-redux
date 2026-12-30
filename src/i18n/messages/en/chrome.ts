@@ -202,7 +202,7 @@ export default {
 
   "chrome.pane.notes": "Note editing",
   "chrome.pane.events": "Event editing",
-  "chrome.pane.lines": "Judge line",
+  "chrome.pane.lines": "Chart elements",
   "chrome.pane.metadata": "Chart information",
   "chrome.pane.bpm": "Timing",
   "chrome.pane.assets": "Asset project",

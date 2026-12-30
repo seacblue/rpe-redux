@@ -17,8 +17,8 @@
  * is only a set of lines; it does not enable multi-line timeline editing. That
  * switch stays in the multi-line inspector.
  */
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { LinePanelView } from "./LinePanel.tsx";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { LinePanelView, type ChartElementKind } from "./LinePanel.tsx";
 import type { LineInspectorView } from "./LinePanel.tsx";
 import { useEditorRuntimeValue } from "../../../editor/workspace/runtime/composition/EditorRuntime.tsx";
 import type { LinePanelSnapshot } from "./model.ts";
@@ -40,6 +40,7 @@ import {
 } from "../../../../../core/edit/noise/blockAreaSelection.ts";
 import { viewControls } from "../../../editor/workspace/runtime/commands/viewControls.ts";
 import type { GlobalView } from "../../globalView.ts";
+import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 
 const EMPTY_SELECTION: readonly number[] = Object.freeze([]);
 const EMPTY_ID_SELECTION: ReadonlySet<string> = Object.freeze(new Set<string>());
@@ -76,16 +77,27 @@ function useSharedBlockAreaSelection(): string | null {
 
 /** Mounts the line list/detail page for the current snapshot and keeps the toolbar selection in sync. */
 export function LinesPanel() {
+  const activeInspector = useEditorRuntimeValue((runtime) => runtime.ui.activeInspector, "");
+  const previousActiveInspector = useRef(activeInspector);
   const linePanel = useEditorRuntimeValue(
     (runtime) => runtime.ui.linePanel,
     null as LinePanelSnapshot | null,
   );
   const [lineView, setLineView] = useState<LineInspectorView>("lines");
+  const [elementKind, setElementKind] = useState<ChartElementKind>("judgeLines");
+  const [selectedMediaElementId, setSelectedMediaElementId] = useState<ChartObjectId | null>(null);
   const layout: GlobalView = "list";
   const [collapsedLineGroups, setCollapsedLineGroups] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
   const [noiseGroupFolded, setNoiseGroupFolded] = useState(false);
+  useEffect(() => {
+    const previous = previousActiveInspector.current;
+    previousActiveInspector.current = activeInspector;
+    if (activeInspector === "lines" && previous !== "lines") {
+      setLineView("lines");
+    }
+  }, [activeInspector]);
   const chart = linePanel?.props.session.chart;
   const lineIndex = linePanel?.props.session.lineIndex ?? 0;
   const lines = chart?.judgeLineList ?? [];
@@ -187,6 +199,17 @@ export function LinesPanel() {
     setNoiseGroupFolded((previous) => !previous);
   };
 
+  const changeElementKind = (kind: ChartElementKind) => {
+    setElementKind(kind);
+    setLineView("lines");
+    if (kind !== "mediaElements") {
+      setSelectedMediaElementId(null);
+    }
+    if (kind !== "noiseAreas") {
+      clearBlockAreaSelection();
+    }
+  };
+
   if (!linePanel) {
     return null;
   }
@@ -217,6 +240,10 @@ export function LinesPanel() {
       onSelectBlockArea={selectNoiseArea}
       lineView={lineView}
       onLineViewChange={setLineView}
+      elementKind={elementKind}
+      onElementKindChange={changeElementKind}
+      selectedMediaElementId={selectedMediaElementId}
+      onSelectMediaElement={setSelectedMediaElementId}
       treeLayout={layout}
     />
   );

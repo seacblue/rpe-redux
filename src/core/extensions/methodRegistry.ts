@@ -148,6 +148,8 @@ const HANDLE_METHODS = {
     ["event", "chart.read", "read", false],
     ["blockAreas", "chart.read", "read", false],
     ["blockArea", "chart.read", "read", false],
+    ["mediaElements", "chart.read", "read", false],
+    ["mediaElement", "chart.read", "read", false],
   ],
   beats: [
     ["add", "chart.read", "read", false],

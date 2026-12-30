@@ -22,6 +22,7 @@
   --chrome-progress-inset: var(--space-2);
   --chrome-progress-column: calc(var(--chrome-progress-width) + 2 * var(--chrome-progress-inset));
   --tool-gap: var(--theme-toolbar-gap, var(--space-1));
+  --toolbar-leading-space: var(--space-3);
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--chrome-progress-column);
@@ -171,6 +172,9 @@
 .redux-toolbar-line {
   display: flex;
   align-items: center;
+  // Toolbar labels and values use the shared body role, matching the extension
+  // picker value, while shared hit boxes stay at their authored control height.
+  font-size: var(--type-body);
   // Both rows share one gap and one quarter-cell divider rail. The line picker
   // compensates for the three extra gaps inside the four-button stage cluster,
   // so the next divider still lands on the same column.
@@ -190,6 +194,10 @@
   contain: layout style;
 }
 
+.redux-app-root .redux-toolbar-line :is(button, input, select, textarea) {
+  font-size: var(--type-body);
+}
+
 // The shared focus ring sits outside a control by design. Give the horizontal
 // top toolbar row a small breathing room around its clipping box so that ring is
 // complete on both edges while horizontal scrolling remains owned by the row.
@@ -202,6 +210,20 @@
 .redux-toolbar-line::-webkit-scrollbar {
   width: 0;
   height: 0;
+}
+
+// The leading inset belongs to the scroll rail rather than the fixed frame:
+// it is visible at the resting position and can move off the left edge with
+// the first control. A pseudo-element keeps it out of toolbar layout editing
+// and action measurements while still contributing to the scrollable content.
+.redux-toolbar-line::before {
+  content: "";
+  display: block;
+  flex: 0 0 var(--toolbar-leading-space);
+  width: var(--toolbar-leading-space);
+  min-width: var(--toolbar-leading-space);
+  height: 1px;
+  pointer-events: none;
 }
 
 // Shorter rows get an invisible trailing flex item so both rows keep the same

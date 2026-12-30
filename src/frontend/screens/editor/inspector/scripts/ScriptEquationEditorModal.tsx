@@ -630,7 +630,7 @@ export function ScriptEquationEditorPopup({
                         <span
                           className={`reduxScriptExpressionCompletionIcon is-${candidate.kind}`}
                           role="img"
-                          title={t(meta.labelKey as never)}
+                          data-tip-title={t(meta.labelKey as never)}
                           aria-label={t(meta.labelKey as never)}
                         >
                           <Icon name={meta.icon} size={12} />

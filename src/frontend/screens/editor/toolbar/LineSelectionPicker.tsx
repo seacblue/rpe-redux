@@ -528,7 +528,7 @@ export function LineSelectionPicker({
       <IconButton
         ref={button}
         icon="chevronDown"
-        size={14}
+        size={20}
         variant="plain"
         className="line-picker-toggle"
         label={t("chrome.toolbar.lineSelection")}

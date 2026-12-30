@@ -359,7 +359,6 @@ export function BeatField({
       autoComplete="off"
       autoFocus={index === 0 && autoFocus}
       value={draft[index]}
-      title={draft[index]}
       disabled={disabled}
       aria-label={label}
       aria-invalid={invalid || undefined}

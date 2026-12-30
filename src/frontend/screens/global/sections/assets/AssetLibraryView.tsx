@@ -446,11 +446,7 @@ export function AssetLibraryView({
           </div>
         </div>
       )}
-      <FooterBar variant="compact" className="asset-tree-footer">
-        <Button type="button" variant="solid" block onClick={onAdd}>
-          <Icon name="plus" size={14} />
-          <span className="redux-button-label">{t("editorPanels.assetLibrary.addImages")}</span>
-        </Button>
+      <FooterBar className="asset-tree-footer">
         <FooterActions className="asset-tree-footer-actions">
           <Button type="button" variant="outlined" onClick={() => onCreateFolder()}>
             <Icon name="plus" size={14} />
@@ -476,6 +472,10 @@ export function AssetLibraryView({
               <span className="redux-button-label">{deleteLabel}</span>
             </Button>
           )}
+          <Button type="button" variant="solid" onClick={onAdd}>
+            <Icon name="plus" size={14} />
+            <span className="redux-button-label">{t("editorPanels.assetLibrary.addImages")}</span>
+          </Button>
         </FooterActions>
       </FooterBar>
     </div>

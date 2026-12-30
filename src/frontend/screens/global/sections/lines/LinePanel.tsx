@@ -47,16 +47,24 @@ import { LineTypeSection } from "./LineTypeSection.tsx";
 import { LinePanelDetailHeader } from "./LinePanelDetailHeader.tsx";
 import { lineTreeKey } from "./lineTreeModel.ts";
 import type { GlobalView } from "../../globalView.ts";
-import { InspectorPage } from "../../../../chrome/inspectorPage/InspectorPage.tsx";
 import { createLineResets } from "./linePanelResets.tsx";
 import {
   blockAreaSelectionKey,
   resolveBlockAreaIndex,
 } from "../../../../../core/edit/noise/blockAreaSelection.ts";
 import { NoiseAreaInspector } from "./NoiseAreaInspector.tsx";
+import { NoiseAreaSection } from "./NoiseAreaSection.tsx";
+import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import type { MediaElement } from "../../../../../core/global/chart/media/mediaElement.ts";
+import type { MediaElementPatch } from "../../../../../core/edit/media/mediaElementEdits.ts";
+import { MediaElementInspector } from "./MediaElementInspector.tsx";
+import { MediaElementSection } from "./MediaElementSection.tsx";
+import { LinePanelElementLayout } from "./LinePanelElementLayout.tsx";
 
 /** The two mutually exclusive faces of the line inspector. */
 export type LineInspectorView = "lines" | "properties";
+/** The three top-level chart element collections shown in this panel. */
+export type ChartElementKind = "judgeLines" | "noiseAreas" | "mediaElements";
 
 /** Callbacks and data supplied by the line-panel controller. */
 export interface LinePanelProps {
@@ -72,6 +80,8 @@ export interface LinePanelProps {
   /** Renames one folder; false reports a rejected name so the field can roll back. */
   onRenameGroup(group: number, name: string): boolean;
   onAddTexture(): Promise<string[]>;
+  onCreateMediaElement(): void;
+  onUpdateMediaElement(id: ChartObjectId, patch: MediaElementPatch): void;
   notify(message: string, kind?: string): void;
 }
 
@@ -94,6 +104,10 @@ export interface LinePanelViewProps extends LinePanelProps {
   onSelectBlockArea?(areaKey: string): void;
   lineView: LineInspectorView;
   onLineViewChange(view: LineInspectorView): void;
+  elementKind: ChartElementKind;
+  onElementKindChange(kind: ChartElementKind): void;
+  selectedMediaElementId: ChartObjectId | null;
+  onSelectMediaElement(id: ChartObjectId): void;
   treeLayout: GlobalView;
 }
 
@@ -148,8 +162,13 @@ export function LinePanelView({
   onSetTexture,
   onRenameGroup,
   onAddTexture,
+  onUpdateMediaElement,
   snapshotRevision,
   notify,
+  elementKind,
+  onElementKindChange,
+  selectedMediaElementId,
+  onSelectMediaElement,
 }: LinePanelViewProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const textureId = useId();
@@ -174,7 +193,6 @@ export function LinePanelView({
   // Line groups are part of the standard line model and stay visible.
   const showGroups = true;
   const selectedLine = session.line;
-
   const selectedIndices = lines.flatMap((unused, index) =>
     selectedLineIds.has(lineTreeKey(lines, index)) ? [index] : [],
   );
@@ -198,22 +216,28 @@ export function LinePanelView({
     selectedBlockArea && selectedBlockAreaIndex >= 0
       ? blockAreaSelectionKey(selectedBlockArea, selectedBlockAreaIndex)
       : null;
+  const mediaElements = chart.mediaElementList ?? [];
+  const selectedMediaElement = selectedMediaElementId
+    ? mediaElements.find((element) => element.id === selectedMediaElementId)
+    : undefined;
   const detailTitle =
-    selectedBlockArea && activeBlockAreaKey !== null
-      ? t("editorPanels.linePanel.detailNoiseTitle", {
-          index: selectedBlockAreaIndex,
-        })
-      : folderGroup !== null
-        ? t("editorPanels.linePanel.detailFolderTitle", { name: folderLabel })
-        : singleIndex !== null
-          ? t("editorPanels.linePanel.detailLineTitle", {
-              index: singleIndex,
-            })
-          : multi
-            ? t("editorPanels.linePanel.detailSelectionTitle", {
-                indices: fallbackSelection.join(", "),
+    elementKind === "mediaElements" && selectedMediaElement
+      ? t("editorPanels.mediaElement.inspectorTitle")
+      : selectedBlockArea && activeBlockAreaKey !== null
+        ? t("editorPanels.linePanel.detailNoiseTitle", {
+            index: selectedBlockAreaIndex,
+          })
+        : folderGroup !== null
+          ? t("editorPanels.linePanel.detailFolderTitle", { name: folderLabel })
+          : singleIndex !== null
+            ? t("editorPanels.linePanel.detailLineTitle", {
+                index: singleIndex,
               })
-            : t("editorPanels.linePanel.title");
+            : multi
+              ? t("editorPanels.linePanel.detailSelectionTitle", {
+                  indices: fallbackSelection.join(", "),
+                })
+              : t("editorPanels.linePanel.title");
   // A mixed control is null; the form renders it as an empty numeric field or a
   // disabled "Mixed" option. Only the field that actually changed is committed.
   const sharedGroup = sharedValue(selectedLines.map((line) => lineGroupIndex(line)));
@@ -283,7 +307,6 @@ export function LinePanelView({
     onSetTexture(name, selection);
   };
   const resets = createLineResets(onResetField, onSetTexture, selection);
-
   /** Renders the editable property fields for the current selection. */
   const renderLineProperties = () => {
     if (!selectedLine) {
@@ -530,7 +553,6 @@ export function LinePanelView({
       </div>
     );
   };
-
   /** Renders group assignment and parent-line controls. */
   const renderCombination = () => {
     if (!selectedLine) {
@@ -653,6 +675,7 @@ export function LinePanelView({
       selectedBlockAreaKey={activeBlockAreaKey}
       collapsedGroups={collapsedLineGroups}
       noiseGroupFolded={noiseGroupFolded}
+      showNoiseAreas={elementKind === "judgeLines"}
       onToggleGroup={onToggleLineGroup}
       onToggleNoiseGroup={onToggleNoiseGroup}
       scrollTopRef={scrollTopRef}
@@ -666,8 +689,57 @@ export function LinePanelView({
       onNotify={notify}
     />
   );
+  const noiseTreeFace = (
+    <div className="line-element-tree line-element-tree--noise">
+      <NoiseAreaSection
+        chart={chart}
+        selectedBlockAreaKey={activeBlockAreaKey}
+        folded={noiseGroupFolded}
+        onToggleFold={onToggleNoiseGroup ?? (() => {})}
+        onSelectArea={(areaKey) => {
+          onSelectBlockArea?.(areaKey);
+          onLineViewChange("properties");
+        }}
+      />
+    </div>
+  );
+  const mediaTreeFace = (
+    <div className="line-element-tree line-element-tree--media">
+      <MediaElementSection
+        chart={chart}
+        selectedId={selectedMediaElementId}
+        onSelect={(element: MediaElement) => {
+          if (element.id) {
+            onSelectMediaElement(element.id);
+            onLineViewChange("properties");
+          }
+        }}
+      />
+    </div>
+  );
   const propertyFace =
-    selectedBlockArea && activeBlockAreaKey !== null ? (
+    elementKind === "mediaElements" ? (
+      selectedMediaElement ? (
+        <section
+          className="line-panel-properties"
+          aria-label={t("editorPanels.mediaElement.inspectorTitle")}
+          key={`media-element:${selectedMediaElement.id}`}
+        >
+          <MediaElementInspector
+            element={selectedMediaElement}
+            resources={textures}
+            onUpdate={(patch) => {
+              if (selectedMediaElement.id) {
+                onUpdateMediaElement(selectedMediaElement.id, patch);
+              }
+            }}
+            onEditOnStage={() => notify(t("editorPanels.mediaElement.editOnStage"), "info")}
+          />
+        </section>
+      ) : (
+        <InspectorEmpty>{t("editorPanels.mediaElement.empty")}</InspectorEmpty>
+      )
+    ) : selectedBlockArea && activeBlockAreaKey !== null ? (
       <section
         className="line-panel-properties"
         aria-label={t("editorPanels.noiseArea.inspectorTitle")}
@@ -713,22 +785,15 @@ export function LinePanelView({
     </div>
   );
   return (
-    <form
-      ref={formRef}
-      className="line-panel"
-      data-view={lineView}
-      aria-label={t("editorPanels.linePanel.title")}
-      autoComplete="off"
-      onSubmit={(event) => event.preventDefault()}
-    >
-      <div className="line-panel-split">
-        <div className="line-panel-list-column">
-          <InspectorPage>{treeFace}</InspectorPage>
-        </div>
-        <div className="line-panel-detail-column">
-          <InspectorPage>{detailFace}</InspectorPage>
-        </div>
-      </div>
-    </form>
+    <LinePanelElementLayout
+      formRef={formRef}
+      lineView={lineView}
+      elementKind={elementKind}
+      onElementKindChange={onElementKindChange}
+      treeFace={treeFace}
+      noiseTreeFace={noiseTreeFace}
+      mediaTreeFace={mediaTreeFace}
+      detailFace={detailFace}
+    />
   );
 }

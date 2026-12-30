@@ -30,7 +30,7 @@ export function LinePanelDetailHeader({ title, onBack }: LinePanelDetailHeaderPr
         <Icon name="chevronLeft" size={14} />
         <span>{t("editorPanels.linePanel.backToList")}</span>
       </Button>
-      <span className="line-panel-detail-title" title={title}>
+      <span className="line-panel-detail-title" data-tip-title={title}>
         {title}
       </span>
     </header>

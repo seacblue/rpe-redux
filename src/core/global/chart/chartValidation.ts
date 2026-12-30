@@ -15,6 +15,7 @@ import { trajectorySplitSettings } from "./trajectory/trajectorySimplify.ts";
 import { EVENT_TRACKS, isNoteType } from "./chartVocabulary.ts";
 import { CONTROL_TRACKS } from "./chartTracks.ts";
 import { BLOCK_AREA_EVENT_TRACKS, type BlockArea } from "./noise/blockArea.ts";
+import { assertMediaElementListStructure, type MediaElement } from "./media/mediaElement.ts";
 import type { Chart, JudgeLine, JudgeLineEvent, JudgeLineNote, LineEventValue } from "./chart.ts";
 
 /**
@@ -601,4 +602,7 @@ export function assertChartStructure(value: Chart): void {
     assertJudgeLineStructure(line, lineIndex);
   });
   assertBlockAreaListStructure(value.blockAreaList);
+  assertMediaElementListStructure(
+    value.mediaElementList as readonly MediaElement[] | null | undefined,
+  );
 }

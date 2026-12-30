@@ -6,7 +6,8 @@
  * The timing-point list lives on the global timing workspace; this pane only
  * edits the row selected there. The metronome is not a separate transport: it
  * swings and clicks from the live playback clock at the chart's current BPM.
- * The detector entry pins to the bottom of the pane in both modes.
+ * The detector entry pins to the bottom of the pane in both modes. Offset mode
+ * places its alignment action beside the detector entry in that same footer.
  */
 import type { ReactNode } from "react";
 import {
@@ -90,8 +91,8 @@ export function BpmPanel({
   }
   return (
     <div className="bpm-panel">
-      {content}
-      <TimingDetectFooter disabled={!bpm?.chart} />
+      <div className="bpm-panel-content">{content}</div>
+      <TimingDetectFooter disabled={!bpm?.chart} showOffsetAlign={mode === "offset"} />
     </div>
   );
 }
@@ -104,7 +105,13 @@ export function BpmPanel({
  * entry inert when no chart is open; the pending hint still shows if a stale
  * request outlives the chart.
  */
-export function TimingDetectFooter({ disabled }: { disabled: boolean }) {
+export function TimingDetectFooter({
+  disabled,
+  showOffsetAlign = false,
+}: {
+  disabled: boolean;
+  showOffsetAlign?: boolean;
+}) {
   const { t } = useTranslation();
   const runtime = useEditorRuntime();
   const pending = useSyncExternalStore(
@@ -116,18 +123,32 @@ export function TimingDetectFooter({ disabled }: { disabled: boolean }) {
     pending && runtime && pending === runtime.getSession() && !runtime.audio.buffer,
   );
   return (
-    <div className="bpm-detect">
-      <Button
-        type="button"
-        variant="solid"
-        block
-        className="bpm-detect-action"
-        disabled={disabled || !runtime}
-        onClick={() => openTimingDetection("manual")}
-      >
-        <Icon name="bpm" size={16} />
-        <span className="redux-button-label">{t("editorPanels.timingDetection.button")}</span>
-      </Button>
+    <div className={`bpm-detect${showOffsetAlign ? " bpm-detect-with-align" : ""}`}>
+      <div className="bpm-detect-actions">
+        {showOffsetAlign && (
+          <Button
+            type="button"
+            variant="outlined"
+            block
+            disabled={disabled || !runtime}
+            onClick={() => armOffsetAlign(runtime)}
+          >
+            <Icon name="magnet" size={16} />
+            <span className="redux-button-label">{t("editorPanels.inspector.form.bpm.align")}</span>
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="solid"
+          block
+          className="bpm-detect-action"
+          disabled={disabled || !runtime}
+          onClick={() => openTimingDetection("manual")}
+        >
+          <Icon name="bpm" size={16} />
+          <span className="redux-button-label">{t("editorPanels.timingDetection.button")}</span>
+        </Button>
+      </div>
       {awaitingAudio && (
         <InlineAlert
           tone="info"
@@ -539,18 +560,6 @@ function BpmOffset({ session, chart }: Pick<BpmForm, "session" | "chart">) {
         }
       />
       {error && <InlineAlert className="bpm-offset-error">{error}</InlineAlert>}
-      <div className="bpm-offset-actions">
-        <Button
-          type="button"
-          variant="outlined"
-          block
-          disabled={!editorRuntime}
-          onClick={() => armOffsetAlign(editorRuntime)}
-        >
-          <Icon name="magnet" size={16} />
-          <span className="redux-button-label">{t("editorPanels.inspector.form.bpm.align")}</span>
-        </Button>
-      </div>
     </div>
   );
 }

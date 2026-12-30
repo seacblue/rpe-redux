@@ -31,6 +31,7 @@ import { NOTE_ABOVE } from "./noteDirection.ts";
 import { containsCycle } from "./cycles.ts";
 import { assertChartStructure } from "./chartValidation.ts";
 import { BLOCK_AREA_EVENT_TRACKS, type BlockArea } from "./noise/blockArea.ts";
+import type { MediaElement } from "./media/mediaElement.ts";
 import { normalizeLineGroupNames } from "./line/lineGroups.ts";
 import { stringifyJsonPreservingNegativeZero } from "./jsonPreserve.ts";
 
@@ -296,6 +297,8 @@ export interface Chart {
   judgeLineList?: JudgeLine[];
   /** Noise areas, stored in RPE coordinates and beats. */
   blockAreaList?: BlockArea[];
+  /** Placed chart-relative image or animated-image elements. */
+  mediaElementList?: MediaElement[];
   [extra: string]: unknown;
 }
 
@@ -713,6 +716,22 @@ function assignBlockAreaIds(chart: Chart, assign: ChartIdentityAssigner): void {
   normalizedCollections.add(areas);
 }
 
+/** Assign ids to every placed media element in the chart root list. */
+function assignMediaElementIds(chart: Chart, assign: ChartIdentityAssigner): void {
+  const elements = chart.mediaElementList;
+  if (!Array.isArray(elements)) {
+    return;
+  }
+  for (const element of elements) {
+    if (!isRecord(element)) {
+      continue;
+    }
+    assign(element);
+    normalizedObjects.add(element);
+  }
+  normalizedCollections.add(elements);
+}
+
 /** Assign noise-area and transform-event ids in slices, yielding between slices. */
 async function assignBlockAreaIdsAsync(
   chart: Chart,
@@ -1052,6 +1071,12 @@ function normalizeChartObjectIdsIncremental(
   ) {
     return false;
   }
+  // Media elements are root objects and currently have no paged index. A root
+  // list replacement goes through the whole identity pass so ids stay unique
+  // with judge lines, notes, events, and noise areas.
+  if (chart.mediaElementList !== previous.mediaElementList) {
+    return false;
+  }
   const previousLines = previous.judgeLineList ?? [];
   const lines = chart.judgeLineList ?? [];
   let previousById: Map<string, JudgeLine> | null = null;
@@ -1122,6 +1147,7 @@ export function normalizeChartObjectIds(
   }
   assignChartEffectIds(chart, assign);
   assignBlockAreaIds(chart, assign);
+  assignMediaElementIds(chart, assign);
   normalizedObjects.add(chart);
   normalizedCharts.add(chart);
   return chart;
@@ -1151,6 +1177,7 @@ export async function normalizeChartObjectIdsAsync(chart: Chart): Promise<Chart>
   }
   assignChartEffectIds(chart, assign);
   await assignBlockAreaIdsAsync(chart, assign, yieldIfNeeded);
+  assignMediaElementIds(chart, assign);
   normalizedObjects.add(chart);
   normalizedCharts.add(chart);
   return chart;

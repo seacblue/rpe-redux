@@ -1038,7 +1038,7 @@ export function ExpressionEditor({
       {floating ? (
         <div className="reduxScriptExpressionFieldRow">
           {floating.showPreview && (
-            <span title={canonicalFormula}>{formatExpressionText(value, textLabels)}</span>
+            <span data-tip-title={canonicalFormula}>{formatExpressionText(value, textLabels)}</span>
           )}
           {fxButton}
         </div>

@@ -19,6 +19,10 @@ import {
   type BlockAreaEvent,
   type BlockAreaEventTrackName,
 } from "../../global/chart/noise/blockArea.ts";
+import {
+  mediaElementValidationIssues,
+  type MediaElement,
+} from "../../global/chart/media/mediaElement.ts";
 import { blockAreaColor } from "../../global/chart/noise/blockAreaColor.ts";
 import { normalizeReadyFlashSeconds } from "../../global/chart/noise/readyFlash.ts";
 import { compareBeats, isBeat } from "../../global/chart/timing/beat.ts";
@@ -28,6 +32,7 @@ import type {
   TransactionEffectOperations,
   TransactionIssue,
   TransactionLineTarget,
+  TransactionMediaElementOperations,
   TransactionShaderEventOperations,
 } from "./contract.ts";
 import type { LocatedLine } from "./locations.ts";
@@ -922,6 +927,160 @@ export function applyEffects(
   helpers: AdvancedTransactionHelpers,
 ): void {
   applyRootShaderCollection(state, operations, "effects", "effect", "effect", helpers);
+}
+
+/** Record all structural failures returned by the pure media-element validator. */
+function validateMediaElement(
+  value: unknown,
+  path: string,
+  state: MutableTransactionState,
+  objectId?: ChartObjectId,
+): boolean {
+  const failures = mediaElementValidationIssues(value, path);
+  for (const failure of failures) {
+    state.issues.push(issue(failure.code, failure.path, objectId, failure.message));
+  }
+  return failures.length === 0;
+}
+
+/** Resolve one media element by stable id, or report a deterministic issue. */
+function locateMediaElementIndex(
+  elements: readonly MediaElement[],
+  id: unknown,
+  path: string,
+  state: MutableTransactionState,
+): number | null {
+  if (!isChartObjectId(id)) {
+    state.issues.push(issue("object.id.invalid", `${path}.id`));
+    return null;
+  }
+  const index = elements.findIndex((element) => isRecord(element) && element.id === id);
+  if (index < 0) {
+    state.issues.push(issue("mediaElement.id.notFound", `${path}.id`, id));
+    return null;
+  }
+  return index;
+}
+
+/** Apply insert, update, and delete operations to `chart.mediaElementList`. */
+export function applyMediaElements(
+  state: MutableTransactionState,
+  raw: TransactionMediaElementOperations,
+  helpers: AdvancedTransactionHelpers,
+): void {
+  if (!isRecord(raw)) {
+    state.issues.push(issue("mediaElements.object.required", "mediaElements"));
+    return;
+  }
+  const inserts = helpers.readArray(raw.insert, "mediaElements.insert", state);
+  const updates = helpers.readArray(raw.update, "mediaElements.update", state);
+  const deletes = helpers.readArray(raw.delete, "mediaElements.delete", state);
+  if (!inserts.length && !updates.length && !deletes.length) {
+    return;
+  }
+
+  let elements: MediaElement[] | null = null;
+  const readElements = (): readonly MediaElement[] =>
+    elements ?? state.chart.mediaElementList ?? [];
+  const mutableElements = (): MediaElement[] => {
+    if (!elements) {
+      elements = [...(state.chart.mediaElementList ?? [])];
+      state.chart.mediaElementList = elements;
+    }
+    return elements;
+  };
+
+  for (const [index, entry] of inserts.entries()) {
+    const path = `mediaElements.insert[${index}]`;
+    if (!isRecord(entry) || !isRecord(entry.mediaElement)) {
+      state.issues.push(issue("mediaElement.insert.object.required", path));
+      continue;
+    }
+    let candidate: Record<string, unknown>;
+    try {
+      candidate = structuredClone(entry.mediaElement) as Record<string, unknown>;
+    } catch (error) {
+      state.issues.push(issue("mediaElement.insert.uncloneable", path, undefined, String(error)));
+      continue;
+    }
+    const id = helpers.nextId(state, candidate.id, `${path}.mediaElement.id`);
+    if (!id) {
+      continue;
+    }
+    candidate.id = id;
+    if (!validateMediaElement(candidate, `${path}.mediaElement`, state, id)) {
+      continue;
+    }
+    if (entry.mediaElement.id === undefined) {
+      markChartObjectIdNormalized(candidate);
+    }
+    mutableElements().push(candidate as MediaElement);
+    markChartObjectCollectionNormalized(mutableElements());
+    helpers.addAffected(state, id);
+  }
+
+  const touched = new Set<ChartObjectId>();
+  for (const [index, update] of updates.entries()) {
+    const path = `mediaElements.update[${index}]`;
+    if (!isRecord(update)) {
+      state.issues.push(issue("mediaElement.update.object.required", path));
+      continue;
+    }
+    const id = update.id;
+    if (!isChartObjectId(id)) {
+      state.issues.push(issue("object.id.invalid", `${path}.id`));
+      continue;
+    }
+    if (touched.has(id)) {
+      state.issues.push(issue("object.operation.conflict", `${path}.id`, id));
+      continue;
+    }
+    touched.add(id);
+    const targetIndex = locateMediaElementIndex(readElements(), id, path, state);
+    if (targetIndex === null) {
+      continue;
+    }
+    if (!isRecord(update.patch)) {
+      state.issues.push(issue("patch.object.required", `${path}.patch`, id));
+      continue;
+    }
+    if (Object.hasOwn(update.patch, "notes")) {
+      state.issues.push(issue("mediaElement.notes.forbidden", `${path}.patch.notes`, id));
+      continue;
+    }
+    const current = readElements()[targetIndex];
+    const next = structuredClone(current) as Record<string, unknown>;
+    const beforeIssues = state.issues.length;
+    helpers.applyPatch(next, update.patch, ID_BLOCKLIST, `${path}.patch`, state.issues);
+    if (
+      state.issues.length !== beforeIssues ||
+      !validateMediaElement(next, `${path}.patch`, state, id)
+    ) {
+      continue;
+    }
+    mutableElements()[targetIndex] = next as MediaElement;
+    helpers.addAffected(state, id);
+  }
+
+  for (const [index, target] of deletes.entries()) {
+    const path = `mediaElements.delete[${index}]`;
+    const targetIndex = locateMediaElementIndex(readElements(), target, path, state);
+    if (targetIndex === null) {
+      continue;
+    }
+    const id = readElements()[targetIndex]?.id;
+    if (!isChartObjectId(id)) {
+      state.issues.push(issue("mediaElement.id.invalid", path));
+      continue;
+    }
+    if (touched.has(id)) {
+      state.issues.push(issue("object.operation.conflict", path, id));
+      continue;
+    }
+    touched.add(id);
+    mutableElements().splice(targetIndex, 1);
+    helpers.addAffected(state, id);
+  }
 }
 
 /** Resolve one block area index by stable id or explicit array index. */

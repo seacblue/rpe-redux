@@ -198,7 +198,7 @@ function I18nNoticeTargetRow({
           ref={sourceRef}
           className="redux-script-i18n-source-copy"
           aria-label={sourceLabel}
-          title={sourceText || undefined}
+          data-tip-title={sourceText || undefined}
         >
           {sourceText || "—"}
         </div>

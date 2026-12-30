@@ -22,7 +22,7 @@ export function CollaborationConnectionAddress({
       label={t("workspace.collaboration.connectionAddress")}
       control={
         <div className="collab-room-endpoint">
-          <code className="collab-field-value" title={address}>
+          <code className="collab-field-value" data-tip-title={address}>
             {address}
           </code>
           <IconButton

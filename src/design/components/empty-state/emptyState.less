@@ -8,6 +8,20 @@
   place-content: center;
   padding: var(--space-6);
   text-align: center;
+  animation: redux-empty-state-in var(--design-dur-enter) var(--design-ease-enter) both;
+}
+
+// Every shared empty state enters with the same quiet lift, so a newly empty
+// surface reads as an intentional state change instead of a missing render.
+@keyframes redux-empty-state-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 // Keep the icon, copy, and actions as one measured group. The small upward
@@ -28,9 +42,25 @@
   border-radius: var(--radius-panel);
   background: var(--surface-muted);
   color: var(--foreground-muted);
+  animation: redux-empty-state-icon-in var(--design-dur-icon-pop) var(--design-ease-spring) both;
 
   .redux-icon {
     --icon-color: var(--foreground-muted);
+  }
+}
+
+@keyframes redux-empty-state-icon-in {
+  from {
+    opacity: 0;
+    transform: scale(0.84) rotate(-4deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.04) rotate(1deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0);
   }
 }
 
@@ -79,5 +109,12 @@
   p {
     max-width: none;
     font-size: inherit;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .redux-empty-state,
+  .redux-empty-state-icon {
+    animation: none;
   }
 }
