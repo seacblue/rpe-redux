@@ -122,7 +122,7 @@ export default {
     "parent lines child lines hierarchy parent child lines",
   "settings.keywords.editing-line-anchor-enabled": "anchor line anchor pivot",
   "settings.keywords.editing-line-bpmfactor-enabled":
-    "hold hit effect rate bpm factor line effect rate",
+    "bpm multiplier hold hit effect rate bpm factor line effect rate",
   // Search synonyms: these only feed shortcut search and never render.
   "shortcuts.keywords.timelineZoomIn":
     "zoom in timeline scale timeline stretch timeline magnify enlarge timeline zoom timeline zoom in",

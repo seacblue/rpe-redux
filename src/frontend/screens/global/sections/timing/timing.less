@@ -11,14 +11,30 @@
 .global-timing-split {
   display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
   min-height: 0;
 }
 
+.global-timing-top {
+  display: grid;
+  flex: 0 0 auto;
+  align-items: stretch;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-3);
+  height: calc(176px * var(--ui-scale, 1));
+  min-width: 0;
+}
+
+.global-timing-top > .timing-beat-waveform {
+  min-width: 0;
+  height: 100%;
+}
+
 .global-timing-main {
   display: flex;
-  flex: 1 1 0;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
@@ -34,33 +50,25 @@
 
 .global-timing-metronome-pane {
   display: flex;
-  flex: 0 0 clamp(150px, 30%, 260px);
+  flex: 0 0 clamp(176px, 35%, 260px);
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-2);
   min-width: 0;
   min-height: 0;
-  height: auto;
-  padding: var(--space-3);
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-panel);
-  background: var(--surface-muted);
-  position: sticky;
-  top: 0;
+  height: 100%;
   align-self: stretch;
-
-  h2 {
-    margin: 0;
-    color: var(--foreground);
-    font-size: var(--type-label);
-    font-weight: 600;
-  }
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--edge-divider);
 
   .bpm-metronome {
     flex: 1 1 auto;
     flex-direction: column;
     align-items: stretch;
     gap: var(--space-2);
+    width: 100%;
+    height: 100%;
+    min-height: 0;
     margin: 0;
     padding: 0;
     border: 0;
@@ -68,8 +76,45 @@
   }
 
   .bpm-metronome-stage {
+    flex: 1 1 0;
+    align-self: center;
+    width: 84%;
+    height: 0;
+    min-height: 0;
+  }
+
+  .bpm-metronome-toggle {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
     width: 100%;
-    height: clamp(180px, 36vh, 300px);
+    min-height: 0;
+  }
+
+  .bpm-metronome-readout {
+    display: flex;
+    flex: none;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+    white-space: nowrap;
+
+    strong {
+      flex: none;
+      font-size: var(--type-label);
+    }
+
+    span {
+      order: -1;
+      min-width: 0;
+      overflow: hidden;
+      color: var(--foreground);
+      font-size: var(--type-label);
+      text-overflow: ellipsis;
+    }
   }
 }
 
@@ -145,30 +190,11 @@
   background: transparent;
 }
 
-.global-timing-list-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: 0 var(--space-1) var(--space-2);
-  color: var(--foreground);
-
-  strong {
-    font-size: var(--type-label);
-    font-weight: 600;
-  }
-
-  span {
-    color: var(--foreground-muted);
-    font-size: var(--type-micro);
-  }
-}
-
 .global-timing-bpm-list {
-  padding: var(--space-1);
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-panel);
-  background: var(--surface-muted);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .global-timing-bpm-list {
@@ -203,14 +229,6 @@
   margin-bottom: var(--space-1);
   border-bottom: 1px solid var(--edge-divider);
   border-radius: var(--radius-control) var(--radius-control) 0 0;
-}
-
-.global-timing-row[data-timing-offset] .global-timing-row-time::before {
-  content: "全局";
-  margin-right: var(--space-2);
-  color: var(--foreground-muted);
-  font-size: var(--type-micro);
-  letter-spacing: 0.08em;
 }
 
 .global-timing-row-time {
@@ -259,10 +277,10 @@
 .timing-beat-waveform {
   flex: none;
   min-width: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-panel);
-  background: var(--surface-muted);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .timing-beat-waveform-header {
@@ -294,45 +312,64 @@
 
 .timing-beat-waveform-stage {
   position: relative;
-  min-height: calc(180px * var(--ui-scale, 1));
+  min-height: calc(176px * var(--ui-scale, 1));
   overflow: hidden;
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+
+  .timing-beat-waveform-labels {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 1;
+    display: grid;
+    grid-auto-rows: minmax(0, 1fr);
+    width: 12%;
+    pointer-events: none;
+  }
 
   svg {
     display: block;
     width: 100%;
-    height: calc(180px * var(--ui-scale, 1));
-  }
-}
-
-.timing-beat-waveform-center {
-  stroke: var(--edge-divider);
-  stroke-width: 1;
-}
-
-.timing-beat-waveform-boundary {
-  stroke: var(--edge-emphasis);
-  stroke-width: 1;
-  stroke-dasharray: 3 5;
-
-  &.is-current {
-    stroke: var(--accent);
-    stroke-width: 2;
-    stroke-dasharray: none;
+    height: calc(176px * var(--ui-scale, 1));
   }
 }
 
 .timing-beat-waveform-label {
-  fill: var(--foreground-muted);
-  font-size: var(--type-micro);
+  display: grid;
+  place-items: center;
+  color: var(--foreground);
+  font-size: var(--type-label);
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
+
+  &.is-current {
+    color: var(--accent);
+    font-weight: 600;
+  }
 }
 
 .timing-beat-waveform-path {
   fill: var(--accent);
   opacity: 0.55;
+}
+
+.timing-beat-waveform-subdivision {
+  stroke: var(--warning);
+  stroke-width: 2;
+  opacity: 0.95;
+  shape-rendering: crispEdges;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.timing-beat-waveform-playhead {
+  stroke: var(--playing-indicator);
+  stroke-width: 2;
+  opacity: 1;
+  shape-rendering: crispEdges;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
 }
 
 .timing-beat-waveform-empty {
@@ -347,12 +384,7 @@
 }
 
 @media (max-width: 560px) {
-  .global-timing-split {
-    flex-direction: column;
-  }
-
   .global-timing-metronome-pane {
-    position: static;
     flex-basis: auto;
     min-height: 0;
   }
@@ -363,7 +395,6 @@
   }
 
   .global-timing-metronome-pane .bpm-metronome-stage {
-    width: 112px;
-    height: 136px;
+    width: 84%;
   }
 }

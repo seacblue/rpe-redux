@@ -466,7 +466,7 @@ export default {
   "workspace.scripts.studio.editor.lineField.Name": "Line name",
   "workspace.scripts.studio.editor.lineField.Group": "Group",
   "workspace.scripts.studio.editor.lineField.Texture": "Texture",
-  "workspace.scripts.studio.editor.lineField.bpmfactor": "BPM factor",
+  "workspace.scripts.studio.editor.lineField.bpmfactor": "BPM multiplier",
   "workspace.scripts.studio.editor.lineField.parentId": "Parent line",
   "workspace.scripts.studio.editor.lineField.father": "Father line index",
   "workspace.scripts.studio.editor.lineField.rotateWithFather": "Rotate with father",

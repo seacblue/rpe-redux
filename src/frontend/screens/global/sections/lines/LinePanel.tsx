@@ -15,6 +15,7 @@
  */
 import { useCallback, useId, useRef, useState } from "react";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
+import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { AsyncImage } from "../../../../../design/components/image/AsyncImage.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
@@ -329,34 +330,36 @@ export function LinePanelView({
     }
     return (
       <div className="line-panel-fields" key={selectionKey}>
-        <FieldRow
-          layout="inline"
-          density="compact"
-          htmlFor="line-field-name"
-          label={t("editorPanels.linePanel.name")}
-          reset={resets.field(
-            "name",
-            t("editorPanels.linePanel.name"),
-            String(selectedLine.Name ?? "") !== t("model.line.untitled"),
-          )}
-          control={
-            <Input
-              id="line-field-name"
-              name="name"
-              defaultValue={sharedName ?? ""}
-              placeholder={
-                sharedName === null ? fallbackLabel(t("editorPanels.linePanel.mixed")) : undefined
-              }
-              onBlur={() => commitField("name")}
-              onKeyDown={(event) => {
-                if (shouldCommitTextFieldOnEnter(event.key, event.nativeEvent.isComposing)) {
-                  event.preventDefault();
-                  event.currentTarget.blur();
+        <FieldRows gap="compact">
+          <FieldRow
+            layout="inline"
+            density="compact"
+            htmlFor="line-field-name"
+            label={t("editorPanels.linePanel.name")}
+            reset={resets.field(
+              "name",
+              t("editorPanels.linePanel.name"),
+              String(selectedLine.Name ?? "") !== t("model.line.untitled"),
+            )}
+            control={
+              <Input
+                id="line-field-name"
+                name="name"
+                defaultValue={sharedName ?? ""}
+                placeholder={
+                  sharedName === null ? fallbackLabel(t("editorPanels.linePanel.mixed")) : undefined
                 }
-              }}
-            />
-          }
-        />
+                onBlur={() => commitField("name")}
+                onKeyDown={(event) => {
+                  if (shouldCommitTextFieldOnEnter(event.key, event.nativeEvent.isComposing)) {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }}
+              />
+            }
+          />
+        </FieldRows>
         <LineTypeSection
           selectedLine={selectedLine}
           multi={multi}
@@ -371,191 +374,202 @@ export function LinePanelView({
           onSetTexture={onSetTexture}
           onConvertNoiseLine={convertCurrentNoiseLine}
         />
-        {showAnchor && (
-          <div className="line-panel-pair">
-            <FieldRow
-              layout="inline"
-              density="compact"
-              htmlFor="line-field-anchor-x"
-              label={t("editorPanels.linePanel.anchorX")}
-              reset={resets.field(
-                "anchorX",
-                t("editorPanels.linePanel.anchorX"),
-                sharedAnchorX !== 0.5,
-              )}
-              control={
-                <Input
-                  id="line-field-anchor-x"
-                  name="anchorX"
-                  type="number"
-                  step="0.01"
-                  defaultValue={sharedAnchorX === null ? "" : String(sharedAnchorX)}
-                  placeholder={
-                    sharedAnchorX === null
-                      ? fallbackLabel(t("editorPanels.linePanel.mixed"))
-                      : undefined
-                  }
-                  onBlur={() => commitField("anchorX")}
-                />
-              }
-            />
-            <FieldRow
-              layout="inline"
-              density="compact"
-              htmlFor="line-field-anchor-y"
-              label={t("editorPanels.linePanel.anchorY")}
-              reset={resets.field(
-                "anchorY",
-                t("editorPanels.linePanel.anchorY"),
-                sharedAnchorY !== 0.5,
-              )}
-              control={
-                <Input
-                  id="line-field-anchor-y"
-                  name="anchorY"
-                  type="number"
-                  step="0.01"
-                  defaultValue={sharedAnchorY === null ? "" : String(sharedAnchorY)}
-                  placeholder={
-                    sharedAnchorY === null
-                      ? fallbackLabel(t("editorPanels.linePanel.mixed"))
-                      : undefined
-                  }
-                  onBlur={() => commitField("anchorY")}
-                />
-              }
-            />
-          </div>
-        )}
-        {showZOrder && (
-          <FieldRow
-            layout="inline"
-            density="compact"
-            htmlFor="line-field-z-order"
-            label={t("editorPanels.linePanel.zOrder")}
-            reset={resets.field("zOrder", t("editorPanels.linePanel.zOrder"), sharedZOrder !== 0)}
-            control={
-              <Input
-                id="line-field-z-order"
-                name="zOrder"
-                type="number"
-                step="1"
-                defaultValue={sharedZOrder === null ? "" : String(sharedZOrder)}
-                placeholder={
-                  sharedZOrder === null
-                    ? fallbackLabel(t("editorPanels.linePanel.mixed"))
-                    : undefined
-                }
-                onBlur={() => commitField("zOrder")}
-              />
-            }
-          />
-        )}
-        {showMask && (
-          <FieldRow
-            layout="inline"
-            density="compact"
-            htmlFor="line-field-mask"
-            label={t("editorPanels.linePanel.mask")}
-            reset={resets.field("isCover", t("editorPanels.linePanel.mask"), sharedMask !== "1")}
-            control={
-              <Select
-                id="line-field-mask"
-                name="isCover"
-                defaultValue={sharedMask ?? MIXED_VALUE}
-                onChange={() => commitField("isCover")}
-              >
-                {sharedMask === null && (
-                  <option value={MIXED_VALUE} disabled>
-                    {t("editorPanels.linePanel.mixed")}
-                  </option>
-                )}
-                <option value="1">{t("editorPanels.linePanel.maskOn")}</option>
-                <option value="0">{t("editorPanels.linePanel.maskOff")}</option>
-              </Select>
-            }
-          />
-        )}
-        {showTexture && (
-          <FieldRow
-            layout="inline"
-            density="compact"
-            htmlFor={textureId}
-            label={t("editorPanels.linePanel.texture")}
-            reset={resets.texture(sharedTexture !== "line.png")}
-            control={
-              <Select
-                id={textureId}
-                value={sharedTexture ?? MIXED_VALUE}
-                leading={textureLeading}
-                onChange={(event) => {
-                  const texture = event.currentTarget.value;
-                  if (texture === ADD_TEXTURE_VALUE) {
-                    // The picker is an action, not a texture: restore the closed
-                    // control before the native change settles and open the picker.
-                    event.currentTarget.value = sharedTexture ?? MIXED_VALUE;
-                    void onAddTexture().then((added) => {
-                      if (added.length) {
-                        commitTexture(added[0]);
+        <div className="line-panel-extended-fields">
+          <FieldRows gap="compact">
+            {showAnchor && (
+              <div className="line-panel-pair">
+                <FieldRow
+                  layout="inline"
+                  density="compact"
+                  htmlFor="line-field-anchor-x"
+                  label={t("editorPanels.linePanel.anchorX")}
+                  reset={resets.field(
+                    "anchorX",
+                    t("editorPanels.linePanel.anchorX"),
+                    sharedAnchorX !== 0.5,
+                  )}
+                  control={
+                    <Input
+                      id="line-field-anchor-x"
+                      name="anchorX"
+                      type="number"
+                      step="0.01"
+                      defaultValue={sharedAnchorX === null ? "" : String(sharedAnchorX)}
+                      placeholder={
+                        sharedAnchorX === null
+                          ? fallbackLabel(t("editorPanels.linePanel.mixed"))
+                          : undefined
                       }
-                    });
-                    return;
+                      onBlur={() => commitField("anchorX")}
+                    />
                   }
-                  if (texture !== MIXED_VALUE) {
-                    commitTexture(texture);
+                />
+                <FieldRow
+                  layout="inline"
+                  density="compact"
+                  htmlFor="line-field-anchor-y"
+                  label={t("editorPanels.linePanel.anchorY")}
+                  reset={resets.field(
+                    "anchorY",
+                    t("editorPanels.linePanel.anchorY"),
+                    sharedAnchorY !== 0.5,
+                  )}
+                  control={
+                    <Input
+                      id="line-field-anchor-y"
+                      name="anchorY"
+                      type="number"
+                      step="0.01"
+                      defaultValue={sharedAnchorY === null ? "" : String(sharedAnchorY)}
+                      placeholder={
+                        sharedAnchorY === null
+                          ? fallbackLabel(t("editorPanels.linePanel.mixed"))
+                          : undefined
+                      }
+                      onBlur={() => commitField("anchorY")}
+                    />
                   }
-                }}
-              >
-                {sharedTexture === null && (
-                  <option value={MIXED_VALUE} disabled>
-                    {t("editorPanels.linePanel.mixed")}
-                  </option>
-                )}
-                {textures.map((texture) => (
-                  <option
-                    key={texture.name}
-                    value={texture.name}
-                    data-preview={texture.url || undefined}
-                  >
-                    {texture.name}
-                  </option>
-                ))}
-                <option value={ADD_TEXTURE_VALUE} data-select-icon="plus">
-                  {t("editorPanels.linePanel.addTexture")}
-                </option>
-              </Select>
-            }
-          />
-        )}
-        {showBpmFactor && (
-          <FieldRow
-            layout="inline"
-            density="compact"
-            htmlFor="line-field-bpm-factor"
-            label={t("editorPanels.linePanel.bpmFactor")}
-            reset={resets.field(
-              "bpmfactor",
-              t("editorPanels.linePanel.bpmFactor"),
-              sharedBpmFactor !== 1,
+                />
+              </div>
             )}
-            control={
-              <Input
-                id="line-field-bpm-factor"
-                name="bpmfactor"
-                type="number"
-                min="0.01"
-                step="0.01"
-                defaultValue={sharedBpmFactor === null ? "" : String(sharedBpmFactor)}
-                placeholder={
-                  sharedBpmFactor === null
-                    ? fallbackLabel(t("editorPanels.linePanel.mixed"))
-                    : undefined
+            {showZOrder && (
+              <FieldRow
+                layout="inline"
+                density="compact"
+                htmlFor="line-field-z-order"
+                label={t("editorPanels.linePanel.zOrder")}
+                reset={resets.field(
+                  "zOrder",
+                  t("editorPanels.linePanel.zOrder"),
+                  sharedZOrder !== 0,
+                )}
+                control={
+                  <Input
+                    id="line-field-z-order"
+                    name="zOrder"
+                    type="number"
+                    step="1"
+                    defaultValue={sharedZOrder === null ? "" : String(sharedZOrder)}
+                    placeholder={
+                      sharedZOrder === null
+                        ? fallbackLabel(t("editorPanels.linePanel.mixed"))
+                        : undefined
+                    }
+                    onBlur={() => commitField("zOrder")}
+                  />
                 }
-                onBlur={() => commitField("bpmfactor")}
               />
-            }
-          />
-        )}
+            )}
+            {showMask && (
+              <FieldRow
+                layout="inline"
+                density="compact"
+                className="checkbox-field"
+                htmlFor="line-field-mask"
+                label={t("editorPanels.linePanel.mask")}
+                reset={resets.field(
+                  "isCover",
+                  t("editorPanels.linePanel.mask"),
+                  sharedMask !== "1",
+                )}
+                control={
+                  <Input
+                    id="line-field-mask"
+                    name="isCover"
+                    type="checkbox"
+                    defaultChecked={sharedMask === "1"}
+                    ref={(element) => {
+                      if (element) {
+                        element.indeterminate = sharedMask === null;
+                      }
+                    }}
+                    onChange={() => commitField("isCover")}
+                  />
+                }
+              />
+            )}
+            {showTexture && (
+              <FieldRow
+                layout="inline"
+                density="compact"
+                htmlFor={textureId}
+                label={t("editorPanels.linePanel.texture")}
+                reset={resets.texture(sharedTexture !== "line.png")}
+                control={
+                  <Select
+                    id={textureId}
+                    value={sharedTexture ?? MIXED_VALUE}
+                    leading={textureLeading}
+                    onChange={(event) => {
+                      const texture = event.currentTarget.value;
+                      if (texture === ADD_TEXTURE_VALUE) {
+                        // The picker is an action, not a texture: restore the closed
+                        // control before the native change settles and open the picker.
+                        event.currentTarget.value = sharedTexture ?? MIXED_VALUE;
+                        void onAddTexture().then((added) => {
+                          if (added.length) {
+                            commitTexture(added[0]);
+                          }
+                        });
+                        return;
+                      }
+                      if (texture !== MIXED_VALUE) {
+                        commitTexture(texture);
+                      }
+                    }}
+                  >
+                    {sharedTexture === null && (
+                      <option value={MIXED_VALUE} disabled>
+                        {t("editorPanels.linePanel.mixed")}
+                      </option>
+                    )}
+                    {textures.map((texture) => (
+                      <option
+                        key={texture.name}
+                        value={texture.name}
+                        data-preview={texture.url || undefined}
+                      >
+                        {texture.name}
+                      </option>
+                    ))}
+                    <option value={ADD_TEXTURE_VALUE} data-select-icon="plus">
+                      {t("editorPanels.linePanel.addTexture")}
+                    </option>
+                  </Select>
+                }
+              />
+            )}
+            {showBpmFactor && (
+              <FieldRow
+                layout="inline"
+                density="compact"
+                htmlFor="line-field-bpm-factor"
+                label={t("editorPanels.linePanel.bpmFactor")}
+                reset={resets.field(
+                  "bpmfactor",
+                  t("editorPanels.linePanel.bpmFactor"),
+                  sharedBpmFactor !== 1,
+                )}
+                control={
+                  <Input
+                    id="line-field-bpm-factor"
+                    name="bpmfactor"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    defaultValue={sharedBpmFactor === null ? "" : String(sharedBpmFactor)}
+                    placeholder={
+                      sharedBpmFactor === null
+                        ? fallbackLabel(t("editorPanels.linePanel.mixed"))
+                        : undefined
+                    }
+                    onBlur={() => commitField("bpmfactor")}
+                  />
+                }
+              />
+            )}
+          </FieldRows>
+        </div>
       </div>
     );
   };
@@ -578,93 +592,95 @@ export function LinePanelView({
         key={`combination:${snapshotRevision}:${selectionKey}:${session.lineIndex}`}
       >
         <h3 className="line-panel-section-title">{t("editorPanels.linePanel.combination")}</h3>
-        {showGroups && (
-          <FieldRow
-            layout="inline"
-            density="compact"
-            htmlFor="line-field-group"
-            label={t("editorPanels.linePanel.group")}
-            reset={resets.field("group", t("editorPanels.linePanel.group"), groupIndex !== 0)}
-            control={
-              <Select
-                id="line-field-group"
-                name="group"
-                defaultValue={groupIndex === null ? MIXED_VALUE : String(groupIndex)}
-                onChange={() => commitField("group")}
-              >
-                {groupIndex === null && (
-                  <option value={MIXED_VALUE} disabled>
-                    {t("editorPanels.linePanel.mixed")}
-                  </option>
+        <FieldRows gap="compact">
+          {showGroups && (
+            <FieldRow
+              layout="inline"
+              density="compact"
+              htmlFor="line-field-group"
+              label={t("editorPanels.linePanel.group")}
+              reset={resets.field("group", t("editorPanels.linePanel.group"), groupIndex !== 0)}
+              control={
+                <Select
+                  id="line-field-group"
+                  name="group"
+                  defaultValue={groupIndex === null ? MIXED_VALUE : String(groupIndex)}
+                  onChange={() => commitField("group")}
+                >
+                  {groupIndex === null && (
+                    <option value={MIXED_VALUE} disabled>
+                      {t("editorPanels.linePanel.mixed")}
+                    </option>
+                  )}
+                  {labels.map((name, index) => (
+                    <option value={index} key={index}>
+                      {name}
+                    </option>
+                  ))}
+                </Select>
+              }
+            />
+          )}
+          {showParent && (
+            <>
+              <FieldRow
+                layout="inline"
+                density="compact"
+                htmlFor="line-field-parent"
+                label={t("editorPanels.linePanel.parent")}
+                reset={resets.field("parent", t("editorPanels.linePanel.parent"), parent !== -1)}
+                control={
+                  <Input
+                    id="line-field-parent"
+                    name="parent"
+                    type="number"
+                    min="-1"
+                    step="1"
+                    defaultValue={sharedParent !== null && parent >= 0 ? String(parent) : ""}
+                    placeholder={
+                      sharedParent === null
+                        ? fallbackLabel(t("editorPanels.linePanel.mixed"))
+                        : fallbackLabel(t("editorPanels.linePanel.noParent"))
+                    }
+                    onBlur={() => commitField("parent")}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        event.currentTarget.blur();
+                      }
+                    }}
+                  />
+                }
+              />
+              <FieldRow
+                layout="inline"
+                density="compact"
+                className="checkbox-field"
+                htmlFor="line-field-inherit-rotation"
+                label={t("editorPanels.linePanel.inheritRotation")}
+                reset={resets.field(
+                  "rotateWithFather",
+                  t("editorPanels.linePanel.inheritRotation"),
+                  rotateWithFather,
                 )}
-                {labels.map((name, index) => (
-                  <option value={index} key={index}>
-                    {name}
-                  </option>
-                ))}
-              </Select>
-            }
-          />
-        )}
-        {showParent && (
-          <>
-            <FieldRow
-              layout="inline"
-              density="compact"
-              htmlFor="line-field-parent"
-              label={t("editorPanels.linePanel.parent")}
-              reset={resets.field("parent", t("editorPanels.linePanel.parent"), parent !== -1)}
-              control={
-                <Input
-                  id="line-field-parent"
-                  name="parent"
-                  type="number"
-                  min="-1"
-                  step="1"
-                  defaultValue={sharedParent !== null && parent >= 0 ? String(parent) : ""}
-                  placeholder={
-                    sharedParent === null
-                      ? fallbackLabel(t("editorPanels.linePanel.mixed"))
-                      : fallbackLabel(t("editorPanels.linePanel.noParent"))
-                  }
-                  onBlur={() => commitField("parent")}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      event.currentTarget.blur();
-                    }
-                  }}
-                />
-              }
-            />
-            <FieldRow
-              layout="inline"
-              density="compact"
-              className="checkbox-field"
-              htmlFor="line-field-inherit-rotation"
-              label={t("editorPanels.linePanel.inheritRotation")}
-              reset={resets.field(
-                "rotateWithFather",
-                t("editorPanels.linePanel.inheritRotation"),
-                rotateWithFather,
-              )}
-              control={
-                <Input
-                  id="line-field-inherit-rotation"
-                  name="rotateWithFather"
-                  type="checkbox"
-                  defaultChecked={rotateWithFather}
-                  ref={(element) => {
-                    if (element) {
-                      element.indeterminate = sharedRotateWithFather === null;
-                    }
-                  }}
-                  onChange={() => commitField("rotateWithFather")}
-                />
-              }
-            />
-          </>
-        )}
+                control={
+                  <Input
+                    id="line-field-inherit-rotation"
+                    name="rotateWithFather"
+                    type="checkbox"
+                    defaultChecked={rotateWithFather}
+                    ref={(element) => {
+                      if (element) {
+                        element.indeterminate = sharedRotateWithFather === null;
+                      }
+                    }}
+                    onChange={() => commitField("rotateWithFather")}
+                  />
+                }
+              />
+            </>
+          )}
+        </FieldRows>
       </section>
     );
   };

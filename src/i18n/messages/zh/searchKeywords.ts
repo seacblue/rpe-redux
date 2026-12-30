@@ -94,7 +94,8 @@ export default {
   "settings.keywords.editing-bezier-enabled": "贝塞尔 曲线 缓动曲线 bezier",
   "settings.keywords.editing-parent-lines-enabled": "父子判定线 父线 子线 继承 父子线",
   "settings.keywords.editing-line-anchor-enabled": "锚点 判定线锚点 偏移锚点 anchor",
-  "settings.keywords.editing-line-bpmfactor-enabled": "Hold 特效 打击特效速率 判定线特效 BPM 速率",
+  "settings.keywords.editing-line-bpmfactor-enabled":
+    "BPM 倍率 Hold 特效 打击特效速率 判定线特效 BPM 速率",
   // 搜索同义词：仅参与快捷键搜索，不在界面上显示。
   "shortcuts.keywords.timelineZoomIn":
     "时间轴缩放 时间轴拉伸 缩放时间轴 拉近 镜头拉近 视野放大 扩大 时间轴变长 轨道缩放 放大时间轴",

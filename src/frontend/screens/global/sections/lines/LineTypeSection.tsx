@@ -8,6 +8,7 @@
  */
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
+import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
@@ -105,13 +106,15 @@ export function LineTypeSection({
           onChange={(target) => void onBatchPurpose(target)}
         />
         {(lineExtendedEnabled || attachUI || attachUIMixed) && (
-          <FieldRow
-            layout="inline"
-            density="compact"
-            htmlFor="line-field-attach-ui"
-            label={t("editorPanels.linePanel.attachUi")}
-            control={binding}
-          />
+          <FieldRows gap="compact">
+            <FieldRow
+              layout="inline"
+              density="compact"
+              htmlFor="line-field-attach-ui"
+              label={t("editorPanels.linePanel.attachUi")}
+              control={binding}
+            />
+          </FieldRows>
         )}
       </section>
     );
@@ -146,18 +149,20 @@ export function LineTypeSection({
             />
           )}
           {lineTraits.allowsUiBinding && (lineExtendedEnabled || Boolean(attachUI)) && (
-            <FieldRow
-              layout="inline"
-              density="compact"
-              htmlFor="line-field-attach-ui"
-              label={t("editorPanels.linePanel.attachUi")}
-              reset={resets.field(
-                "attachUI",
-                t("editorPanels.linePanel.attachUi"),
-                attachUI !== "",
-              )}
-              control={binding}
-            />
+            <FieldRows gap="compact">
+              <FieldRow
+                layout="inline"
+                density="compact"
+                htmlFor="line-field-attach-ui"
+                label={t("editorPanels.linePanel.attachUi")}
+                reset={resets.field(
+                  "attachUI",
+                  t("editorPanels.linePanel.attachUi"),
+                  attachUI !== "",
+                )}
+                control={binding}
+              />
+            </FieldRows>
           )}
           {lineTraits.isNoise && (
             <>

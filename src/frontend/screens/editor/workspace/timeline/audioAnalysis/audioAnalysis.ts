@@ -23,6 +23,9 @@ const ANALYSIS_CHUNK_SAMPLES = 262144;
 
 export type AudioAnalysisVisibility = ValueCell<boolean>;
 
+/** Lifecycle state exposed to surfaces that need to distinguish empty media from loading. */
+export type AudioAnalysisState = "empty" | "loading" | "ready" | "error";
+
 /** Creates the cell that tells the overlay canvas whether the graph has content. */
 export function createAudioAnalysisVisibility(): AudioAnalysisVisibility {
   return createValue({ initial: false });
@@ -91,6 +94,10 @@ export class AudioAnalysis {
   revision?: number;
   /** The source whose waveform was already requested, so a failure does not retry every frame. */
   requestedSource?: unknown;
+  /** The source whose decode or worker analysis failed. */
+  failedSource?: unknown;
+  /** The last decode or worker error for the current source, when one exists. */
+  error: unknown | null;
   worker?: Worker | null;
   cancelPending?: (() => void) | null;
   pending?: Promise<void> | null;
@@ -115,7 +122,19 @@ export class AudioAnalysis {
     this.curve = 1;
     this.audioOffsetSeconds = 0;
     this.data = null;
+    this.error = null;
     this.visibility.set(false);
+  }
+
+  /** Reports whether the graph is empty, loading, ready, or failed for its source. */
+  get state(): AudioAnalysisState {
+    if (this.data) {
+      return "ready";
+    }
+    if (this.error) {
+      return "error";
+    }
+    return this.source == null ? "empty" : "loading";
   }
 
   /** Abort any in-flight analysis, drop the worker, and clear the pending request. */
@@ -135,6 +154,8 @@ export class AudioAnalysis {
     this.cancel();
     this.source = source;
     this.data = null;
+    this.error = null;
+    this.failedSource = undefined;
     this.draw();
   }
   /** Use an already decoded buffer and analyze it synchronously. */
@@ -142,11 +163,13 @@ export class AudioAnalysis {
     this.cancel();
     this.source = null;
     this.data = buffer ? analyzeAudioBuffer(buffer) : null;
+    this.error = null;
+    this.failedSource = undefined;
     this.draw();
   }
   /** Decode and analyze the current source once, sharing the pending run with later callers. */
   async ensureData(): Promise<void> {
-    if (this.data || !this.source) {
+    if (this.data || this.source == null || this.failedSource === this.source) {
       return;
     }
     if (this.pending) {
@@ -154,81 +177,103 @@ export class AudioAnalysis {
     }
     const revision = this.revision;
     const run = async (): Promise<void> => {
-      const buffer = await this.getAudio().decodeForAnalysis(this.source);
-      if (!buffer || revision !== this.revision) {
-        return;
-      }
-      if (typeof Worker === "undefined") {
-        this.data = analyzeAudioBuffer(buffer);
-        this.draw();
-        return;
-      }
-      const channelCount = Math.max(1, buffer.numberOfChannels);
-      const sourceChannels = Array.from({ length: channelCount }, (_, channel) =>
-        buffer.getChannelData(channel),
-      );
-      const worker = new Worker(new URL("./workers/audioAnalysis.ts", import.meta.url), {
-        type: "module",
-      });
-      this.worker = worker;
-      let resolveAbort = () => {};
-      const aborted = new Promise<void>((resolve) => {
-        resolveAbort = resolve;
-      });
-      let resolveDone = () => {};
-      const done = new Promise<void>((resolve, reject) => {
-        resolveDone = resolve;
-        worker.onmessage = (
-          event: MessageEvent<{ type: "done"; data: AudioAnalysisData | null }>,
-        ) => {
-          if (event.data?.type === "done" && revision === this.revision) {
-            this.data = event.data.data;
-          }
-          resolve();
-        };
-        worker.onerror = (event) => reject(new Error(event.message));
-      });
-      // Cancellation resolves both the abort and completion promises so the
-      // streaming loop cannot outlive `cancel()`.
-      this.cancelPending = () => {
-        resolveAbort();
-        resolveDone();
-      };
-      worker.postMessage({
-        type: "start",
-        length: buffer.length,
-        numberOfChannels: channelCount,
-        duration: buffer.duration,
-      });
       try {
-        for (let offset = 0; offset < buffer.length; offset += ANALYSIS_CHUNK_SAMPLES) {
-          if (revision !== this.revision) {
-            return;
-          }
-          const end = Math.min(buffer.length, offset + ANALYSIS_CHUNK_SAMPLES);
-          const chunks = sourceChannels.map((channel) => channel.slice(offset, end));
-          worker.postMessage(
-            { type: "chunk", offset, channels: chunks },
-            chunks.map((chunk) => chunk.buffer),
-          );
-          await Promise.race([yieldToHost(), aborted]);
-          if (revision !== this.revision) {
-            return;
-          }
+        const buffer = await this.getAudio().decodeForAnalysis(this.source);
+        if (revision !== this.revision) {
+          return;
         }
-        worker.postMessage({ type: "finish" });
-        await Promise.race([done, aborted]);
-      } finally {
-        worker.terminate();
-        if (this.worker === worker) {
-          this.worker = null;
+        if (!buffer) {
+          this.error = new Error("Audio decoder returned no buffer");
+          this.failedSource = this.source;
+          return;
         }
-        this.cancelPending = null;
+        if (typeof Worker === "undefined") {
+          this.data = analyzeAudioBuffer(buffer);
+          this.error = null;
+          this.failedSource = undefined;
+          this.draw();
+          return;
+        }
+        const channelCount = Math.max(1, buffer.numberOfChannels);
+        const sourceChannels = Array.from({ length: channelCount }, (_, channel) =>
+          buffer.getChannelData(channel),
+        );
+        const worker = new Worker(new URL("./workers/audioAnalysis.ts", import.meta.url), {
+          type: "module",
+        });
+        this.worker = worker;
+        let resolveAbort = () => {};
+        const aborted = new Promise<void>((resolve) => {
+          resolveAbort = resolve;
+        });
+        let resolveDone = () => {};
+        const done = new Promise<void>((resolve, reject) => {
+          resolveDone = resolve;
+          worker.onmessage = (
+            event: MessageEvent<{ type: "done"; data: AudioAnalysisData | null }>,
+          ) => {
+            if (event.data?.type === "done" && revision === this.revision) {
+              if (event.data.data) {
+                this.data = event.data.data;
+                this.error = null;
+                this.failedSource = undefined;
+              } else {
+                this.error = new Error("Audio analysis returned no data");
+                this.failedSource = this.source;
+              }
+            }
+            resolve();
+          };
+          worker.onerror = (event) => reject(new Error(event.message));
+        });
+        // Cancellation resolves both the abort and completion promises so the
+        // streaming loop cannot outlive `cancel()`.
+        this.cancelPending = () => {
+          resolveAbort();
+          resolveDone();
+        };
+        worker.postMessage({
+          type: "start",
+          length: buffer.length,
+          numberOfChannels: channelCount,
+          duration: buffer.duration,
+        });
+        try {
+          for (let offset = 0; offset < buffer.length; offset += ANALYSIS_CHUNK_SAMPLES) {
+            if (revision !== this.revision) {
+              return;
+            }
+            const end = Math.min(buffer.length, offset + ANALYSIS_CHUNK_SAMPLES);
+            const chunks = sourceChannels.map((channel) => channel.slice(offset, end));
+            worker.postMessage(
+              { type: "chunk", offset, channels: chunks },
+              chunks.map((chunk) => chunk.buffer),
+            );
+            await Promise.race([yieldToHost(), aborted]);
+            if (revision !== this.revision) {
+              return;
+            }
+          }
+          worker.postMessage({ type: "finish" });
+          await Promise.race([done, aborted]);
+        } finally {
+          worker.terminate();
+          if (this.worker === worker) {
+            this.worker = null;
+          }
+          this.cancelPending = null;
+        }
+        if (revision !== this.revision) {
+          return;
+        }
+        this.draw();
+      } catch (failure) {
+        if (revision === this.revision) {
+          this.error = failure;
+          this.failedSource = this.source;
+        }
+        throw failure;
       }
-      if (revision !== this.revision) {
-        return;
-      }
-      this.draw();
     };
     const pending = run().finally(() => {
       if (revision === this.revision) {

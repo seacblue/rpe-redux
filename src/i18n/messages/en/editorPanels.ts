@@ -283,6 +283,7 @@ export default {
   "editorPanels.timingAlignment.waveform": "Audio waveform aligned to the next beats",
   "editorPanels.timingAlignment.waiting": "Preparing the audio waveform…",
   "editorPanels.timingAlignment.empty": "Add a BPM point and audio to preview beat alignment.",
+  "editorPanels.timingAlignment.error": "The audio waveform could not be prepared.",
 
   "editorPanels.timeline.canvasContext": "Cannot get a 2D canvas context",
   "editorPanels.timeline.notesCanvas": "Note timeline",
@@ -525,7 +526,7 @@ export default {
 
   "editorPanels.linePanel.group": "Group",
 
-  "editorPanels.linePanel.mask": "Mask",
+  "editorPanels.linePanel.mask": "Mask notes below",
   "editorPanels.linePanel.maskOn": "Mask the notes below",
   "editorPanels.linePanel.maskOff": "No mask",
   "editorPanels.linePanel.parent": "Parent line",
@@ -535,7 +536,7 @@ export default {
 
   "editorPanels.linePanel.noBinding": "Not bound",
   "editorPanels.linePanel.retained": "Kept: {name}",
-  "editorPanels.linePanel.bpmFactor": "Hold hit-effect rate",
+  "editorPanels.linePanel.bpmFactor": "BPM multiplier",
   "editorPanels.linePanel.anchorX": "Anchor X",
   "editorPanels.linePanel.anchorY": "Anchor Y",
   "editorPanels.linePanel.zOrder": "Z order",

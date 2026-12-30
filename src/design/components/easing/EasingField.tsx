@@ -174,6 +174,9 @@ export function EasingField({ value, onChange, label, disabled = false }: Easing
             id={id}
             className="easing-field-id"
             type="number"
+            // The easing id is the single keyboard entry point for this
+            // composite field; the selects remain available to pointer users.
+            tabIndex={0}
             textAlign="center"
             min={EASING_MIN}
             max={EASING_MAX}
@@ -209,7 +212,7 @@ export function EasingField({ value, onChange, label, disabled = false }: Easing
             value={directions.length ? (direction ?? DASH) : DASH}
             disabled={directionControl.disabled}
             aria-disabled={directionControl.ariaDisabled}
-            tabIndex={directionControl.tabIndex}
+            tabIndex={-1}
             aria-label={t("design.easing.direction")}
             onChange={(event) => {
               const id = easingId(family, event.currentTarget.value as EasingDirection);
@@ -233,6 +236,7 @@ export function EasingField({ value, onChange, label, disabled = false }: Easing
             className="easing-field-family"
             value={family}
             disabled={disabled}
+            tabIndex={-1}
             aria-label={t("design.easing.family")}
             onChange={(event) => setFamily(event.currentTarget.value as EasingFamily)}
           >

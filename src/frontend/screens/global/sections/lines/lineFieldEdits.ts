@@ -29,7 +29,7 @@ export interface LineFieldEdit {
   field: LineField;
   /** The form value; empty is meaningful only for optional fields. */
   value: string;
-  /** Checkbox state; only `rotateWithFather` reads it. */
+  /** Checkbox state for boolean line properties. */
   checked?: boolean;
 }
 
@@ -112,7 +112,11 @@ export function editLineField(
         return { ...line, Group: group };
       }
       case "isCover":
-        return { ...line, isCover: Number(edit.value) === 1 ? 1 : 0 };
+        return {
+          ...line,
+          isCover:
+            edit.checked === undefined ? (Number(edit.value) === 1 ? 1 : 0) : edit.checked ? 1 : 0,
+        };
       case "zOrder": {
         const value = numberValue(edit.value, multiple, t("editorPanels.linePanel.invalidZOrder"));
         return value === null ? line : { ...line, zOrder: Math.trunc(value) };

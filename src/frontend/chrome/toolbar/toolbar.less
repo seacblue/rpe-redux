@@ -31,11 +31,16 @@
   min-width: 0;
   height: var(--layout-toolbar-height);
   min-height: var(--layout-toolbar-height);
-  // Horizontal inset belongs to the individual controls, not the scroll frame:
-  // a toolbar row must clip flush at its own edges while it scrolls.
+  // The top toolbar keeps a leading inset inside its content box. The row still
+  // owns horizontal scrolling, while the right edge remains flush with the
+  // transport column instead of gaining a second outer gap.
   padding: var(--space-1-5) 0;
   background: var(--panel-header);
   border-bottom: 1px solid var(--edge-divider);
+}
+
+.redux-toolbar[data-surface-variant="top"] {
+  padding-inline-start: var(--space-3);
 }
 
 // The seam that resizes the transport card. The primitive is absolutely positioned,
@@ -183,6 +188,15 @@
   // A row is a fixed rail: hover fills, tooltips and value changes must never
   // grow it, or the bar twitches under the pointer.
   contain: layout style;
+}
+
+// The shared focus ring sits outside a control by design. Give the horizontal
+// top toolbar row a small breathing room around its clipping box so that ring is
+// complete on both edges while horizontal scrolling remains owned by the row.
+// The left rail has its own vertical layout and explicitly owns its overflow.
+.redux-app-root .redux-toolbar[data-surface-variant="top"] .redux-toolbar-line {
+  height: calc(100% + var(--space-1));
+  margin-block: calc(var(--space-0-5) * -1);
 }
 
 .redux-toolbar-line::-webkit-scrollbar {

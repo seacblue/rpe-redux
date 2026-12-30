@@ -218,7 +218,8 @@ export class LinePanel {
     const next = editLineField(session.chart, targets, {
       field,
       value: textValue(form, field),
-      checked: field === "rotateWithFather" ? checkedValue(form, "rotateWithFather") : undefined,
+      checked:
+        field === "isCover" || field === "rotateWithFather" ? checkedValue(form, field) : undefined,
     });
     if (next === session.chart) {
       return;
@@ -254,7 +255,7 @@ export class LinePanel {
     const values: Record<LineField, { value: string; checked?: boolean }> = {
       name: { value: t("model.line.untitled") },
       group: { value: "0" },
-      isCover: { value: "1" },
+      isCover: { value: "1", checked: true },
       zOrder: { value: "0" },
       bpmfactor: { value: "1" },
       anchorX: { value: "0.5" },

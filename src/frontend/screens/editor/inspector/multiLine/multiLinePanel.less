@@ -8,12 +8,10 @@
   width: 100%;
   max-height: calc(240px * var(--ui-scale, 1));
   margin: var(--space-2) 0;
-  padding: var(--space-2);
+  padding: 0 0 var(--space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-control);
-  background: var(--surface);
+  border-bottom: 1px solid var(--edge-divider);
 
   // The toolbar picker defines these on its popover; the embedded list paints
   // the same group and row states, so it carries the same neutral selection fill.

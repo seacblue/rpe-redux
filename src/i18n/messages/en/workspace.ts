@@ -747,7 +747,7 @@ export default {
     "The tree lists judge lines and groups. Click a line to open its properties page directly; Ctrl-click a group name to open the group actions instead of pretending the group is one line. Expanding the Inspector shows the list and the properties page side by side.",
   "tutorial.lines.edit.title": "Edit line properties",
   "tutorial.lines.edit.body":
-    "Edit the name, anchors, z-order, mask, texture, and Hold hit-effect rate in the properties face. These are chart values and can affect every note and event attached to the line.",
+    "Edit the name, anchors, z-order, note masking, texture, and BPM multiplier in the properties face. These are chart values and can affect every note and event attached to the line.",
   "tutorial.lines.organize.title": "Organise groups and parents",
   "tutorial.lines.organize.body":
     "Use groups for structure and parent relationships for inherited motion. A multi-selection exposes only safe shared fields; mixed values are written only after you choose a replacement.",

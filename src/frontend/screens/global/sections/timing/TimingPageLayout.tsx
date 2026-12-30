@@ -91,27 +91,30 @@ export function TimingPageLayout() {
     <div className="global-timing-page" data-view={pageView}>
       <InspectorPage key={pageView}>
         <div className="global-timing-split">
+          {pageView === "list" ? (
+            <div className="global-timing-top">
+              <TimingBeatWaveform chart={chart} revision={revision} showHeader={false} />
+              <section
+                className="global-timing-metronome-pane"
+                aria-label={t("editorPanels.inspector.metronome.title")}
+              >
+                {chart && chart.BPMList.length > 0 && runtime ? (
+                  <Metronome chart={chart} enabled interactive />
+                ) : (
+                  <span className="global-timing-metronome-empty">
+                    {t("chrome.inspector.timing.empty")}
+                  </span>
+                )}
+              </section>
+            </div>
+          ) : null}
           <div className="global-timing-main">
-            <TimingBeatWaveform chart={chart} revision={revision} />
             {pageView === "detail" ? (
               <GlobalTimingInspector onBack={() => timingPageView.set("list")} />
             ) : (
               <GlobalTimingWorkspace onOpenDetail={openDetail} playing={playing} />
             )}
           </div>
-          <section
-            className="global-timing-metronome-pane"
-            aria-label={t("editorPanels.inspector.metronome.title")}
-          >
-            <h2>{t("editorPanels.inspector.metronome.title")}</h2>
-            {chart && chart.BPMList.length > 0 && runtime ? (
-              <Metronome chart={chart} enabled interactive />
-            ) : (
-              <span className="global-timing-metronome-empty">
-                {t("chrome.inspector.timing.empty")}
-              </span>
-            )}
-          </section>
         </div>
       </InspectorPage>
     </div>

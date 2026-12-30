@@ -177,12 +177,19 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
       })),
     [lineGroups],
   );
-  // Inspector line rows reserve a three-character number column. Keep the
-  // embedded selector on the same tab stop, expanding only for a longer index.
-  const indexColumn = useMemo(() => {
-    const highest = lineOptions.reduce((maximum, option) => Math.max(maximum, option.index), 0);
-    return `${Math.max(3, String(highest).length)}ch`;
-  }, [lineOptions]);
+  // Keep the embedded selector's number column only as wide as the labels it
+  // actually renders. Noise rows include their visible `#` prefix in the same
+  // column, so neither row type needs to overflow or reserve a three-character
+  // gutter for small charts.
+  const lineWidth = lineOptions.reduce(
+    (maximum, option) => Math.max(maximum, String(option.index).length),
+    0,
+  );
+  const noiseWidth = noiseItems.reduce(
+    (maximum, item) => Math.max(maximum, `#${item.index}`.length),
+    0,
+  );
+  const indexColumn = `${Math.max(1, lineWidth, noiseWidth)}ch`;
   const lines = session.chart.judgeLineList;
   const available = useMemo(
     () => Array.from({ length: lines?.length ?? 0 }, (unused, index) => index),

@@ -23,12 +23,6 @@
     --field-rows-gap: var(--space-4);
   }
 
-  // A row inside the list reads its block margin from the container, so a
-  // wrapper component (`Field`, a conditional group) inherits the reset too.
-  .redux-field-row {
-    --field-row-margin-block: 0;
-  }
-
   &[data-divided="true"] > .redux-field-row + .redux-field-row {
     border-top: 1px solid var(--edge-divider);
     padding-top: var(--field-rows-gap);
@@ -127,6 +121,12 @@
   &[data-disabled="true"] .redux-field-control {
     pointer-events: none;
   }
+}
+
+// A row inside the list reads its block margin from the container, so a
+// wrapper component (`Field`, a conditional group) inherits the reset too.
+.redux-field-rows .redux-field-row {
+  --field-row-margin-block: 0;
 }
 
 .redux-field-label-column {

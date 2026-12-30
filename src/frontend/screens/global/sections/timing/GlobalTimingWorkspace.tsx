@@ -196,9 +196,6 @@ export function GlobalTimingWorkspace({
       <div className="global-timing-body">
         <div className="global-timing-list-shell">
           <div ref={listRef} className="global-timing-list">
-            <div className="global-timing-list-heading">
-              <strong>{t("editorPanels.inspector.form.bpm.title")}</strong>
-            </div>
             <div
               className="global-timing-bpm-list"
               role="listbox"

@@ -346,6 +346,10 @@ export function BeatField({
       className={`beat-field-part ${extraClass}`}
       type="text"
       inputMode="decimal"
+      // The whole beat is one keyboard field: typing a shorthand in the first
+      // box fills the stored triple, so the other two boxes remain mouse-entry
+      // targets without adding two extra stops to the Tab path.
+      tabIndex={index === 0 ? 0 : -1}
       // Each box holds one value of the beat, so a click replaces it exactly as
       // it would in a numeric field.
       holdsValue

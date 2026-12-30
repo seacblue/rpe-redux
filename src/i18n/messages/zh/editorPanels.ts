@@ -260,6 +260,7 @@ export default {
   "editorPanels.timingAlignment.waveform": "按下一拍开始对齐的音频波形",
   "editorPanels.timingAlignment.waiting": "正在准备音频波形……",
   "editorPanels.timingAlignment.empty": "添加 BPM 时值点和音频后即可预览节拍对齐。",
+  "editorPanels.timingAlignment.error": "音频波形加载失败。",
 
   "editorPanels.timeline.canvasContext": "无法获取 2D 画布上下文",
   "editorPanels.timeline.notesCanvas": "音符时间线",
@@ -476,7 +477,7 @@ export default {
 
   "editorPanels.linePanel.textureChange": "更改判定线贴图",
   "editorPanels.linePanel.invalidGroup": "分组无效",
-  "editorPanels.linePanel.invalidZOrder": "zOrder 或 Hold 打击特效速率无效",
+  "editorPanels.linePanel.invalidZOrder": "zOrder 或 BPM 倍率无效",
   "editorPanels.linePanel.invalidAnchor": "锚点必须是两个有限数字",
   "editorPanels.linePanel.applyLabel": "更新判定线属性",
   "editorPanels.linePanel.title": "判定线",
@@ -492,7 +493,7 @@ export default {
 
   "editorPanels.linePanel.group": "分组",
 
-  "editorPanels.linePanel.mask": "遮罩",
+  "editorPanels.linePanel.mask": "遮罩线下音符",
   "editorPanels.linePanel.maskOn": "遮罩线下音符",
   "editorPanels.linePanel.maskOff": "不遮罩",
   "editorPanels.linePanel.parent": "父线",
@@ -502,7 +503,7 @@ export default {
 
   "editorPanels.linePanel.noBinding": "不绑定",
   "editorPanels.linePanel.retained": "保留：{name}",
-  "editorPanels.linePanel.bpmFactor": "Hold 打击特效速率",
+  "editorPanels.linePanel.bpmFactor": "BPM 倍率",
   "editorPanels.linePanel.anchorX": "锚点 X",
   "editorPanels.linePanel.anchorY": "锚点 Y",
   "editorPanels.linePanel.zOrder": "Z 顺序",
