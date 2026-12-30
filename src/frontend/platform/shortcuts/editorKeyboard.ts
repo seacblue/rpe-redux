@@ -51,8 +51,6 @@ const INSPECTOR_LOCAL_KEYS = new Set([
   "Space",
   "ArrowLeft",
   "ArrowRight",
-  "ArrowUp",
-  "ArrowDown",
   "Home",
   "End",
 ]);
