@@ -249,7 +249,7 @@ export function ToolbarNumberField({
   const iconButton = iconAction ? (
     <IconButton
       icon={iconName(icon)}
-      size={16}
+      size={20}
       label={iconAction.label}
       active={iconAction.checked}
       onClick={iconAction.run}
@@ -259,7 +259,7 @@ export function ToolbarNumberField({
   ) : (
     <IconButton
       icon={iconName(icon)}
-      size={16}
+      size={20}
       label={tipTitle ?? label}
       tabIndex={-1}
       onClick={(event) => event.preventDefault()}
@@ -368,7 +368,7 @@ function ToolbarSelect({
     const iconButton = iconAction ? (
       <IconButton
         icon={iconName(icon)}
-        size={16}
+        size={20}
         label={iconAction.label}
         active={iconAction.checked}
         onClick={iconAction.run}
@@ -378,7 +378,7 @@ function ToolbarSelect({
     ) : (
       <IconButton
         icon={iconName(icon)}
-        size={16}
+        size={20}
         label={label ?? ""}
         tabIndex={-1}
         onClick={(event) => event.preventDefault()}

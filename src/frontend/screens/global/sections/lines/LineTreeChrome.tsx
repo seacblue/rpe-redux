@@ -1,5 +1,5 @@
 /**
- * Chrome around the chart-structure tree: the add/delete footer and the marquee
+ * Chrome around the chart-structure tree: the add footer and the marquee
  * rectangle.
  *
  * These pieces render outside the scrolling list but belong to the same panel,
@@ -122,25 +122,19 @@ function LineTreeCreateMenu({ canAddNoise, variant, onCreate }: LineTreeCreateMe
 }
 
 interface LineTreeFooterProps {
-  deleteEnabled: boolean;
-  deleteLabel: string;
   canAddNoise: boolean;
   /** Present while several lines are selected, so batch editing stays one press away. */
   multiEditLabel?: string;
   onEditSelection?(): void;
   onCreate(kind: LineTreeCreateKind, anchor: HTMLElement): void;
-  onDelete(): void;
 }
 
-/** Add-menu, delete, and multi-edit actions pinned under the list. */
+/** Add-menu and multi-edit actions pinned under the list. */
 export function LineTreeFooter({
-  deleteEnabled,
-  deleteLabel,
   canAddNoise,
   multiEditLabel,
   onEditSelection,
   onCreate,
-  onDelete,
 }: LineTreeFooterProps) {
   const multiEdit = multiEditLabel && onEditSelection;
   return (
@@ -157,12 +151,6 @@ export function LineTreeFooter({
           variant={multiEdit ? "outlined" : "solid"}
           onCreate={onCreate}
         />
-      </FooterActions>
-      <FooterActions className="line-tree-footer-actions">
-        <Button type="button" variant="danger" disabled={!deleteEnabled} onClick={onDelete}>
-          <Icon name="trash" size={14} />
-          <span className="redux-button-label">{deleteLabel}</span>
-        </Button>
       </FooterActions>
     </FooterBar>
   );

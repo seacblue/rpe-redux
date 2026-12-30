@@ -21,8 +21,6 @@ import {
 import { compareBeats, type Beat } from "../../../../../core/global/chart/timing/beat.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
 import {
-  deleteBlockArea,
-  duplicateBlockArea,
   translateBlockArea,
   updateBlockAreaProps,
 } from "../../../../../core/edit/noise/blockAreaEdits.ts";
@@ -290,8 +288,8 @@ function GeometryNumberField({
 /**
  * Render the property inspector for the currently selected noise area.
  *
- * Exposes duplicate/delete actions, a direct trigger to enter stage transform
- * mode, core metadata and initial-rectangle fields, the active-interval editor,
+ * Exposes a direct trigger to enter stage transform mode, core metadata and
+ * initial-rectangle fields, the active-interval editor,
  * and a collapsible summary of track counts and preserved advanced fields.
  */
 export function NoiseAreaInspector({
@@ -317,22 +315,6 @@ export function NoiseAreaInspector({
   const height = round3(bounds.top - bounds.bottom);
 
   const trackStats = useMemo(() => countAdvancedTrackStats(area), [area]);
-
-  const handleDuplicate = () => {
-    const result = duplicateBlockArea(session, areaKey, {
-      label: t("editorPanels.noiseArea.undo.duplicate"),
-      select: true,
-    });
-    if (!result.ok && result.error) {
-      notify(result.error, "warning");
-    }
-  };
-
-  const handleDelete = () => {
-    deleteBlockArea(session, areaKey, {
-      label: t("editorPanels.noiseArea.undo.delete"),
-    });
-  };
 
   const handleNameCommit = (trimmed: string): boolean => {
     const result = updateBlockAreaProps(
@@ -480,21 +462,6 @@ export function NoiseAreaInspector({
       <div className="noise-inspector-header">
         <div className="noise-inspector-title-row">
           <h3 className="line-panel-section-title">{t("editorPanels.noiseArea.inspectorTitle")}</h3>
-          <div className="noise-inspector-header-actions">
-            <IconButton
-              icon="copy"
-              size="small"
-              label={t("editorPanels.noiseArea.duplicate")}
-              onClick={handleDuplicate}
-            />
-            <IconButton
-              icon="trash"
-              size="small"
-              className="noise-inspector-delete"
-              label={t("editorPanels.noiseArea.delete")}
-              onClick={handleDelete}
-            />
-          </div>
         </div>
         <Button
           type="button"

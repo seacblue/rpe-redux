@@ -2,7 +2,7 @@
  * Noise-area group rendered inside the judge-line tree.
  *
  * Presents authored `chart.blockAreaList` entries as a collapsible folder on
- * the same visual grid as judge-line folders, with row duplicate/delete actions.
+ * the same visual grid as judge-line folders, with selectable rows.
  */
 import { useMemo, type CSSProperties } from "react";
 import type { Chart } from "../../../../../core/global/chart/chart.ts";
@@ -14,14 +14,8 @@ import {
   formatNoiseAreaLabel,
   noiseAreaSwatchHex,
 } from "../../../../../core/global/chart/noise/blockAreaTracks.ts";
-import type { EditorSession } from "../../../../../core/edit/session/session.ts";
 import { blockAreaSelectionKey } from "../../../../../core/edit/noise/blockAreaSelection.ts";
-import {
-  deleteBlockArea,
-  duplicateBlockArea,
-} from "../../../../../core/edit/noise/blockAreaEdits.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
-import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { ListRow } from "../../../../../design/components/list/ListRow.tsx";
 import { TreeFolder } from "../../../../../design/patterns/tree/TreeFolder.tsx";
@@ -29,51 +23,25 @@ import { getLanguage, t } from "../../../../../i18n/index.ts";
 
 /** Props supplied by the judge-line tree host for the noise-area group. */
 export interface NoiseAreaSectionProps {
-  session: EditorSession;
   chart: Chart;
   selectedBlockAreaKey: string | null;
   folded: boolean;
   onToggleFold(): void;
   onSelectArea(areaKey: string): void;
-  onNotify(message: string, kind?: string): void;
 }
 
-/** Collapsible noise-area group with row duplicate/delete actions. */
+/** Collapsible noise-area group with selectable rows. */
 export function NoiseAreaSection({
-  session,
   chart,
   selectedBlockAreaKey,
   folded,
   onToggleFold,
   onSelectArea,
-  onNotify,
 }: NoiseAreaSectionProps): React.JSX.Element {
   const areas = useMemo<readonly BlockArea[]>(
     () => chart.blockAreaList ?? [],
     [chart.blockAreaList],
   );
-
-  const handleDuplicate = (areaKey: string) => {
-    const result = duplicateBlockArea(session, areaKey, {
-      label: t("editorPanels.noiseArea.undo.duplicate"),
-      select: true,
-    });
-    if (!result.ok) {
-      if (result.error) {
-        onNotify(result.error, "error");
-      }
-      return;
-    }
-    if (result.id) {
-      onSelectArea(result.id);
-    }
-  };
-
-  const handleDelete = (areaKey: string) => {
-    deleteBlockArea(session, areaKey, {
-      label: t("editorPanels.noiseArea.undo.delete"),
-    });
-  };
 
   const groupTitle = t("editorPanels.noiseArea.groupTitle");
   const fallbackNoiseName =
@@ -148,6 +116,11 @@ export function NoiseAreaSection({
             >
               <span className="line-list-index noise-area-index">{`#${index}`}</span>
               <span
+                className="chart-element-type-dot chart-element-type-dot--noise"
+                aria-label={t("editorPanels.noiseArea.typeDotLabel")}
+                data-tip-title={t("editorPanels.noiseArea.typeDotLabel")}
+              />
+              <span
                 className="noise-area-swatch"
                 style={{ "--noise-area-swatch": swatchHex } as CSSProperties}
                 aria-hidden="true"
@@ -156,28 +129,6 @@ export function NoiseAreaSection({
               {isBlockAreaInverted(area) && (
                 <span className="noise-area-badge">{t("editorPanels.noiseArea.invertBadge")}</span>
               )}
-              <span className="noise-row-actions">
-                <IconButton
-                  icon="copy"
-                  size="small"
-                  className="noise-row-action"
-                  label={t("editorPanels.noiseArea.duplicate")}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleDuplicate(key);
-                  }}
-                />
-                <IconButton
-                  icon="trash"
-                  size="small"
-                  className="noise-row-action noise-row-delete"
-                  label={t("editorPanels.noiseArea.delete")}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleDelete(key);
-                  }}
-                />
-              </span>
             </ListRow>
           );
         })

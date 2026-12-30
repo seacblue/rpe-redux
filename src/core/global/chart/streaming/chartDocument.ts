@@ -152,6 +152,7 @@ function headerValues(header: ChartHeader): Record<string, unknown> {
     BPMList: header.BPMList,
     ...(header.judgeLineGroup ? { judgeLineGroup: header.judgeLineGroup } : {}),
     ...(header.blockAreaList ? { blockAreaList: header.blockAreaList } : {}),
+    ...(header.mediaElementList ? { mediaElementList: header.mediaElementList } : {}),
     ...(header.effects ? { effects: header.effects } : {}),
     ...(header.shaderEvents ? { shaderEvents: header.shaderEvents } : {}),
     ...(header.markers ? { markers: header.markers } : {}),
@@ -1175,6 +1176,7 @@ function chartHeader(chart: Chart, lineCount: number): ChartHeader {
   delete extras.BPMList;
   delete extras.judgeLineGroup;
   delete extras.blockAreaList;
+  delete extras.mediaElementList;
   delete extras.effects;
   delete extras.shaderEvents;
   delete extras.markers;
@@ -1184,6 +1186,7 @@ function chartHeader(chart: Chart, lineCount: number): ChartHeader {
     BPMList: chart.BPMList,
     ...(chart.judgeLineGroup ? { judgeLineGroup: chart.judgeLineGroup } : {}),
     ...(chart.blockAreaList ? { blockAreaList: chart.blockAreaList } : {}),
+    ...(chart.mediaElementList ? { mediaElementList: chart.mediaElementList } : {}),
     ...(Array.isArray(chart.effects) ? { effects: chart.effects } : {}),
     ...(Array.isArray(chart.shaderEvents) ? { shaderEvents: chart.shaderEvents } : {}),
     ...(Array.isArray(chart.markers) ? { markers: chart.markers } : {}),

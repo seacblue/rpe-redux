@@ -17,6 +17,7 @@ export interface LineTreeMemoProps {
   selectedBlockAreaKey?: string | null;
   collapsedGroups: ReadonlySet<string>;
   noiseGroupFolded?: boolean;
+  showNoiseAreas?: boolean;
   treeLayout: GlobalView;
   onOpenDetail?: () => void;
 }
@@ -79,6 +80,7 @@ export function lineTreePropsEqual(previous: LineTreeMemoProps, next: LineTreeMe
     (previous.selectedBlockAreaKey ?? null) === (next.selectedBlockAreaKey ?? null) &&
     sameSet(previous.collapsedGroups, next.collapsedGroups) &&
     Boolean(previous.noiseGroupFolded) === Boolean(next.noiseGroupFolded) &&
+    Boolean(previous.showNoiseAreas) === Boolean(next.showNoiseAreas) &&
     previous.treeLayout === next.treeLayout &&
     previous.onOpenDetail === next.onOpenDetail
   );

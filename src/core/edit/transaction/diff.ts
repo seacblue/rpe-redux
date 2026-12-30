@@ -130,8 +130,14 @@ function extendTimedBeat(bounds: { start: number; end: number }, value: unknown)
     }
     return;
   }
-  extendBeat(bounds, value.startTime ?? value.start ?? value.appearTime ?? value.beat);
-  extendBeat(bounds, value.endTime ?? value.end ?? value.disappearTime ?? value.beat);
+  extendBeat(
+    bounds,
+    value.startTime ?? value.start ?? value.appearTime ?? value.appear ?? value.beat,
+  );
+  extendBeat(
+    bounds,
+    value.endTime ?? value.end ?? value.disappearTime ?? value.disappear ?? value.beat,
+  );
 }
 
 /** Freeze one collection counts accumulator. */
@@ -381,6 +387,11 @@ export function computeTransactionDiff(before: Chart, after: Chart): Transaction
     updated: 0,
     deleted: 0,
   };
+  const mediaElementCounts: MutableCounts = {
+    inserted: 0,
+    updated: 0,
+    deleted: 0,
+  };
   const markerCounts: MutableCounts = { inserted: 0, updated: 0, deleted: 0 };
   const changes: TransactionFieldChange[] = [];
   const affectedLineIndices = new Set<number>();
@@ -605,6 +616,17 @@ export function computeTransactionDiff(before: Chart, after: Chart): Transaction
     );
   }
 
+  if (before.mediaElementList !== after.mediaElementList) {
+    diffRecordList(
+      before.mediaElementList,
+      after.mediaElementList,
+      "mediaElement",
+      mediaElementCounts,
+      changes,
+      beatBounds,
+    );
+  }
+
   if ((before as { markers?: unknown }).markers !== (after as { markers?: unknown }).markers) {
     diffRecordList(
       readTimelineMarkers(before),
@@ -627,6 +649,7 @@ export function computeTransactionDiff(before: Chart, after: Chart): Transaction
     events: freezeCounts(eventCounts),
     ...(hasCounts(shaderEventCounts) ? { shaderEvents: freezeCounts(shaderEventCounts) } : {}),
     ...(hasCounts(blockAreaCounts) ? { blockAreas: freezeCounts(blockAreaCounts) } : {}),
+    ...(hasCounts(mediaElementCounts) ? { mediaElements: freezeCounts(mediaElementCounts) } : {}),
     ...(hasCounts(markerCounts) ? { markers: freezeCounts(markerCounts) } : {}),
     metadataFields,
     timingChanged,

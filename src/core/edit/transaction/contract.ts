@@ -7,6 +7,11 @@ import type {
   JudgeLineNote,
 } from "../../global/chart/chart.ts";
 import type { BlockArea, BlockAreaPoint } from "../../global/chart/noise/blockArea.ts";
+import type {
+  MediaElement,
+  MediaElementPosition,
+  MediaElementScale,
+} from "../../global/chart/media/mediaElement.ts";
 import type { TimelineMarker, TimelineMarkerPatch } from "../../global/chart/timelineMarkers.ts";
 import type { Beat } from "../../global/chart/timing/beat.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
@@ -210,6 +215,29 @@ export interface TransactionBlockAreaOperations {
   readonly delete?: readonly (ChartObjectId | number)[];
 }
 
+/** Insert one placed image/animated-image element into `chart.mediaElementList`. */
+export interface TransactionMediaElementInsert {
+  readonly mediaElement: Partial<MediaElement> & {
+    readonly id?: ChartObjectId;
+    readonly position: MediaElementPosition;
+    readonly rotation: number;
+    readonly scale: MediaElementScale;
+  } & ChartPatch;
+}
+
+/** Patch one existing media element by its stable id. */
+export interface TransactionMediaElementUpdate {
+  readonly id: ChartObjectId;
+  readonly patch: Partial<MediaElement> & ChartPatch;
+}
+
+/** Root `chart.mediaElementList` mutations applied atomically in one transaction. */
+export interface TransactionMediaElementOperations {
+  readonly insert?: readonly TransactionMediaElementInsert[];
+  readonly update?: readonly TransactionMediaElementUpdate[];
+  readonly delete?: readonly ChartObjectId[];
+}
+
 /** Insert one timeline marker into `chart.markers`. */
 export interface TransactionMarkerInsert {
   readonly marker: Omit<TimelineMarker, "id"> & { readonly id?: string };
@@ -257,6 +285,7 @@ export interface ChartTransactionRequest {
   readonly shaderEvents?: TransactionShaderEventOperations;
   readonly effects?: TransactionEffectOperations;
   readonly blockAreas?: TransactionBlockAreaOperations;
+  readonly mediaElements?: TransactionMediaElementOperations;
   readonly markers?: TransactionMarkerOperations;
   readonly curveNotes?: readonly TransactionCurveNotesInsert[];
 }
@@ -367,6 +396,7 @@ export interface TransactionFieldChange {
     | "event"
     | "shaderEvent"
     | "blockArea"
+    | "mediaElement"
     | "marker";
   readonly action: "insert" | "update" | "delete";
   readonly lineIndex?: number;
@@ -380,6 +410,7 @@ export interface TransactionDiffSummary {
   readonly events: TransactionCollectionCounts;
   readonly shaderEvents?: TransactionCollectionCounts;
   readonly blockAreas?: TransactionCollectionCounts;
+  readonly mediaElements?: TransactionCollectionCounts;
   readonly markers?: TransactionCollectionCounts;
   readonly metadataFields: readonly string[];
   readonly timingChanged: boolean;

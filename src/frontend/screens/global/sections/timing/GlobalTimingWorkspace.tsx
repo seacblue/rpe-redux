@@ -103,7 +103,7 @@ export function GlobalTimingWorkspace({
 
   /** Selects a timing point and moves the playhead to its chart time. */
   const selectPoint = (index: number): void => {
-    selectTimingPoint(index, entries, chart, runtime);
+    selectTimingPoint(index, entries, runtime);
     onOpenDetail?.("point");
   };
   const listbox = useListbox({

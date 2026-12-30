@@ -1,6 +1,6 @@
 /**
  * The chart-structure tree: one flat folder level, native noise-area rows,
- * multi-select judge lines, delete actions, and stable-id multi-select.
+ * multi-select judge lines, and stable-id multi-select.
  */
 import {
   useCallback,
@@ -17,16 +17,14 @@ import { EmptyState } from "../../../../../design/components/empty-state/EmptySt
 import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { handleFolderTitleClick } from "../../../../../design/patterns/tree/folderTitleClick.ts";
 import { createLine, type Chart, type JudgeLine } from "../../../../../core/global/chart/chart.ts";
-import { deleteLine } from "../../../../../core/global/chart/line/lineEdits.ts";
 import { lineGroupIndex, groupNames } from "../../../../../core/global/chart/line/lineGroups.ts";
 import {
   addLineGroup,
-  removeLineGroup,
   reorderLineGroup,
 } from "../../../../../core/global/chart/line/lineTreeEdits.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
 import { blockAreaSelectionKey } from "../../../../../core/edit/noise/blockAreaSelection.ts";
-import { createBlockArea, deleteBlockArea } from "../../../../../core/edit/noise/blockAreaEdits.ts";
+import { createBlockArea } from "../../../../../core/edit/noise/blockAreaEdits.ts";
 import {
   createListSelectionState,
   listSelectionStateAfterClick,
@@ -49,7 +47,6 @@ import { useLineTreeReveal, type LineTreeReveal } from "./useLineTreeReveal.ts";
 import { LineFolderSection, LineRow, LineTreeGrid } from "./LineTreeRows.tsx";
 import { NoiseAreaSection } from "./NoiseAreaSection.tsx";
 import type { GlobalView } from "../../globalView.ts";
-import { errorMessage } from "../../../../../core/utils/errors.ts";
 /** Props supplied by the mounted line panel; selection ids stay stable across edits. */
 interface LineTreeProps {
   session: EditorSession;
@@ -65,6 +62,8 @@ interface LineTreeProps {
   collapsedGroups: ReadonlySet<string>;
   /** Whether the integrated noise-area folder is collapsed. */
   noiseGroupFolded?: boolean;
+  /** Whether this tree includes the noise-area section below judge lines. */
+  showNoiseAreas?: boolean;
   scrollTopRef: { current: number | null };
   treeLayout: GlobalView;
   onToggleGroup(name: string): void;
@@ -90,6 +89,7 @@ export const LineTree = memo(function LineTree({
   selectedBlockAreaKey = null,
   collapsedGroups,
   noiseGroupFolded = false,
+  showNoiseAreas = true,
   scrollTopRef,
   treeLayout,
   onToggleGroup,
@@ -422,63 +422,12 @@ export const LineTree = memo(function LineTree({
     }
     setCreatePrompt({ kind, group: activeGroup, anchor, value: "1" });
   };
-  /** Deletes one line and focuses the nearest remaining line. */
-  const deleteRow = (index: number) => {
-    const next = deleteLine(chart, index);
-    const remaining = next.judgeLineList?.length ?? 0;
-    const target = Math.max(0, Math.min(index, remaining - 1));
-    onCommit(t("editorPanels.linePanel.deleteLabel"), next, target);
-  };
-
   const noiseSelected = selectedBlockAreaKey !== null;
-  const activeBucket = buckets[activeGroup] ?? [];
-  const deletingEmptyFolder = folderSelected && activeBucket.length === 0 && labels.length > 0;
-  const deleteEnabled = noiseSelected || lines.length > 0 || deletingEmptyFolder;
-  const deleteLabel = t(
-    noiseSelected
-      ? "editorPanels.noiseArea.delete"
-      : deletingEmptyFolder
-        ? "editorPanels.linePanel.deleteGroupLabel"
-        : "editorPanels.linePanel.deleteLabel",
-  );
   const multiEditLabel =
     !noiseSelected && !folderSelected && selected.size > 1
       ? t("editorPanels.linePanel.editSelected", { count: selected.size })
       : undefined;
 
-  /** Deletes the selected noise area, selected line, or selected folder. */
-  const deleteSelected = () => {
-    if (selectedBlockAreaKey !== null) {
-      deleteBlockArea(session, selectedBlockAreaKey, {
-        label: t("editorPanels.noiseArea.undo.delete"),
-      });
-      return;
-    }
-    const bucket = activeBucket;
-    if (folderSelected && !bucket.length) {
-      if (!labels.length) {
-        return;
-      }
-      try {
-        onCommit(
-          t("editorPanels.linePanel.deleteGroupLabel"),
-          removeLineGroup(chart, activeGroup),
-          session.lineIndex,
-        );
-        onSelectFolder(labels.length > 1 ? Math.max(0, activeGroup - 1) : null);
-      } catch (error) {
-        onNotify(errorMessage(error), "error");
-      }
-      return;
-    }
-    if (!bucket.length || !lines.length) {
-      return;
-    }
-    const index = bucket.includes(session.lineIndex)
-      ? session.lineIndex
-      : bucket[bucket.length - 1];
-    deleteRow(index);
-  };
   const indexColumn = useMemo(() => {
     const lineDigits = lines.length > 0 ? String(lines.length - 1).length : 1;
     const areaCount = chart.blockAreaList?.length ?? 0;
@@ -510,15 +459,13 @@ export const LineTree = memo(function LineTree({
   };
 
   const noiseSection =
-    onToggleNoiseGroup && onSelectBlockArea ? (
+    showNoiseAreas && onToggleNoiseGroup && onSelectBlockArea ? (
       <NoiseAreaSection
-        session={session}
         chart={chart}
         selectedBlockAreaKey={selectedBlockAreaKey}
         folded={noiseGroupFolded}
         onToggleFold={onToggleNoiseGroup}
         onSelectArea={onSelectBlockArea}
-        onNotify={onNotify}
       />
     ) : null;
 
@@ -658,13 +605,10 @@ export const LineTree = memo(function LineTree({
         )}
       </div>
       <LineTreeFooter
-        deleteEnabled={deleteEnabled}
-        deleteLabel={deleteLabel}
         canAddNoise={Boolean(onSelectBlockArea)}
         multiEditLabel={multiEditLabel}
         onEditSelection={() => onOpenDetail?.()}
         onCreate={requestCreate}
-        onDelete={deleteSelected}
       />
       <LineTreeMarqueeBox box={marquee} />
       <LineTreeCreatePrompt

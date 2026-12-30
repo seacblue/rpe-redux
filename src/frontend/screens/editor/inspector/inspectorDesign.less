@@ -95,6 +95,13 @@
   font-size: var(--type-label);
   line-height: var(--line-body);
   text-align: center;
+  animation: redux-empty-state-in var(--design-dur-enter) var(--design-ease-enter) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspector-empty-hint {
+    animation: none;
+  }
 }
 
 // The note pane wraps its keyed property view to observe focus; the wrapper

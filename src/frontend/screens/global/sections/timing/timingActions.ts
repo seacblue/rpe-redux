@@ -14,7 +14,6 @@ import { timingInspectorTarget, timingPointSelection } from "./timingSelection.t
 export function selectTimingPoint(
   index: number,
   entries: Chart["BPMList"],
-  chart: Chart | null,
   runtime: EditorRuntime | null,
 ): void {
   timingInspectorTarget.set("point");
@@ -25,10 +24,7 @@ export function selectTimingPoint(
   }
   // Timing points are global beats, so the conversion deliberately uses factor 1
   // rather than the selected line's BPM factor.
-  const tempo = runtime.providers.session.tempo.get();
-  const offset = Number(chart?.META.offset ?? 0) / 1000;
-  runtime.providers.playback.playback.seek(
-    tempo.seconds(beatValue(entry.startTime)) + offset,
-    true,
-  );
+  // `seekBeat` also invalidates the timeline immediately, so the visible
+  // playhead follows the selected BPM row instead of waiting for another tick.
+  runtime.providers.playback.seekBeat(beatValue(entry.startTime), true);
 }

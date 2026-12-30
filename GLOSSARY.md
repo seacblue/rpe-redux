@@ -12,6 +12,18 @@ RPE Redux manages Projects that contain chart Documents and the editor state ass
 
 **Document session**: The editor state in which a Document is currently mounted, including its path, format, dirty flag, and fingerprint. _Avoid_: Active project
 
+## Chart authoring
+
+**Chart element**: A user-authored entity placed in the chart stage and edited as part of the chart structure. The current kinds are judge lines, noise areas, and media elements. _Avoid_: resource, layer
+
+**Judge line**: A playable chart element that owns note placement and line events. It is not the name for every stage element. _Avoid_: line for a noise area or media element
+
+**Noise area**: A chart element that masks or marks a rectangular stage region over time. It has geometry, lifetime, and transform tracks but does not own notes. _Avoid_: noise line
+
+**Media element**: A chart element that presents a media source on the stage, such as an image, animated image, or other supported visual content. It owns placement and presentation state, while the source remains a media resource. _Avoid_: image object, resource line
+
+**Media resource**: A file, blob, URL, or other source selected by a media element. It is not itself a placed chart element. _Avoid_: media element
+
 ## Script authoring
 
 **Script**: A standalone executable unit independent of Extensions. Each user script owns one folder under `user-data/scripts/<id>/` with `script.json` and an optional whole-script source file; shipped scripts live in `src/assets/scripts/<id>/`. Registration automatically creates the script's own shortcut command under the scripts category. _Avoid_: Extension script, plugin script

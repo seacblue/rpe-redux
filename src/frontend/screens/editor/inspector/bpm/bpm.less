@@ -9,18 +9,34 @@
 // once the column scrolls.
 .bpm-panel {
   display: flex;
-  flex: 1 0 auto;
+  flex: 1 1 auto;
   flex-direction: column;
-  min-height: 100%;
+  min-height: 0;
+  height: auto;
+}
+
+.bpm-panel-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 .bpm-detect {
   display: grid;
   flex: none;
   gap: var(--space-2);
-  margin-top: auto;
+  margin-top: 0;
   padding-top: var(--space-4);
-  border-top: 1px solid var(--edge-divider);
+}
+
+.bpm-detect-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.bpm-detect-with-align .bpm-detect-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .bpm-detect-action {
@@ -41,12 +57,6 @@
   margin: var(--space-2) 0 0;
 }
 
-.bpm-offset-actions {
-  display: flex;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-
 .bpm-error {
   margin: var(--space-3) 0 0;
   white-space: pre-wrap;
@@ -54,9 +64,6 @@
 
 .bpm-attributes {
   display: grid;
-  margin-bottom: var(--space-4);
-  padding-bottom: var(--space-4);
-  border-bottom: 1px solid var(--edge-divider);
 }
 
 .bpm-attributes-head {

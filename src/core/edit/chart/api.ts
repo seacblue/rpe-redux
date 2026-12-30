@@ -17,6 +17,7 @@ import {
 } from "../../global/chart/chart.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
 import type { BlockArea } from "../../global/chart/noise/blockArea.ts";
+import { mediaElementAssetName, type MediaElement } from "../../global/chart/media/mediaElement.ts";
 import { beatValue } from "../../global/chart/timing/beat.ts";
 import { TempoMap } from "../../global/chart/timing/tempo.ts";
 import { createLateBound } from "../../utils/lateBound.ts";
@@ -36,6 +37,7 @@ import {
   readLineSummaries,
   sameReadFilter,
   type ChartReadFilterOptions,
+  type ChartReadCollectionName,
   type ChartReadLineSummary,
   type NormalizedChartReadFilter,
 } from "./readFilter.ts";
@@ -71,9 +73,9 @@ export interface ChartReadLineGroup {
 export type ChartReadNote = ReadonlyChart<JudgeLineNote>;
 export type ChartReadEvent = ReadonlyChart<JudgeLineEvent>;
 export type ChartReadBlockArea = ReadonlyChart<BlockArea>;
+export type ChartReadMediaElement = ReadonlyChart<MediaElement>;
 
-export type ChartReadCollection =
-  "metadata" | "timing" | "lines" | "notes" | "events" | "blockAreas";
+export type ChartReadCollection = ChartReadCollectionName;
 
 export type ChartReadItem<Collection extends ChartReadCollection> = Collection extends "metadata"
   ? ChartReadMeta
@@ -85,7 +87,9 @@ export type ChartReadItem<Collection extends ChartReadCollection> = Collection e
         ? ChartNoteReadRef
         : Collection extends "blockAreas"
           ? ChartReadBlockArea
-          : ChartEventReadRef;
+          : Collection extends "mediaElements"
+            ? ChartReadMediaElement
+            : ChartEventReadRef;
 
 export interface ChartReadState {
   readonly chartFingerprint: string | null;
@@ -155,7 +159,7 @@ export interface ChartEventReadRef {
 }
 
 export interface ChartResourceReference {
-  readonly kind: "song" | "background" | "lineTexture" | "attachUI";
+  readonly kind: "song" | "background" | "lineTexture" | "attachUI" | "media";
   readonly name: string;
 }
 
@@ -219,6 +223,8 @@ export interface ChartApi {
   event(id: ChartObjectId): Promise<ChartEventReadRef | null>;
   blockAreas(): Promise<readonly ChartReadBlockArea[]>;
   blockArea(id: ChartObjectId): Promise<ChartReadBlockArea | null>;
+  mediaElements(): Promise<readonly ChartReadMediaElement[]>;
+  mediaElement(id: ChartObjectId): Promise<ChartReadMediaElement | null>;
   inspect(options?: ChartInspectOptions): Promise<ChartInspection | null>;
 }
 
@@ -252,6 +258,7 @@ const detachedTimingSnapshots = new WeakMap<object, ChartReadTiming>();
 const detachedNoteSnapshots = new WeakMap<object, ChartReadNote>();
 const detachedEventSnapshots = new WeakMap<object, ChartReadEvent>();
 const detachedBlockAreaSnapshots = new WeakMap<object, ChartReadBlockArea>();
+const detachedMediaElementSnapshots = new WeakMap<object, ChartReadMediaElement>();
 
 /** Clone and freeze one chart value while reusing the current source identity. */
 function detachedValue<T extends object, R>(value: T, cache: WeakMap<object, R>): R {
@@ -292,6 +299,11 @@ function detachedEvent(event: JudgeLineEvent): ChartReadEvent {
 /** Return one detached noise block area without copying unrelated chart content. */
 function detachedBlockArea(area: BlockArea): ChartReadBlockArea {
   return detachedValue(area, detachedBlockAreaSnapshots);
+}
+
+/** Return one detached media element without exposing mutable chart state. */
+function detachedMediaElement(element: MediaElement): ChartReadMediaElement {
+  return detachedValue(element, detachedMediaElementSnapshots);
 }
 
 /** Returns a frozen, detached copy of the chart for read-only consumers. */
@@ -469,6 +481,9 @@ function resourceReferences(snapshot: ChartReadSnapshot): readonly ChartResource
     add("lineTexture", line.Texture);
     add("attachUI", line.attachUI);
   }
+  for (const element of snapshot.mediaElementList ?? []) {
+    add("media", mediaElementAssetName(element));
+  }
   return Object.freeze(references);
 }
 
@@ -511,6 +526,15 @@ function readPageFromSource(
         )
       : (source.blockAreaList ?? []);
     const page = areas.slice(offset, offset + size).map(detachedBlockArea);
+    return Object.freeze(page);
+  }
+  if (collection === "mediaElements") {
+    const elements = filter
+      ? (source.mediaElementList ?? []).filter((element) =>
+          matchesBeatWindow(element.appear, element.disappear, filter),
+        )
+      : (source.mediaElementList ?? []);
+    const page = elements.slice(offset, offset + size).map(detachedMediaElement);
     return Object.freeze(page);
   }
 
@@ -613,6 +637,13 @@ function collectionTotal(
           matchesBeatWindow(area.appearTime, area.disappearTime, filter),
         ).length
       : (source.blockAreaList?.length ?? 0);
+  }
+  if (collection === "mediaElements") {
+    return filter
+      ? (source.mediaElementList ?? []).filter((element) =>
+          matchesBeatWindow(element.appear, element.disappear, filter),
+        ).length
+      : (source.mediaElementList?.length ?? 0);
   }
   if (filter) {
     return countSourceItems(source, collection, filter);
@@ -767,7 +798,10 @@ export function createChartApi(host: ChartApiHost): ChartApi {
     }
 
     const analysis =
-      collection !== "blockAreas" && captureResult.source && captureResult.revision.chartFingerprint
+      collection !== "blockAreas" &&
+      collection !== "mediaElements" &&
+      captureResult.source &&
+      captureResult.revision.chartFingerprint
         ? host.analysis?.()
         : null;
     if (analysis) {
@@ -970,6 +1004,13 @@ export function createChartApi(host: ChartApiHost): ChartApi {
     async blockArea(id: ChartObjectId): Promise<ChartReadBlockArea | null> {
       const area = capture().source?.blockAreaList?.find((candidate) => candidate.id === id);
       return area ? detachedBlockArea(area) : null;
+    },
+    async mediaElements(): Promise<readonly ChartReadMediaElement[]> {
+      return Object.freeze((capture().source?.mediaElementList ?? []).map(detachedMediaElement));
+    },
+    async mediaElement(id: ChartObjectId): Promise<ChartReadMediaElement | null> {
+      const element = capture().source?.mediaElementList?.find((candidate) => candidate.id === id);
+      return element ? detachedMediaElement(element) : null;
     },
     async inspect(options: ChartInspectOptions = {}): Promise<ChartInspection | null> {
       const captured = capture();

@@ -94,6 +94,7 @@ import {
   applyBlockAreas,
   applyCurveNotes,
   applyEffects,
+  applyMediaElements,
   applyMarkers,
   applyShaderEvents,
 } from "./advancedOps.ts";
@@ -1892,6 +1893,9 @@ export function applyRequest(
   }
   if (request.blockAreas !== undefined) {
     applyBlockAreas(state, request.blockAreas, advancedHelpers);
+  }
+  if (request.mediaElements !== undefined) {
+    applyMediaElements(state, request.mediaElements, advancedHelpers);
   }
   if (request.markers !== undefined) {
     applyMarkers(state, request.markers, advancedHelpers);

@@ -5,6 +5,7 @@ import type { ChartInspection, ChartInspectOptions } from "./chartInspect.ts";
 import type { ApiResult } from "./contract.ts";
 import type {
   ChartReadBlockArea,
+  ChartReadMediaElement,
   ChartReadCollection,
   ChartEventReadRef,
   ChartReadEvent,
@@ -115,6 +116,10 @@ export const chart = Object.freeze({
   blockAreas(): Promise<ApiResult<readonly ChartReadBlockArea[]>> {
     return withChart((api) => api.blockAreas());
   },
+  /** Return all detached media elements in chart order. */
+  mediaElements(): Promise<ApiResult<readonly ChartReadMediaElement[]>> {
+    return withChart((api) => api.mediaElements());
+  },
   /** Song, image, texture, and attach-ui resource names declared by the chart. */
   resources(): Promise<ApiResult<readonly ChartResourceReference[]>> {
     return withChart((api) => api.resources());
@@ -143,6 +148,10 @@ export const chart = Object.freeze({
   blockArea(id: ChartObjectId): Promise<ApiResult<ChartReadBlockArea | null>> {
     return withChart((api) => api.blockArea(id));
   },
+  /** One media element by id, or null when the id is unknown. */
+  mediaElement(id: ChartObjectId): Promise<ApiResult<ChartReadMediaElement | null>> {
+    return withChart((api) => api.mediaElement(id));
+  },
 });
 
 export type ChartHandle = typeof chart;
@@ -150,6 +159,7 @@ export type ChartHandle = typeof chart;
 export type {
   ChartEventReadRef,
   ChartReadBlockArea,
+  ChartReadMediaElement,
   ChartReadCollection,
   ChartReadEvent,
   ChartReadFilterOptions,

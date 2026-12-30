@@ -373,6 +373,7 @@ export function chartHeaderFromScan(scan: ChartJsonScan): ChartHeader {
   delete extras.BPMList;
   delete extras.judgeLineGroup;
   delete extras.blockAreaList;
+  delete extras.mediaElementList;
   delete extras.effects;
   delete extras.shaderEvents;
   delete extras.markers;
@@ -384,6 +385,9 @@ export function chartHeaderFromScan(scan: ChartJsonScan): ChartHeader {
       : {}),
     ...(Array.isArray(values.blockAreaList)
       ? { blockAreaList: values.blockAreaList as BlockArea[] }
+      : {}),
+    ...(Array.isArray(values.mediaElementList)
+      ? { mediaElementList: values.mediaElementList as ChartHeader["mediaElementList"] }
       : {}),
     ...(Array.isArray(values.effects) ? { effects: values.effects } : {}),
     ...(Array.isArray(values.shaderEvents) ? { shaderEvents: values.shaderEvents } : {}),

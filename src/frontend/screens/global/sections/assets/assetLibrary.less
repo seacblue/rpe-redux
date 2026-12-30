@@ -176,6 +176,26 @@
   text-align: center;
 }
 
+// Keep the library's two primary list actions on one readable row. The shared
+// footer still owns the strip and action semantics; this surface only chooses
+// equal columns so the outlined folder action stays left of the solid import
+// action (with delete inserted between them when it is available).
+.asset-tree-footer {
+  align-items: stretch;
+}
+
+.asset-tree-footer .asset-tree-footer-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  width: 100%;
+}
+
+.asset-tree-footer .asset-tree-footer-actions > .redux-button {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .redux-app-root .asset-row {
   display: flex;
   align-items: center;

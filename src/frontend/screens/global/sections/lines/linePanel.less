@@ -15,6 +15,24 @@
   color: var(--foreground);
 }
 
+.line-panel .redux-segmented.line-panel-element-kind {
+  flex: none;
+  margin: var(--space-3) var(--space-5) 0;
+}
+
+.line-element-tree {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--tree-folder-gap);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.line-element-tree > .line-folder {
+  flex: none;
+}
+
 // The inspector wrapper is a flex column; the mounted line form must fill it so
 // the active page face can size against the available height.
 .inspector .line-panel {
@@ -52,11 +70,13 @@
   scrollbar-gutter: auto;
 }
 
-.line-panel-list-column .inspector-page-content {
+.line-panel-list-column .inspector-page-content,
+.line-panel-detail-column .inspector-page-content {
   flex: 1 1 0;
   height: 100%;
   min-height: 0;
   overflow: hidden;
+  padding-top: 0;
 }
 
 .line-panel-list-column .line-tree {
@@ -272,6 +292,26 @@
   font-variant-numeric: tabular-nums;
 }
 
+.chart-element-type-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 12%, transparent);
+  vertical-align: middle;
+}
+
+.line-row .chart-element-type-dot {
+  margin-inline: var(--space-1);
+}
+
+.chart-element-type-dot--noise {
+  color: var(--danger);
+  background: var(--danger);
+}
+
 .line-grid-name {
   grid-area: name;
   overflow: hidden;
@@ -362,10 +402,20 @@
 // list, with no grip column or boxed group surface.
 .line-tree .line-folder,
 .line-selection-list .line-folder,
-.multi-line-line-list .line-folder {
+.multi-line-line-list .line-folder,
+.line-element-tree .media-element-folder,
+.line-element-tree .noise-area-folder {
   border: 0;
   border-radius: var(--radius-control);
   background: transparent;
+}
+
+.line-element-tree .media-element-folder > .media-element-folder-header {
+  background: transparent;
+}
+
+.line-element-tree .media-element-folder-header .redux-tree-folder-icon {
+  display: none;
 }
 
 .line-tree .line-folder .redux-tree-folder-count,
@@ -452,36 +502,6 @@
 
 .redux-app-root .line-row.is-selected:hover {
   background: var(--line-selection-tint-hover);
-}
-
-.line-row-delete {
-  width: 22px;
-  height: 22px;
-  min-height: 0;
-  padding: 0;
-  aspect-ratio: 1;
-  border-radius: var(--design-radius-inline);
-  color: var(--foreground-muted);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--design-dur-tint) ease;
-}
-
-.line-row-delete:hover:not(:disabled) {
-  color: var(--danger);
-}
-
-.line-row:hover .line-row-delete,
-.line-row:focus-within .line-row-delete {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.line-row-delete:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
-  outline: 1px solid var(--accent);
-  outline-offset: 1px;
 }
 
 .line-list-group-empty {

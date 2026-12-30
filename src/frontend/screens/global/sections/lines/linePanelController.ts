@@ -10,11 +10,17 @@ import {
   sanitizeLineGroupName,
 } from "../../../../../core/global/chart/line/lineTreeEdits.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
+import {
+  createMediaElement,
+  updateMediaElement,
+  type MediaElementPatch,
+} from "../../../../../core/edit/media/mediaElementEdits.ts";
 import { t } from "../../../../../i18n/index.ts";
 import { DEFAULT_BUNDLED_LINE_TEXTURE_URL } from "../../../../platform/noteSkinBridge.ts";
 import { editLineField, type LineField } from "./lineFieldEdits.ts";
 import type { LinePanelState } from "./model.ts";
 import { errorMessage } from "../../../../../core/utils/errors.ts";
+import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 
 const DEFAULT_TEXTURE = "line.png";
 const IMAGE_NAME = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
@@ -310,6 +316,35 @@ export class LinePanel {
     }
   }
 
+  /** Add one image-backed media element using the first available image asset. */
+  createMediaElement(): void {
+    const asset = this.textures(this.getAssets()).find((candidate) =>
+      /\.(?:png|jpe?g|gif)$/iu.test(candidate.name),
+    );
+    if (!asset) {
+      this.notify(t("editorPanels.mediaElement.unsupportedResource"), "warning");
+      return;
+    }
+    const result = createMediaElement(this.getSession(), {
+      name: t("editorPanels.mediaElement.inspectorTitle"),
+      assetName: asset.name,
+      label: t("editorPanels.mediaElement.undo.create"),
+    });
+    if (!result.ok) {
+      this.notify(result.error ?? t("editorPanels.mediaElement.unsupportedResource"), "error");
+    }
+  }
+
+  /** Commit one inspector patch while preserving the other transform axis. */
+  updateMediaElement(id: ChartObjectId, patch: MediaElementPatch): void {
+    const result = updateMediaElement(this.getSession(), id, patch, {
+      label: t("editorPanels.mediaElement.undo.update"),
+    });
+    if (!result.ok) {
+      this.notify(result.error ?? "Unable to update media element", "error");
+    }
+  }
+
   /** Rebuilds the panel snapshot, reusing texture URLs while the asset signature holds. */
   render(): void {
     if (this.disposed) {
@@ -361,6 +396,8 @@ export class LinePanel {
         onSetTexture: (name, indices) => this.setTexture(name, indices),
         onRenameGroup: (group, name) => this.renameGroup(group, name),
         onAddTexture: this.onAddTexture,
+        onCreateMediaElement: () => this.createMediaElement(),
+        onUpdateMediaElement: (id, patch) => this.updateMediaElement(id, patch),
         notify: this.notify,
       },
     });

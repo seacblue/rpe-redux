@@ -71,7 +71,7 @@ export function SecretValue({ value, action }: { value: string; action?: ReactNo
   const [visible, setVisible] = useState(false);
   return (
     <div className="collab-secret-value">
-      <code className="collab-field-value" title={visible ? value : undefined}>
+      <code className="collab-field-value" data-tip-title={visible ? value : undefined}>
         {visible ? value : SECRET_MASK}
       </code>
       <IconButton

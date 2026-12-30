@@ -2960,7 +2960,6 @@ export function createExtensionSandbox(input: ExtensionSandboxFactoryInput): Ext
     element.tabIndex = -1;
     element.style.cssText =
       "position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;left:-10000px;top:-10000px";
-    element.title = `Extension sandbox: ${input.manifest.id}`;
     iframe = element;
     // A package that navigates the frame would replace the bootstrap document
     // with one that never runs the IPC shield. The first load is the bootstrap;

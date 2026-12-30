@@ -3,6 +3,7 @@
  * frame kinds, and the source/provider contracts that feed a chart document.
  */
 import type { BlockArea } from "../noise/blockArea.ts";
+import type { MediaElement } from "../media/mediaElement.ts";
 import type { BpmEntry, Chart, ChartMeta, JudgeLine } from "../chart.ts";
 import type { ChartValueDigestGroup } from "../chartContentHash.ts";
 
@@ -49,6 +50,7 @@ export interface ChartHeader {
   readonly BPMList: BpmEntry[];
   readonly judgeLineGroup?: string[];
   readonly blockAreaList?: BlockArea[];
+  readonly mediaElementList?: MediaElement[];
   readonly effects?: unknown[];
   readonly shaderEvents?: unknown[];
   readonly markers?: unknown[];
