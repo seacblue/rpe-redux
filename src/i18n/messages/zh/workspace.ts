@@ -279,7 +279,7 @@ export default {
   "workspace.collaboration.serverAddress": "服务器地址",
   "workspace.collaboration.serverAddressPlaceholder": "192.168.1.10 或 room.example.com",
   "workspace.collaboration.serverPort": "服务器端口",
-  "workspace.collaboration.serverPortPlaceholder": "47831",
+  "workspace.collaboration.serverPortPlaceholder": "{port}",
   "workspace.collaboration.secureProtocol": "启用安全协议",
   "workspace.collaboration.serverUrlHint":
     "内网托管会在本机监听一个协作服务端口。同一局域网内的成员可以通过内网地址加入；如需跨网络访问，请使用 VPN、路由器端口转发或内网穿透服务，将此端口映射到其他成员可以访问的地址。请确保网络转发支持 WebSocket，并让加入者使用映射后的地址和端口。我们不会为你自动配置 NAT、防火墙或内网穿透。",

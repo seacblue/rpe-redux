@@ -126,7 +126,7 @@ function convertLegacyLine(
 
 /** Remove the legacy marker without changing the line's visual data. */
 function withoutLegacyMarker(line: JudgeLine): JudgeLine {
-  const external: JudgeLine & { _reduxNoiseLine?: unknown } = { ...line };
+  const external: JudgeLine = { ...line };
   delete external[NOISE_LINE_FIELD];
   return external;
 }

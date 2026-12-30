@@ -9,6 +9,7 @@ import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import { isDesktop } from "../../../../../core/platform/environment.ts";
+import { getRuntimePorts } from "../../../../../core/platform/runtimePorts.ts";
 import {
   buildRoomServerUrl,
   parseRoomServerUrlParts,
@@ -87,7 +88,9 @@ export function RoomServerField({
             max="65535"
             step="1"
             value={parts.port}
-            placeholder={t("workspace.collaboration.serverPortPlaceholder")}
+            placeholder={t("workspace.collaboration.serverPortPlaceholder", {
+              port: getRuntimePorts().collabPort,
+            })}
             onChange={(event) => update({ port: event.currentTarget.value })}
           />
         )}

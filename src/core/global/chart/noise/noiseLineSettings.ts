@@ -174,15 +174,14 @@ function readNoiseLineSettings(raw: object, knownVersion2 = false): NoiseLineSet
 }
 
 /** Line-like object carrying optional editor-only noise-line settings. */
-type NoiseLineInput =
-  { readonly _reduxNoiseLine?: unknown } | Readonly<Record<string, unknown>> | undefined;
+type NoiseLineInput = Readonly<Record<string, unknown>> | undefined;
 
 /** Read validated settings from a line, or null when the field is absent or invalid. */
 export function noiseLineSettings(line: NoiseLineInput): NoiseLineSettings | null {
   if (!line || typeof line !== "object") {
     return null;
   }
-  const raw = line._reduxNoiseLine;
+  const raw = line[NOISE_LINE_FIELD];
   if (!raw || typeof raw !== "object") {
     return null;
   }
@@ -199,7 +198,7 @@ export function validNoiseLineSettings(line: NoiseLineInput): boolean {
   if (!line || typeof line !== "object") {
     return false;
   }
-  const raw = line._reduxNoiseLine;
+  const raw = line[NOISE_LINE_FIELD];
   if (!raw || typeof raw !== "object") {
     return false;
   }

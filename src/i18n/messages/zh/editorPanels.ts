@@ -529,7 +529,7 @@ export default {
   "editorPanels.linePanel.addLinesTitle": "新增判定线",
   "editorPanels.linePanel.addLinesDescription": "要往「{group}」里新增多少条判定线？",
   "editorPanels.linePanel.addLinesCount": "数量",
-  "editorPanels.linePanel.addLinesInvalid": "请输入 1 到 100 之间的整数。",
+  "editorPanels.linePanel.addLinesInvalid": "请输入 {min} 到 {max} 之间的整数。",
   "editorPanels.linePanel.addLinesLabel": "新增判定线",
   "editorPanels.linePanel.addMenu": "新增…",
   "editorPanels.linePanel.addMenuHint": "新增判定线、噪域或分组",

@@ -296,7 +296,7 @@ export default {
   "workspace.collaboration.serverAddress": "Server address",
   "workspace.collaboration.serverAddressPlaceholder": "192.168.1.10 or room.example.com",
   "workspace.collaboration.serverPort": "Server port",
-  "workspace.collaboration.serverPortPlaceholder": "47831",
+  "workspace.collaboration.serverPortPlaceholder": "{port}",
   "workspace.collaboration.secureProtocol": "Use secure protocol",
   "workspace.collaboration.serverUrlHint":
     "When hosting on a LAN, this device listens on a collaboration service port. Members on the same LAN can join through the local address. For access across networks, use a VPN, router port forwarding, or a tunnelling service to map this port to an address reachable by other members. Make sure the forwarding supports WebSocket, and have joiners use the mapped address and port. We do not configure NAT, firewalls, or tunnelling services for you.",

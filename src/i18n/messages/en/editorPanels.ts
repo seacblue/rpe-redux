@@ -561,7 +561,7 @@ export default {
   "editorPanels.linePanel.addLinesDescription":
     "How many judgement lines should be added to “{group}”?",
   "editorPanels.linePanel.addLinesCount": "Line count",
-  "editorPanels.linePanel.addLinesInvalid": "Enter a whole number between 1 and 100.",
+  "editorPanels.linePanel.addLinesInvalid": "Enter a whole number between {min} and {max}.",
   "editorPanels.linePanel.addLinesLabel": "Add judgement lines",
   "editorPanels.linePanel.addMenu": "Add…",
   "editorPanels.linePanel.addMenuHint": "Add a judgement line, noise area, or group",

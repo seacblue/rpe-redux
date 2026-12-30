@@ -26,6 +26,7 @@ import {
 } from "./experienceJourneys.mjs";
 import { experienceEditingWorkflow } from "./editingWorkflowJourney.mjs";
 import { experienceNoiseField } from "./noiseFieldJourney.mjs";
+import { experienceNoiseAreaAuthoring } from "./noiseAreaAuthoringJourney.mjs";
 
 function sequence(steps) {
   return async (runner) => {
@@ -62,4 +63,5 @@ export const journeys = {
   "experience-timeline-selection": experienceTimelineSelection,
   "experience-editing-workflow": experienceEditingWorkflow,
   "experience-noise-field": experienceNoiseField,
+  "experience-noise-area-authoring": experienceNoiseAreaAuthoring,
 };

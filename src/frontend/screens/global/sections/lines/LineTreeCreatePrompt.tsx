@@ -10,8 +10,11 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Popconfirm } from "../../../../../design/components/popconfirm/Popconfirm.tsx";
 import { t } from "../../../../../i18n/index.ts";
 
-/** One create action may add at most this many lines or noise areas. */
-export const MAX_BATCH_LINES = 100;
+/** One create action must add at least this many lines, groups, or noise areas. */
+export const MIN_BATCH_COUNT = 1;
+
+/** One create action may add at most this many lines, groups, or noise areas. */
+export const MAX_BATCH_COUNT = 100;
 
 /** Whether the open create form lacks a valid batch count. */
 export function createPromptIncomplete(prompt: CreatePrompt | null): boolean {
@@ -19,7 +22,7 @@ export function createPromptIncomplete(prompt: CreatePrompt | null): boolean {
     return false;
   }
   const amount = Number(prompt.value);
-  return !Number.isSafeInteger(amount) || amount < 1 || amount > MAX_BATCH_LINES;
+  return !Number.isSafeInteger(amount) || amount < MIN_BATCH_COUNT || amount > MAX_BATCH_COUNT;
 }
 
 /** The in-progress quantity dialog: kind, target folder, anchor, and draft value. */
@@ -87,8 +90,8 @@ export function LineTreeCreatePrompt({
             id={id}
             ref={inputRef}
             type="number"
-            min={1}
-            max={MAX_BATCH_LINES}
+            min={MIN_BATCH_COUNT}
+            max={MAX_BATCH_COUNT}
             step={1}
             value={prompt?.value ?? ""}
             onChange={(event) => {

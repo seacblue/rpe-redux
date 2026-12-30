@@ -40,7 +40,8 @@ import { lineTreePropsEqual } from "./lineTreeMemo.ts";
 import {
   createPromptIncomplete,
   LineTreeCreatePrompt,
-  MAX_BATCH_LINES,
+  MAX_BATCH_COUNT,
+  MIN_BATCH_COUNT,
   type CreatePrompt,
 } from "./LineTreeCreatePrompt.tsx";
 import { LineTreeFooter, LineTreeMarqueeBox } from "./LineTreeChrome.tsx";
@@ -305,7 +306,7 @@ export const LineTree = memo(function LineTree({
     onClick: selectRow,
   });
   const addLines = (group: number, amount: number) => {
-    const count = Math.max(1, Math.min(MAX_BATCH_LINES, Math.trunc(amount)));
+    const count = Math.max(MIN_BATCH_COUNT, Math.min(MAX_BATCH_COUNT, Math.trunc(amount)));
     const start = lines.length;
     const groupIndex = labels.length ? group : 0;
     const additions = Array.from({ length: count }, () => ({
@@ -336,7 +337,7 @@ export const LineTree = memo(function LineTree({
     );
   };
   const addGroups = (amount: number) => {
-    const count = Math.max(1, Math.min(MAX_BATCH_LINES, Math.trunc(amount)));
+    const count = Math.max(MIN_BATCH_COUNT, Math.min(MAX_BATCH_COUNT, Math.trunc(amount)));
     let next = chart;
     let insertAt = Math.min(labels.length, activeGroup + 1);
     let created = 0;
@@ -366,7 +367,7 @@ export const LineTree = memo(function LineTree({
 
   /** Creates a batch of native noise areas and selects the final one. */
   const addNoiseAreas = (amount: number) => {
-    const count = Math.max(1, Math.min(MAX_BATCH_LINES, Math.trunc(amount)));
+    const count = Math.max(MIN_BATCH_COUNT, Math.min(MAX_BATCH_COUNT, Math.trunc(amount)));
     let last: ReturnType<typeof createBlockArea> | null = null;
     for (let index = 0; index < count; index += 1) {
       const result = createBlockArea(session, {
@@ -403,8 +404,13 @@ export const LineTree = memo(function LineTree({
       ]);
     };
     const amount = Number(prompt.value);
-    if (!Number.isSafeInteger(amount) || amount < 1 || amount > MAX_BATCH_LINES) {
-      fail(t("editorPanels.linePanel.addLinesInvalid"));
+    if (!Number.isSafeInteger(amount) || amount < MIN_BATCH_COUNT || amount > MAX_BATCH_COUNT) {
+      fail(
+        t("editorPanels.linePanel.addLinesInvalid", {
+          min: MIN_BATCH_COUNT,
+          max: MAX_BATCH_COUNT,
+        }),
+      );
       return;
     }
     if (prompt.kind === "line") {
