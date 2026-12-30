@@ -41,124 +41,6 @@
   cursor: grabbing;
 }
 
-// ------------------------------------------------------------- SVG gizmo layer
-
-.noise-transform-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.noise-transform-body-hit {
-  fill: transparent;
-  pointer-events: auto;
-  cursor: move;
-}
-
-.noise-transform-outline-halo {
-  fill: none;
-  stroke: var(--shadow-color);
-  stroke-width: 3.5;
-  vector-effect: non-scaling-stroke;
-  pointer-events: none;
-}
-
-.noise-transform-outline {
-  fill: none;
-  stroke: var(--noise-area-swatch, var(--accent));
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
-  pointer-events: none;
-}
-
-.noise-transform-outline[data-invert="true"] {
-  stroke-dasharray: 6 4;
-}
-
-.noise-transform-outline[data-state="hidden"] {
-  stroke-dasharray: 3 4;
-  opacity: 0.7;
-}
-
-.noise-transform-snap-guide {
-  fill: none;
-  stroke: var(--accent-hover);
-  stroke-width: 1;
-  stroke-dasharray: 4 4;
-  vector-effect: non-scaling-stroke;
-  opacity: 0.85;
-  pointer-events: none;
-}
-
-.noise-transform-center-cross {
-  fill: none;
-  stroke: var(--foreground);
-  stroke-width: 1.25;
-  vector-effect: non-scaling-stroke;
-  opacity: 0.9;
-  pointer-events: none;
-}
-
-.noise-transform-center-dot {
-  fill: var(--surface-raised);
-  stroke: var(--noise-area-swatch, var(--accent));
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
-  pointer-events: none;
-}
-
-.noise-transform-rotate-stem {
-  fill: none;
-  stroke: var(--foreground);
-  stroke-width: 1.25;
-  stroke-dasharray: 3 3;
-  vector-effect: non-scaling-stroke;
-  opacity: 0.85;
-  pointer-events: none;
-}
-
-.noise-transform-handle {
-  fill: var(--surface-raised);
-  stroke: var(--noise-area-swatch, var(--accent));
-  stroke-width: 1.75;
-  vector-effect: non-scaling-stroke;
-  pointer-events: auto;
-  transition:
-    fill 120ms ease,
-    stroke 120ms ease;
-}
-
-.noise-transform-handle:hover,
-.noise-transform-handle[data-active="true"] {
-  fill: var(--accent);
-  stroke: var(--on-accent);
-}
-
-.noise-transform-rotate-handle {
-  fill: var(--surface-raised);
-  stroke: var(--warning);
-  stroke-width: 1.75;
-  vector-effect: non-scaling-stroke;
-  pointer-events: auto;
-  cursor: grab;
-  transition:
-    fill 120ms ease,
-    stroke 120ms ease;
-}
-
-.noise-transform-rotate-handle:hover,
-.noise-transform-rotate-handle[data-active="true"] {
-  fill: var(--warning);
-  stroke: var(--on-accent);
-}
-
-.noise-transform-rotate-handle[data-active="true"] {
-  cursor: grabbing;
-}
-
 // --------------------------------------------------- status chip & hint ribbon
 
 .noise-transform-chip {
@@ -271,12 +153,6 @@
   height: 18px;
   background: var(--edge-divider);
   flex: none;
-}
-
-.noise-transform-dock-snap[aria-pressed="true"] {
-  background: var(--active-accent-fill);
-  color: var(--active-accent);
-  border-color: var(--active-accent);
 }
 
 .noise-transform-dock-mode {

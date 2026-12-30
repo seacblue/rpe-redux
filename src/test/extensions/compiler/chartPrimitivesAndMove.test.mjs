@@ -21,7 +21,6 @@ import {
 import { SceneRuntime } from "../../../core/global/chart/runtime/scene.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { readTimelineMarkers } from "../../../core/global/chart/timelineMarkers.ts";
-import { setNoiseLineMode } from "../../../core/global/chart/noise/noiseLine.ts";
 import { programFromSteps, stepsFromProgram } from "../../../core/scripts/stepProgram.ts";
 import { validateStepProgram } from "../../../core/scripts/steps.ts";
 import {
@@ -203,7 +202,7 @@ test("transaction notes.move preserves UUIDs, updates numOfNotes, applies option
   assert.equal(locateNote(session.chart, fake0.id)?.lineIndex, 2);
 });
 
-test("transaction notes.move handles same-line no-op/patch and rejects conflicts, immutable id patch, negative beat, and noise line", () => {
+test("transaction notes.move handles same-line no-op/patch and rejects conflicts, immutable id patch, and negative beat", () => {
   const session = new EditorSession(createRichTestChart());
   const line0 = session.chart.judgeLineList[0];
   const note0 = line0.notes[0];
@@ -245,23 +244,6 @@ test("transaction notes.move handles same-line no-op/patch and rejects conflicts
   });
   assert.equal(negBeat.status, "rejected");
   assert.equal(negBeat.issues[0].code, "beat.negative");
-
-  // Moving a note onto an enabled noise line is rejected.
-  const noiseChart = createRichTestChart();
-  noiseChart.judgeLineList[2] = setNoiseLineMode(
-    { ...noiseChart.judgeLineList[2], notes: [], numOfNotes: 0, eventLayers: [] },
-    "normal",
-  );
-  normalizeChartObjectIds(noiseChart);
-  const noiseSession = new EditorSession(noiseChart);
-  const noiseConflict = applyChartTransaction(noiseSession, {
-    notes: { move: [{ id: noiseSession.chart.judgeLineList[0].notes[0].id, lineIndex: 2 }] },
-  });
-  assert.equal(noiseConflict.status, "rejected");
-  assert.equal(
-    noiseConflict.issues.some((entry) => entry.code === "noise.line.incompatible"),
-    true,
-  );
 });
 
 test("transaction events.move transfers across lines, layers, and tracks while preserving UUIDs and validating layer rules", () => {

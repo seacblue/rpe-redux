@@ -33,10 +33,10 @@ import {
   noiseTransformSession,
   openNoiseTransform,
   setNoiseTransformCommitMode,
-  setNoiseTransformSnap,
   setNoiseTransformTarget,
   updateNoiseTransformDrag,
 } from "../../../core/edit/noise/noiseTransformSession.ts";
+import { sameNoiseTransformFrame } from "../../../core/edit/noise/noiseTransformFrame.ts";
 import { EditorSession, noiseTrackEventKey } from "../../../core/edit/session/session.ts";
 import { createChart } from "../../../core/global/chart/chart.ts";
 import { createDefaultBlockArea } from "../../../core/global/chart/noise/blockAreaFactory.ts";
@@ -45,6 +45,23 @@ import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 
 const EPSILON = 1e-6;
 const defaultTempo = new TempoMap([{ bpm: 120, startTime: [0, 0, 1] }]);
+
+function makeFrame(overrides = {}) {
+  return {
+    chart: {},
+    contentRevision: 1,
+    playing: false,
+    draftVersion: 0,
+    seconds: 1,
+    stageWidth: 100,
+    stageHeight: 80,
+    originX: 50,
+    originY: 40,
+    scaleX: 1,
+    scaleY: 1,
+    ...overrides,
+  };
+}
 
 function assertNear(actual, expected, tolerance = EPSILON, message) {
   assert.ok(
@@ -122,6 +139,14 @@ test("blockAreaSelection resolves id, index:<n>, and numeric indices", () => {
 
   clearBlockAreaSelection();
   assert.equal(getSelectedBlockArea(chart), null);
+});
+
+test("stage frame identity changes when a paged chart revision changes in place", () => {
+  const chart = {};
+  const before = makeFrame({ chart, contentRevision: 1 });
+  const after = makeFrame({ chart, contentRevision: 2 });
+  assert.equal(sameNoiseTransformFrame(before, after), false);
+  assert.equal(sameNoiseTransformFrame(before, makeFrame({ chart, contentRevision: 1 })), true);
 });
 
 test("computeNoiseTransformCornersInto matches NoiseAreaRuntime across aspects, angles, and anchors", () => {
@@ -317,7 +342,7 @@ test("applyNoiseTransformDrag handles Alt symmetry, Shift ratio, snap, minSize, 
   assertNear(movedUnsnapped.x, 27);
   assertNear(movedUnsnapped.y, 38);
 
-  // Rotate clockwise from top handle to right (90 deg) and Shift 15 deg snap.
+  // Rotate clockwise from top handle to right (90 deg) without a modifier.
   const rotOrigin = makeBasePose({ x: 0, y: 0, baseWidth: 200, baseHeight: 100, rotation: 0 });
   const rotStart = computeNoiseTransformHandlePoints(rotOrigin, aspect).rotate;
   const dist = Math.abs(rotStart.y);
@@ -329,6 +354,19 @@ test("applyNoiseTransformDrag handles Alt symmetry, Shift ratio, snap, minSize, 
   });
   assertNear(rotated90.rotation, 90);
 
+  const rotatedUnsnapped = applyNoiseTransformDrag(rotOrigin, {
+    handle: "rotate",
+    startPoint: rotStart,
+    currentPoint: {
+      x: dist * aspect * Math.sin((38 * Math.PI) / 180),
+      y: dist * Math.cos((38 * Math.PI) / 180),
+    },
+    rotationAspect: aspect,
+    snap: false,
+    rotationSnapDegrees: 15,
+  });
+  assertNear(rotatedUnsnapped.rotation, 38);
+
   const rotatedSnapped = applyNoiseTransformDrag(rotOrigin, {
     handle: "rotate",
     startPoint: rotStart,
@@ -337,9 +375,24 @@ test("applyNoiseTransformDrag handles Alt symmetry, Shift ratio, snap, minSize, 
       y: dist * Math.cos((38 * Math.PI) / 180),
     },
     rotationAspect: aspect,
-    shift: true,
+    snap: true,
+    rotationSnapDegrees: 15,
   });
   assertNear(rotatedSnapped.rotation, 45);
+
+  const rotatedShiftBypass = applyNoiseTransformDrag(rotOrigin, {
+    handle: "rotate",
+    startPoint: rotStart,
+    currentPoint: {
+      x: dist * aspect * Math.sin((38 * Math.PI) / 180),
+      y: dist * Math.cos((38 * Math.PI) / 180),
+    },
+    rotationAspect: aspect,
+    shift: true,
+    snap: true,
+    rotationSnapDegrees: 15,
+  });
+  assertNear(rotatedShiftBypass.rotation, 38);
 });
 
 test("noise transform session tracks its target and drag lifecycle", () => {
@@ -347,19 +400,16 @@ test("noise transform session tracks its target and drag lifecycle", () => {
   clearBlockAreaSelection();
 
   const area = createDefaultBlockArea({ name: "Target" });
-  openNoiseTransform(area.id, { commitMode: "keyframe", snapEnabled: true });
+  openNoiseTransform(area.id, { commitMode: "keyframe" });
   assert.equal(noiseTransformSession.get().active, true);
   assert.equal(noiseTransformSession.get().areaKey, area.id);
   assert.equal(noiseTransformSession.get().commitMode, "keyframe");
-  assert.equal(noiseTransformSession.get().snapEnabled, true);
   assert.equal(selectedBlockAreaId.get(), area.id);
 
   setNoiseTransformCommitMode("current");
-  setNoiseTransformSnap(false);
   setNoiseTransformTarget("index:0");
   assert.equal(selectedBlockAreaId.get(), "index:0");
   assert.equal(noiseTransformSession.get().commitMode, "current");
-  assert.equal(noiseTransformSession.get().snapEnabled, false);
 
   const initialPose = makeBasePose();
   beginNoiseTransformDrag({

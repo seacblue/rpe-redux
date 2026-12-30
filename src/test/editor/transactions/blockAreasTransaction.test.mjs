@@ -1,6 +1,6 @@
 /**
- * Regression tests for noise block-area transactions, diffs, virtual active
- * interval round-trips, AI policy gates, and selective-undo endpoint conflicts.
+ * Regression tests for noise block-area transactions, diffs, AI policy gates,
+ * and selective-undo endpoint conflicts.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -10,12 +10,6 @@ import {
   createChartObjectId,
   isChartObjectId,
 } from "../../../core/global/chart/identity.ts";
-import { setNoiseLineMode, noiseLineSettings } from "../../../core/global/chart/noise/noiseLine.ts";
-import {
-  NOISE_ACTIVE_EVENTS,
-  chartWithEventLists,
-  noiseActiveEvents,
-} from "../../../core/edit/events/eventTracks.ts";
 import { aiTransactionIssues } from "../../../core/edit/aiEditingPolicy.ts";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import { selectiveUndo } from "../../../core/edit/session/selectiveUndo.ts";
@@ -330,135 +324,8 @@ test("computeTransactionDiff counts blockAreas and ignores sentinel infinite bea
   });
 });
 
-test("noiseActiveEvents preserves readyFlash and unknown fields while stripping synthetic event fields", () => {
-  const baseLine = setNoiseLineMode({ Name: "Noise", notes: [], eventLayers: [] }, "normal");
-  const settings = noiseLineSettings(baseLine);
-  const line = {
-    ...baseLine,
-    _reduxNoiseLine: {
-      ...settings,
-      area: {
-        ...settings.area,
-        activeIntervals: [
-          {
-            startTime: beat(1),
-            endTime: beat(2),
-            readyFlash: 0,
-            customTag: "zero",
-            nested: { ok: 1 },
-          },
-          { startTime: beat(3), endTime: beat(4), readyFlash: false, customTag: "off" },
-          { startTime: beat(5), endTime: beat(6), readyFlash: 0.25, customTag: "lead" },
-        ],
-      },
-    },
-  };
-
-  const projected = noiseActiveEvents(line);
-  assert.equal(projected[0].readyFlash, 0);
-  assert.equal(projected[0].customTag, "zero");
-  assert.deepEqual(projected[0].nested, { ok: 1 });
-  assert.equal(projected[1].readyFlash, false);
-  assert.equal(projected[1].customTag, "off");
-  assert.equal(projected[2].readyFlash, 0.25);
-  assert.equal(projected[2].customTag, "lead");
-
-  const chart = { BPMList: [{ bpm: 120, startTime: beat(0) }], judgeLineList: [line] };
-  const written = chartWithEventLists(
-    chart,
-    0,
-    0,
-    new Map([
-      [
-        NOISE_ACTIVE_EVENTS,
-        [
-          {
-            ...projected[0],
-            easingLeft: 0.1,
-            easingRight: 0.9,
-            bezier: 1,
-            bezierPoints: [0, 0, 1, 1],
-            linkgroup: 2,
-            isFake: 1,
-            id: "synth-id",
-            inst: 1,
-            trajectory: { version: 1 },
-            font: "Arial",
-          },
-          projected[1],
-          projected[2],
-          { startTime: beat(7), endTime: beat(8), start: 1, end: 1, extra: "default-flash" },
-        ],
-      ],
-    ]),
-  );
-
-  const saved = noiseLineSettings(written.judgeLineList[0]).area.activeIntervals;
-  assert.deepEqual(saved[0], {
-    startTime: beat(1),
-    endTime: beat(2),
-    readyFlash: 0,
-    customTag: "zero",
-    nested: { ok: 1 },
-  });
-  assert.deepEqual(saved[1], {
-    startTime: beat(3),
-    endTime: beat(4),
-    readyFlash: false,
-    customTag: "off",
-  });
-  assert.deepEqual(saved[2], {
-    startTime: beat(5),
-    endTime: beat(6),
-    readyFlash: 0.25,
-    customTag: "lead",
-  });
-  assert.deepEqual(saved[3], {
-    startTime: beat(7),
-    endTime: beat(8),
-    readyFlash: 0.5,
-    extra: "default-flash",
-  });
-
-  for (const invalid of [-0.1, Number.NaN, Number.POSITIVE_INFINITY, "0.5", null]) {
-    assert.throws(() =>
-      chartWithEventLists(
-        chart,
-        0,
-        0,
-        new Map([
-          [
-            NOISE_ACTIVE_EVENTS,
-            [{ startTime: beat(1), endTime: beat(2), start: 1, end: 1, readyFlash: invalid }],
-          ],
-        ]),
-      ),
-    );
-  }
-});
-
-test("aiEditingPolicy hard-rejects _reduxNoiseLine and gates legacy noise lines, metadata.effects, and blockArea shrinking", () => {
+test("aiEditingPolicy hard-rejects _reduxNoiseLine and gates metadata.effects and blockArea shrinking", () => {
   const chart = createChart();
-  const legacyLine = setNoiseLineMode(
-    { id: createChartObjectId(), Name: "Legacy Noise", notes: [], eventLayers: [] },
-    "normal",
-  );
-  const legacyEventId = createChartObjectId();
-  legacyLine.eventLayers = [
-    {
-      moveXEvents: [
-        {
-          id: legacyEventId,
-          startTime: beat(0),
-          endTime: beat(1),
-          start: 0,
-          end: 10,
-          easingType: 1,
-        },
-      ],
-    },
-  ];
-  chart.judgeLineList.push(legacyLine);
   chart.META.effects = [{ id: "fx-1", shader: "bloom" }];
   const areaId = createChartObjectId();
   chart.blockAreaList = [
@@ -480,36 +347,6 @@ test("aiEditingPolicy hard-rejects _reduxNoiseLine and gates legacy noise lines,
       insert: [{ line: { Name: "Noise", _reduxNoiseLine: { version: 2 } } }],
       update: [{ lineIndex: 0, patch: { _reduxNoiseLine: null } }],
     },
-    events: {
-      insert: [
-        {
-          lineIndex: 0,
-          eventType: NOISE_ACTIVE_EVENTS,
-          event: { startTime: beat(0), endTime: beat(1), start: 1, end: 1 },
-        },
-        {
-          lineIndex: 1,
-          eventType: "moveXEvents",
-          layer: 0,
-          event: { startTime: beat(2), endTime: beat(3), start: 0, end: 10 },
-        },
-      ],
-      update: [{ id: legacyEventId, patch: { end: 20 } }],
-      move: [
-        {
-          id: "evt-1",
-          lineIndex: 0,
-          eventType: NOISE_ACTIVE_EVENTS,
-        },
-        {
-          id: legacyEventId,
-          lineIndex: 0,
-          eventType: "moveXEvents",
-          layer: 0,
-        },
-      ],
-      delete: [legacyEventId],
-    },
   };
 
   const blocked = aiTransactionIssues(request, chart, {
@@ -518,17 +355,7 @@ test("aiEditingPolicy hard-rejects _reduxNoiseLine and gates legacy noise lines,
   });
   assert.deepEqual(
     blocked.map((item) => item.path),
-    [
-      "lines.insert[0].line._reduxNoiseLine",
-      "lines.update[0].patch._reduxNoiseLine",
-      "events.delete",
-      "events.insert[0].eventType",
-      "events.insert[1]",
-      "events.update[0].id",
-      "events.move[0].eventType",
-      "events.move[1].id",
-      "events.delete[0]",
-    ],
+    ["lines.insert[0].line._reduxNoiseLine", "lines.update[0].patch._reduxNoiseLine"],
   );
   assert.ok(blocked.every((item) => item.code === "ai.feature.restricted"));
 

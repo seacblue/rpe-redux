@@ -23,85 +23,11 @@ import {
   markValueContentFingerprintDirty,
 } from "../../global/chart/chartContentHash.ts";
 import { replaceShaderEvents, shaderEvents } from "../../global/chart/shader/shaderEvents.ts";
-import { noiseLineSettings } from "../../global/chart/noise/noiseLine.ts";
-import type { BlockAreaInterval } from "../../global/chart/noise/blockArea.ts";
 
-/** The virtual event track stored in editor-only noise settings. */
-export const NOISE_ACTIVE_EVENTS = "noiseActiveEvents";
-
-/** Every event track that can appear in a timeline query, including synthetic tracks. */
-export const QUERYABLE_EVENT_TRACKS = [...EVENT_TRACKS, NOISE_ACTIVE_EVENTS] as const;
+/** Every event track that can appear in a timeline query. */
+export const QUERYABLE_EVENT_TRACKS = EVENT_TRACKS;
 
 const BASE_EVENT_TRACKS: readonly string[] = EVENT_TYPES;
-const EMPTY_NOISE_EVENTS: JudgeLineEvent[] = [];
-const activeViews = new WeakMap<readonly BlockAreaInterval[], JudgeLineEvent[]>();
-
-/** A projected activation interval; events carry a fixed value of 1. */
-export interface NoiseActiveEvent extends JudgeLineEvent {
-  readyFlash?: number | boolean;
-  [extra: string]: unknown;
-}
-
-const SYNTHETIC_NOISE_EVENT_FIELDS: ReadonlySet<string> = new Set([
-  "startTime",
-  "endTime",
-  "readyFlash",
-  "start",
-  "end",
-  "easingType",
-  "easingLeft",
-  "easingRight",
-  "bezier",
-  "bezierPoints",
-  "linkgroup",
-  "isFake",
-  "id",
-  "inst",
-  "trajectory",
-  "font",
-]);
-
-/** Return whether an interval `readyFlash` value is omitted, boolean, or a non-negative finite number. */
-function isValidReadyFlash(value: unknown): value is undefined | boolean | number {
-  return (
-    value === undefined ||
-    typeof value === "boolean" ||
-    (typeof value === "number" && Number.isFinite(value) && value >= 0)
-  );
-}
-
-/**
- * Project active intervals to timeline events.
- *
- * Events stay the timeline's unit of interaction, but the stored schema is the
- * interval list. The cache is keyed by that list so an unchanged chart keeps one
- * stable array and the timeline's event indexes do not rebuild every frame.
- * Unknown interval fields are preserved so read-modify-write loops do not drop them.
- */
-export function noiseActiveEvents(line: JudgeLine | undefined): JudgeLineEvent[] {
-  const intervals = noiseLineSettings(line)?.area.activeIntervals;
-  if (!intervals?.length) {
-    return EMPTY_NOISE_EVENTS;
-  }
-  const cached = activeViews.get(intervals);
-  if (cached) {
-    return cached;
-  }
-  const events: NoiseActiveEvent[] = intervals.map((interval) => {
-    const { startTime, endTime, readyFlash, ...rest } = interval;
-    return {
-      ...rest,
-      startTime: [...startTime],
-      endTime: [...endTime],
-      start: 1,
-      end: 1,
-      easingType: 1,
-      ...(readyFlash === undefined ? {} : { readyFlash }),
-    };
-  });
-  activeViews.set(intervals, events);
-  return events;
-}
 
 /** A judge line whose `extended` map accepts a computed track name. */
 interface MutableLine extends JudgeLine {
@@ -207,9 +133,6 @@ export function eventListAt(
     return shaderEvents(session.chart, lineIndex);
   }
   const line = session.chart.judgeLineList?.[lineIndex];
-  if (type === NOISE_ACTIVE_EVENTS) {
-    return noiseActiveEvents(line);
-  }
   if (BASE_EVENT_TRACKS.includes(type)) {
     const layers = line?.eventLayers?.[layer] as MutableEventLayer | null | undefined;
     return layers?.[type] ?? [];
@@ -241,38 +164,6 @@ export function chartWithEventLists(
   };
   for (const [type, events] of updates) {
     if (type === "paintEvents") {
-      continue;
-    }
-    if (type === NOISE_ACTIVE_EVENTS) {
-      const settings = noiseLineSettings(line);
-      if (!settings) {
-        throw new Error(t("editorPanels.linePanel.noiseActiveInvalid"));
-      }
-      const activeIntervals: BlockAreaInterval[] = events.map((event) => {
-        if (event.start !== 1 || event.end !== 1) {
-          throw new Error(t("editorPanels.linePanel.noiseActiveInvalid"));
-        }
-        const rawReadyFlash = (event as NoiseActiveEvent).readyFlash;
-        if (!isValidReadyFlash(rawReadyFlash)) {
-          throw new Error(t("editorPanels.linePanel.noiseActiveInvalid"));
-        }
-        const rest: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(event)) {
-          if (!SYNTHETIC_NOISE_EVENT_FIELDS.has(key)) {
-            rest[key] = value;
-          }
-        }
-        return {
-          ...rest,
-          startTime: [...event.startTime],
-          endTime: [...event.endTime],
-          readyFlash: rawReadyFlash === undefined ? 0.5 : rawReadyFlash,
-        };
-      });
-      line._reduxNoiseLine = {
-        ...settings,
-        area: { ...settings.area, activeIntervals },
-      };
       continue;
     }
     if (BASE_EVENT_TRACKS.includes(type)) {

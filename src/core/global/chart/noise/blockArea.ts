@@ -4,8 +4,8 @@
  * Positions are RPE pixels and times are beats. Each area keeps one event track
  * per move/rotate/scale axis plus its active intervals. The preview samples this
  * model directly, and chart serialization preserves the stored objects as they
- * are. Editor noise lines project a unit square whose scale tracks hold the
- * square's width and height, so there the tracks act as size X/Y.
+ * are. Legacy noise-line migration projects a unit square whose scale tracks
+ * hold the square's width and height, so there the tracks act as size X/Y.
  */
 import type { JudgeLineEvent } from "../chart.ts";
 import type { ChartObjectId } from "../identity.ts";

@@ -3,9 +3,9 @@
  * trajectories onto native `chart.blockAreaList` noise areas.
  *
  * Phase 1 targets `moveXEvents` and `moveYEvents` exclusively: both tracks are
- * chart-space coordinates shared identically by native and unit-size noise
- * areas without touching `activeIntervals`, `appearTime`/`disappearTime`,
- * legacy `_reduxNoiseLine`, or anchored `rotate`/`scale` prefix matrices.
+ * chart-space coordinates shared identically by native and migrated unit-size
+ * noise areas without touching `activeIntervals`, `appearTime`/`disappearTime`,
+ * or anchored `rotate`/`scale` prefix matrices.
  */
 import { t } from "../../../i18n/index.ts";
 import type { Chart } from "../../global/chart/chart.ts";
@@ -359,8 +359,8 @@ export function planNoiseCurveWrite(
  * Clones only touched areas (copy-on-write), assigns fresh unique
  * `ChartObjectId`s to every generated event across every target area, verifies
  * collaboration locks before committing, strips stale `moveXEvents`/`moveYEvents`
- * entries from `noiseSelection`, and never mutates `activeIntervals`, lifetimes,
- * or legacy `_reduxNoiseLine`.
+ * entries from `noiseSelection`, and never mutates `activeIntervals` or
+ * lifetimes.
  */
 export function commitNoiseCurveEvents(
   session: EditorSession,

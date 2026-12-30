@@ -12,7 +12,6 @@
  * revisits that line.
  */
 import { isPlayableNoteRange, type JudgeLineNote } from "../chart.ts";
-import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import type { TempoSource } from "../timing/events.ts";
 import { tempoForBpmFactor } from "../timing/tempo.ts";
 
@@ -21,7 +20,6 @@ export interface SimultaneousLineInput<T extends JudgeLineNote = JudgeLineNote> 
   readonly id?: string;
   readonly notes?: readonly T[];
   readonly bpmfactor?: number;
-  readonly _reduxNoiseLine?: unknown;
 }
 
 /** Structural shape of a chart accepted by simultaneous-note queries. */
@@ -45,7 +43,7 @@ function noteTimeMicros(note: JudgeLineNote | undefined, tempo: TempoSource): nu
 /**
  * Return every note whose start shares a chart time with another note.
  *
- * Times are compared at microsecond resolution across all non-noise judge lines;
+ * Times are compared at microsecond resolution across all judge lines;
  * unplayable note ranges (such as reversed Holds) are excluded while fake notes
  * remain eligible.
  */
@@ -61,7 +59,7 @@ export function simultaneousNotes<T extends JudgeLineNote>(
       continue;
     }
     const line = lines[lineIndex];
-    if (typeof line !== "object" || line === null || isNoiseLine(line)) {
+    if (typeof line !== "object" || line === null) {
       continue;
     }
     const notes = Array.isArray(line.notes) ? line.notes : null;
@@ -138,7 +136,7 @@ export class SimultaneousNotesCache<T extends JudgeLineNote = JudgeLineNote> {
   /**
    * Refresh the cache for `chart` and return the simultaneous-note set.
    *
-   * Only lines whose note array or noise-line state changed are recomputed;
+   * Only lines whose note array or BPM factor changed are recomputed;
    * changing the tempo source clears the cache.
    */
   update(chart: SimultaneousChartInput<T>, tempo: TempoSource): Set<T> {
@@ -153,7 +151,7 @@ export class SimultaneousNotesCache<T extends JudgeLineNote = JudgeLineNote> {
         continue;
       }
       const line = judgeLines[lineIndex];
-      if (typeof line !== "object" || line === null || isNoiseLine(line)) {
+      if (typeof line !== "object" || line === null) {
         continue;
       }
       const key = typeof line.id === "string" && line.id.length > 0 ? line.id : line;

@@ -187,7 +187,7 @@ export default {
 - `lines` 没有删除操作。
 - 同一次请求里新插入的判定线，用 `lineIndex` 指向时，索引等于旧判定线数量加上插入位置。
 - 事件支持基础轨道（`moveXEvents`、`moveYEvents`、`rotateEvents`、`alphaEvents`、`speedEvents`）和扩展轨道（`scaleXEvents`、`scaleYEvents`、`colorEvents`、`paintEvents`、`textEvents`、`inclineEvents`、`gifEvents`）。
-- 原生噪域 `blockAreas` 中，`scaleXEvents` / `scaleYEvents` 是相对基础盒宽高的倍率（默认 `1`），并非像素（除非 `1×1` 单位盒）；统一用 `isInvert`（禁 `isSubtract`）；`readyFlash` 单位为秒或布尔值（默认 `0.5s`）；`chart.read("blockAreas")` 的时间窗按 `appearTime..disappearTime` 匹配，默认开放哨兵 `[1000000, 0, 1]` 会命中任意窗。AI 写入旧 `_reduxNoiseLine` 会被硬拒绝。
+- 原生噪域 `blockAreas` 中，`scaleXEvents` / `scaleYEvents` 是相对基础盒宽高的倍率（默认 `1`），并非像素（除非 `1×1` 单位盒）；统一用 `isInvert`（禁 `isSubtract`）；`readyFlash` 单位为秒或布尔值（默认 `0.5s`）；`chart.read("blockAreas")` 的时间窗按 `appearTime..disappearTime` 匹配，默认开放哨兵 `[1000000, 0, 1]` 会命中任意窗。旧 `_reduxNoiseLine` 判定线在打开时会自动迁移为原生 `blockAreas`；AI 写入旧字段仍会被拒绝。
 
 ## 更新选中音符
 

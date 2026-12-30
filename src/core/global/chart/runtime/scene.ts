@@ -31,7 +31,6 @@ import { beatValue, sameBeatTuple } from "../timing/beat.ts";
 import { isPlaceholderLine } from "../streaming/chartDocument.ts";
 import { registeredChartDocument } from "../streaming/chartDocumentRegistry.ts";
 import { noteAlpha, noteIsFake } from "../optionalFeatures.ts";
-import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import { renderDetailedProfileEnabled } from "../../../diagnostics/renderMetrics.ts";
 import { contentFingerprint } from "../chartContentHash.ts";
 import { tempoForBpmFactor } from "../timing/tempo.ts";
@@ -610,12 +609,10 @@ export class LineRuntime {
     this.hasAlphaControl = !this.controls.alpha.isNeutral;
     this.hasSkewControl = !this.controls.skew.isNeutral;
     this.simpleNoteState = computeSimpleNoteState(this);
-    this.notes = isNoiseLine(line)
-      ? []
-      : (line.notes ?? []).flatMap((note, noteIndex) => {
-          const entry = compileNoteEntry(this, note, noteIndex);
-          return entry ? [entry] : [];
-        });
+    this.notes = (line.notes ?? []).flatMap((note, noteIndex) => {
+      const entry = compileNoteEntry(this, note, noteIndex);
+      return entry ? [entry] : [];
+    });
     this.notesRevision = nextLineNotesRevision++;
     this.noteStorageToken = { version: 0 };
     this.noteStorageVersion = 0;
@@ -653,26 +650,9 @@ export class LineRuntime {
   extendNotes(line: JudgeLine): void {
     const previous = this.line.notes ?? [];
     const next = line.notes ?? [];
-    const wasNoise = isNoiseLine(this.line);
-    const nextIsNoise = isNoiseLine(line);
     this.line = line;
     this.holdHitRate = holdHitRateOf(line);
-    if (nextIsNoise) {
-      if (this.notes.length > 0 || this.noteEntriesByIndex.length > 0) {
-        this.notes = [];
-        this.noteEntriesByIndex = [];
-        this.hitTimes = [];
-        this.holdIndex.replaceItems([]);
-        this.visibility.replaceItems([]);
-        this.visibilityCandidateCache = undefined;
-        this.visibilityOrderCache = undefined;
-        this.noteStorageToken.version += 1;
-        this.noteStorageVersion = this.noteStorageToken.version;
-        this.notesRevision = nextLineNotesRevision++;
-      }
-      return;
-    }
-    const startIndex = wasNoise ? 0 : previous.length;
+    const startIndex = previous.length;
     let changed = false;
     let appendedHold = false;
     for (let index = startIndex; index < next.length; index++) {
@@ -704,7 +684,7 @@ export class LineRuntime {
       // arrived; taps and flicks must not force a full-line filter on every key.
       this.holdIndex.replaceItems(this.notes.filter((entry) => Number(entry.note.type) === 2));
     }
-    if (changed || wasNoise) {
+    if (changed) {
       this.visibility.replaceItems(this.notes);
       this.visibilityCandidateCache = undefined;
       this.visibilityOrderCache = undefined;
@@ -724,10 +704,8 @@ export class LineRuntime {
     next.line = line;
     next.holdHitRate = holdHitRateOf(line);
     const sourceNotes = line.notes ?? [];
-    const canReuse = !isNoiseLine(this.line) && !isNoiseLine(line);
-    const reusableChanges = !canReuse
-      ? null
-      : hint?.kind === "visual"
+    const reusableChanges =
+      hint?.kind === "visual"
         ? validVisualHint(this, line, hint.noteIndexes)
           ? hint.noteIndexes
           : null
@@ -765,12 +743,10 @@ export class LineRuntime {
     next.visibilityCandidateCache = undefined;
     next.visibilityOrderCache = undefined;
     next.floorCursor = new LineFloorCursor(next.speeds);
-    next.notes = isNoiseLine(line)
-      ? []
-      : (line.notes ?? []).flatMap((note, noteIndex) => {
-          const entry = compileNoteEntry(next, note, noteIndex);
-          return entry ? [entry] : [];
-        });
+    next.notes = (line.notes ?? []).flatMap((note, noteIndex) => {
+      const entry = compileNoteEntry(next, note, noteIndex);
+      return entry ? [entry] : [];
+    });
     next.notesRevision = nextLineNotesRevision++;
     next.noteStorageToken = { version: 0 };
     next.noteStorageVersion = 0;
@@ -795,7 +771,6 @@ export class LineRuntime {
       line.bpmfactor !== this.line.bpmfactor ||
       line.Texture !== this.line.Texture ||
       line.attachUI !== this.line.attachUI ||
-      isNoiseLine(this.line) !== isNoiseLine(line) ||
       !sameControlSources(this.line, line) ||
       !sameSpeedSources(this.line, line)
     ) {
@@ -1573,9 +1548,6 @@ function validVisualHint(
 
 /** Return changed source indexes when a note edit preserves visibility broad phases. */
 function reusableNoteChanges(runtime: LineRuntime, line: JudgeLine): number[] | null {
-  if (isNoiseLine(runtime.line) || isNoiseLine(line)) {
-    return null;
-  }
   const previous = runtime.line.notes ?? [];
   const next = line.notes ?? [];
   if (previous.length !== next.length) {
@@ -1620,7 +1592,6 @@ function sameLineSources(previous: JudgeLine, next: JudgeLine): boolean {
     previous.sizeControl === next.sizeControl &&
     previous.skewControl === next.skewControl &&
     previous.yControl === next.yControl &&
-    isNoiseLine(previous) === isNoiseLine(next) &&
     isPlaceholderLine(previous) === isPlaceholderLine(next)
   );
 }

@@ -206,6 +206,7 @@ function drawComponent(
     selectedSegment: SegmentTarget | null;
     dimmed: boolean;
     connectFirst: boolean;
+    showEndpoints: boolean;
     colors: CurveColors;
   },
 ): void {
@@ -301,7 +302,7 @@ function drawComponent(
     }
   }
 
-  if (selected) {
+  if (selected && options.showEndpoints) {
     const endpoints = componentEndpoints(component);
     if (endpoints) {
       for (const [index, endpoint] of endpoints.entries()) {
@@ -317,139 +318,6 @@ function drawComponent(
     }
   }
   context.restore();
-}
-
-/** Draw one node marker, enlarged and ringed when active or hovered. */
-function drawNode(
-  context: CanvasRenderingContext2D,
-  screen: CurvePathPoint,
-  active: boolean,
-  hovered: boolean,
-  colors: CurveColors,
-): void {
-  const size = active ? 9 : hovered ? 8 : 7;
-  const half = size / 2;
-  context.beginPath();
-  context.rect(screen.x - half, screen.y - half, size, size);
-  context.fillStyle = active ? colors.accent : colors.foreground;
-  context.fill();
-  context.strokeStyle = colors.outline;
-  context.lineWidth = 1.5;
-  context.stroke();
-  if (active || hovered) {
-    context.beginPath();
-    context.arc(screen.x, screen.y, half + 4, 0, Math.PI * 2);
-    context.strokeStyle = colors.accent;
-    context.lineWidth = 1.5;
-    context.stroke();
-  }
-}
-
-/** Draw one control-handle dot, filled when active or hovered. */
-function drawControl(
-  context: CanvasRenderingContext2D,
-  screen: CurvePathPoint,
-  active: boolean,
-  hovered: boolean,
-  colors: CurveColors,
-): void {
-  const radius = active ? 5.5 : hovered ? 5 : 4;
-  context.beginPath();
-  context.arc(screen.x, screen.y, radius, 0, Math.PI * 2);
-  context.fillStyle = active || hovered ? colors.accent : colors.surface;
-  context.fill();
-  context.strokeStyle = active || hovered ? colors.outline : colors.foreground;
-  context.lineWidth = active || hovered ? 2 : 1.5;
-  context.stroke();
-  if (active || hovered) {
-    context.beginPath();
-    context.arc(screen.x, screen.y, radius + 3.5, 0, Math.PI * 2);
-    context.strokeStyle = colors.accent;
-    context.lineWidth = 1.5;
-    context.stroke();
-  }
-}
-
-/** Draw every node, control handle, tangent line, and the rotation grip. */
-function drawHandles(
-  context: CanvasRenderingContext2D,
-  view: OverlayView,
-  component: CurvePathComponent,
-  active: OverlayHandle | null,
-  hovered: OverlayHandle | null,
-  colors: CurveColors,
-): void {
-  /** Match a handle by segment and field. */
-  const isSame = (candidate: OverlayHandle | null, segmentIndex: number, field: string) =>
-    candidate?.segmentIndex === segmentIndex && candidate.field === field;
-  /** Whether two points coincide within float tolerance. */
-  const samePoint = (left: CurvePathPoint | undefined, right: CurvePathPoint) =>
-    Boolean(left && Math.hypot(left.x - right.x, left.y - right.y) < 1e-6);
-  for (const [segmentIndex, segment] of component.segments.entries()) {
-    for (const field of ["p1", "p2"] as const) {
-      const point = segment[field];
-      const screen = overlayToScreen(view, point);
-      const anchor = overlayToScreen(view, field === "p1" ? segment.p0 : segment.p3);
-      const isActive = isSame(active, segmentIndex, field);
-      const isHovered = isSame(hovered, segmentIndex, field);
-      context.beginPath();
-      context.moveTo(anchor.x, anchor.y);
-      context.lineTo(screen.x, screen.y);
-      context.strokeStyle = colors.foreground;
-      context.globalAlpha = isActive || isHovered ? 0.85 : 0.38;
-      context.lineWidth = isActive || isHovered ? 1.5 : 1;
-      context.stroke();
-      context.globalAlpha = 1;
-      drawControl(context, screen, isActive, isHovered, colors);
-    }
-    for (const field of ["p0", "p3"] as const) {
-      const point = segment[field];
-      const screen = overlayToScreen(view, point);
-      // A shared node between two segments is drawn twice; both copies must
-      // inherit the active/hover state or the later one erases the highlight.
-      const activeHere =
-        isSame(active, segmentIndex, field) ||
-        (active?.kind === "node" && samePoint(active.point, point));
-      const hoveredHere =
-        isSame(hovered, segmentIndex, field) ||
-        (hovered?.kind === "node" && samePoint(hovered.point, point));
-      drawNode(context, screen, activeHere, hoveredHere, colors);
-    }
-  }
-  const rotation = rotationGeometry(component, view);
-  const bounds = componentVisualBounds(component);
-  if (rotation && bounds) {
-    const top = overlayToScreen(view, { x: rotation.center.x, y: bounds.top });
-    const handle = overlayToScreen(view, rotation.handle);
-    context.beginPath();
-    context.moveTo(top.x, top.y);
-    context.lineTo(handle.x, handle.y);
-    context.strokeStyle = colors.marker;
-    context.globalAlpha = 0.7;
-    context.lineWidth = 1;
-    context.stroke();
-    context.globalAlpha = 1;
-    context.beginPath();
-    context.arc(handle.x, handle.y, 6, 0, Math.PI * 2);
-    context.fillStyle = colors.marker;
-    context.fill();
-    context.strokeStyle = colors.outline;
-    context.lineWidth = 1.5;
-    context.stroke();
-    // A small open arc and arrowhead read as "rotate" even without a label.
-    context.beginPath();
-    context.strokeStyle = colors.outline;
-    context.lineWidth = 1.2;
-    context.arc(handle.x, handle.y, 3.2, Math.PI * 0.15, Math.PI * 1.55);
-    context.stroke();
-    context.beginPath();
-    context.moveTo(handle.x + 2.2, handle.y - 3.1);
-    context.lineTo(handle.x + 4.1, handle.y - 1.4);
-    context.lineTo(handle.x + 1.6, handle.y - 0.9);
-    context.closePath();
-    context.fillStyle = colors.outline;
-    context.fill();
-  }
 }
 
 /**
@@ -594,60 +462,6 @@ export function drawCurvePreviewMarker(
   drawPreviewMarker(context, options.view, options.position, options.colors);
 }
 
-/**
- * The selected path's bounding rectangle.
- *
- * The border is the only translation grip, so it is drawn as a clear frame with
- * corner ticks. The interior stays free for segment picking and canvas panning.
- */
-export function drawSelectionFrame(
-  context: CanvasRenderingContext2D,
-  view: OverlayView,
-  component: CurvePathComponent,
-  colors?: Pick<CurveColors, "accent" | "outline">,
-): void {
-  const bounds = componentVisualBounds(component);
-  if (!bounds) {
-    return;
-  }
-  const topLeft = overlayToScreen(view, { x: bounds.left, y: bounds.top });
-  const bottomRight = overlayToScreen(view, { x: bounds.right, y: bounds.bottom });
-  const padding = 6;
-  const left = Math.min(topLeft.x, bottomRight.x) - padding;
-  const top = Math.min(topLeft.y, bottomRight.y) - padding;
-  const width = Math.abs(bottomRight.x - topLeft.x) + padding * 2;
-  const height = Math.abs(bottomRight.y - topLeft.y) + padding * 2;
-  const accent = colors?.accent ?? "rgba(232, 205, 121, 0.92)";
-  const outline = colors?.outline ?? "rgba(12, 18, 26, 0.55)";
-  context.save();
-  context.setLineDash([5, 4]);
-  context.strokeStyle = accent;
-  context.lineWidth = 1.5;
-  context.strokeRect(left + 0.5, top + 0.5, width, height);
-  context.setLineDash([]);
-  // Corner ticks make the frame read as a grip rather than a marquee.
-  const tick = 8;
-  context.strokeStyle = accent;
-  context.lineWidth = 2;
-  for (const [x, y, dx, dy] of [
-    [left, top, 1, 1],
-    [left + width, top, -1, 1],
-    [left, top + height, 1, -1],
-    [left + width, top + height, -1, -1],
-  ] as const) {
-    context.beginPath();
-    context.moveTo(x, y + dy * tick);
-    context.lineTo(x, y);
-    context.lineTo(x + dx * tick, y);
-    context.stroke();
-  }
-  context.strokeStyle = outline;
-  context.globalAlpha = 0.4;
-  context.lineWidth = 1;
-  context.strokeRect(left + 0.5, top + 0.5, width, height);
-  context.restore();
-}
-
 /** Draw the in-progress freehand or shape stroke. */
 function drawDraft(
   context: CanvasRenderingContext2D,
@@ -700,8 +514,6 @@ export function drawCurveOverlay(
     components: readonly CurvePathComponent[];
     selectedId: string | null;
     selectedSegment?: SegmentTarget | null;
-    activeHandle: OverlayHandle | null;
-    hoveredHandle?: OverlayHandle | null;
     hover?: { componentId: string; segmentIndex: number | null } | null;
     connectFirstId?: string | null;
     draft?: OverlayDraft | null;
@@ -711,9 +523,7 @@ export function drawCurveOverlay(
     /** Pointer position in chart coordinates; highlights the nearest grid lines. */
     gridHover?: CurvePathPoint | null;
     previewPoint?: CurvePathPoint | null;
-    showHandles?: boolean;
-    /** Draw the selected path's bounding rectangle (select mode). */
-    selectionFrame?: boolean;
+    showEndpoints?: boolean;
     /** The renderer's viewport; edit and preview share this mapping. */
     view: OverlayView;
   },
@@ -741,22 +551,9 @@ export function drawCurveOverlay(
       selectedSegment: options.selectedSegment ?? null,
       dimmed: Boolean(options.selectedId) && component.id !== options.selectedId,
       connectFirst: component.id === options.connectFirstId,
+      showEndpoints: options.showEndpoints ?? false,
       colors,
     });
-  }
-  const selected = options.components.find((component) => component.id === options.selectedId);
-  if (selected && options.showHandles) {
-    drawHandles(
-      context,
-      view,
-      selected,
-      options.activeHandle,
-      options.hoveredHandle ?? null,
-      colors,
-    );
-  }
-  if (selected && options.selectionFrame) {
-    drawSelectionFrame(context, view, selected, colors);
   }
   if (options.draft) {
     drawDraft(context, view, options.draft, colors);
@@ -780,10 +577,18 @@ export function moveHandle(
     if (index === handle.segmentIndex) {
       next = { ...next, [handle.field]: point };
     }
-    if (handle.field === "p3" && index === handle.segmentIndex + 1) {
+    const nextSegmentIndex =
+      component.closed && handle.segmentIndex === component.segments.length - 1
+        ? 0
+        : handle.segmentIndex + 1;
+    const previousSegmentIndex =
+      component.closed && handle.segmentIndex === 0
+        ? component.segments.length - 1
+        : handle.segmentIndex - 1;
+    if (handle.field === "p3" && index === nextSegmentIndex) {
       next = { ...next, p0: point };
     }
-    if (handle.field === "p0" && index === handle.segmentIndex - 1) {
+    if (handle.field === "p0" && index === previousSegmentIndex) {
       next = { ...next, p3: point };
     }
     return next;

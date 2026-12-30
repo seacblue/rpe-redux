@@ -26,7 +26,6 @@ import {
   eventKey,
   eventListAt,
   globalXYBindingEnabled,
-  NOISE_ACTIVE_EVENTS,
   sameEventSpan,
   xyCounterpartType,
 } from "../events/eventTracks.ts";
@@ -581,8 +580,7 @@ export function pasteObjects(
     const traits = judgeLineTraits(session.chart.judgeLineList?.[lineIndex]);
     if (
       (type === "alphaEvents" && !traits.allowsAlphaEvents) ||
-      (type === "speedEvents" && !traits.allowsSpeedEvents) ||
-      (type === NOISE_ACTIVE_EVENTS && !traits.isNoise)
+      (type === "speedEvents" && !traits.allowsSpeedEvents)
     ) {
       continue;
     }

@@ -9,7 +9,6 @@
 import type { Timeline } from "../../workspace/timeline/surface/timeline.ts";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
-import { NOISE_ACTIVE_EVENTS } from "../../../../../core/edit/events/eventTracks.ts";
 import { captureSelection } from "../../../../../core/edit/selection/snapshot.ts";
 import type { SelectionSnapshot } from "../../../../../core/edit/selection/snapshot.ts";
 import { commitSelectionEdit } from "../../../../../core/edit/selection/edits.ts";
@@ -131,7 +130,6 @@ export class MultiEditPanel {
   signature?: string | null;
   chart?: Chart;
   committing?: boolean;
-  private noiseActivationSelected = false;
   previewEnabled?: { checked: boolean };
   form?: MultiEditPaneHandle;
   formModule?: Promise<typeof import("./MultiEditPane.tsx")>;
@@ -498,9 +496,6 @@ export class MultiEditPanel {
       if (kind === "events" && !EVENT_BATCH_FIELDS.some((entry) => entry.key === next.field)) {
         next.field = "both";
       }
-      if (this.noiseActivationSelected && !["t1", "t2"].includes(next.field)) {
-        next.field = "t1";
-      }
       this.form?.load(next, options);
       this.parameters.update(kind, next);
       this.refresh(next);
@@ -517,16 +512,11 @@ export class MultiEditPanel {
         return;
       }
       const session = this.getSession();
-      const noiseActivation =
-        kind === "events" &&
-        captureSelection(session).events.some((entry) => entry.type === NOISE_ACTIVE_EVENTS);
       const availableEventTypes =
         kind === "events" ? eventTypesForSelection(selectedEventTypes(session)) : [];
-      this.noiseActivationSelected = noiseActivation;
       const view = createElement(MultiEditPane, {
-        key: `${kind}:${noiseActivation}`,
+        key: kind,
         kind,
-        noiseActivation,
         availableEventTypes,
         multiEventEdit:
           kind === "events" && session.multiLineActive && session.multiLineMode === "events",
@@ -763,16 +753,6 @@ export class MultiEditPanel {
       return;
     }
     const session = this.getSession();
-    const liveSelection = captureSelection(session);
-    const noiseActivation =
-      this.kind === "events" &&
-      liveSelection.events.some((entry) => entry.type === NOISE_ACTIVE_EVENTS);
-    if (noiseActivation !== this.noiseActivationSelected) {
-      this.noiseActivationSelected = noiseActivation;
-      this.signature = null;
-      this.renderForm(this.kind);
-      return;
-    }
     const previewEnabled = this.form?.isPreviewEnabled() ?? this.previewEnabled?.checked ?? false;
     if (!previewEnabled) {
       this.result = null;
@@ -788,6 +768,7 @@ export class MultiEditPanel {
     if (session.chart === this.chart && signature === this.signature) {
       return;
     }
+    const liveSelection = captureSelection(session);
     if (this.kind === "events") {
       this.form?.setAvailableEventTypes(
         eventTypesForSelection(liveSelection.events.map((entry) => entry.type)),
@@ -886,12 +867,8 @@ export class MultiEditPanel {
             : undefined;
         this.form?.setReady?.(true);
       } else {
-        const previewOptions =
-          this.kind === "events" && this.noiseActivationSelected
-            ? { ...options, eventTypes: undefined }
-            : options;
         this.result = previewMultiEdit(snapshot, this.kind, {
-          ...(previewOptions as MultiEditFormValues),
+          ...(options as MultiEditFormValues),
           seed,
         });
         const changedSources = this.result.changes.filter(

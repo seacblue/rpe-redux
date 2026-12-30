@@ -42,7 +42,6 @@ export interface MultiEditPaneHandle {
 interface MultiEditPaneProps {
   kind: MultiEditKind;
   multiEventEdit: boolean;
-  noiseActivation: boolean;
   availableEventTypes: readonly string[];
   editHistory: BatchParameters[];
   cloneHistory: CloneParameters[];
@@ -60,7 +59,6 @@ interface MultiEditPaneProps {
 export function MultiEditPane({
   kind,
   multiEventEdit,
-  noiseActivation,
   availableEventTypes,
   editHistory,
   cloneHistory,
@@ -81,11 +79,10 @@ export function MultiEditPane({
     () => ({
       mode: "edit",
       ...defaultBatchParameters(kind),
-      ...(noiseActivation ? { field: "t1" } : {}),
       eventApplicationMode: "per-line",
       eventTypes: [...availableEventTypes].slice(0, 1),
     }),
-    [kind, noiseActivation, availableEventTypes],
+    [kind, availableEventTypes],
   );
 
   const handle = useMemo<MultiEditPaneHandle>(
@@ -161,7 +158,6 @@ export function MultiEditPane({
       <div className="multi-edit-face" hidden={mode !== "edit"}>
         <MultiEditForm
           kind={kind}
-          noiseActivation={noiseActivation}
           availableEventTypes={availableEventTypes}
           multiEventEdit={multiEventEdit}
           history={editHistory}

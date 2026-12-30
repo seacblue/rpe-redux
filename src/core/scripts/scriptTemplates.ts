@@ -836,7 +836,7 @@ export const NOISE_SWEEP_TRANSITION_TEMPLATE: BuiltinScriptTemplate = Object.fre
  *
  * Samples a judge line's composed world motion (including parent chains) over
  * `[startBeat, endBeat]` and creates an independent native `BlockArea` with
- * standard transform tracks and zero `_reduxNoiseLine` metadata.
+ * standard transform tracks.
  */
 export const NOISE_BAKE_FROM_LINE_TEMPLATE: BuiltinScriptTemplate = Object.freeze({
   id: "noise-bake-from-line",

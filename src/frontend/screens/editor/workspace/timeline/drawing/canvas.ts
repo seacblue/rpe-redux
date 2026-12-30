@@ -42,16 +42,6 @@ export const trackLabels = (): string[] => [
   t("editorPanels.timeline.track.speed"),
 ];
 
-/** Noise-line base layer presents sizes and activation ranges. */
-export const noiseTrackLabels = (): string[] => [
-  "X",
-  "Y",
-  t("editorPanels.timeline.track.rotation"),
-  t("editor.display.editorDisplay.trackSizeX"),
-  t("editor.display.editorDisplay.trackSizeY"),
-  t("editorPanels.linePanel.noiseActive"),
-];
-
 /**
  * The special-track headers, translated at call time.
  *

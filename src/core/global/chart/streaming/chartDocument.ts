@@ -6,6 +6,7 @@
  */
 import { createChartIdentityFactory, isChartObjectId, type ChartObjectId } from "../identity.ts";
 import { EVENT_TYPES, EXTENDED_TYPES } from "../chartVocabulary.ts";
+import { NOISE_LINE_FIELD } from "../noise/noiseLineSettings.ts";
 import { lineParentIndex, type BpmEntry, type Chart, type JudgeLine } from "../chart.ts";
 import { TempoMap } from "../timing/tempo.ts";
 import { isRecord } from "../../../utils/guards.ts";
@@ -308,6 +309,15 @@ export class ChartDocument {
   /** Read one line's summary. */
   summary(index: number): ChartLineSummary {
     return this.slots[index]?.summary ?? emptySummary(index);
+  }
+
+  /** True when any page still carries the legacy noise marker and needs open-time migration. */
+  get hasLegacyNoiseLines(): boolean {
+    return this.slots.some(
+      (slot) =>
+        slot.summary.legacyNoise === true ||
+        (slot.line !== undefined && Object.hasOwn(slot.line, NOISE_LINE_FIELD)),
+    );
   }
 
   /**

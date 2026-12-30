@@ -3,8 +3,7 @@
  *
  * The list is the union of the tracks the line's visible layers expose: the
  * five ordinary tracks from every visible base layer, plus scale X/Y from the
- * extended layer. A noise line carries scale X/Y as size tracks on its base
- * layers, so those targets stay available even with the extended layer off.
+ * extended layer.
  */
 import type { JudgeLine } from "../../../../../core/global/chart/chart.ts";
 import { MAX_BASE_EVENT_LAYERS } from "../../../../../core/global/chart/chartVocabulary.ts";
@@ -102,6 +101,5 @@ export function eventTypeOptions(
         CONVERTIBLE_EVENT_TYPES.indexOf(left) - CONVERTIBLE_EVENT_TYPES.indexOf(right),
     );
   }
-  const noise = judgeLineTraits(line).isNoise;
-  return types.map((type) => ({ type, label: eventTypeLabel(type, noise) }));
+  return types.map((type) => ({ type, label: eventTypeLabel(type) }));
 }

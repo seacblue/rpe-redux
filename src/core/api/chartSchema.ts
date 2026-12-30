@@ -328,8 +328,7 @@ const CHART_SCHEMA = Object.freeze({
     blockAreaList: {
       type: "array",
       items: { $ref: "#/$defs/BlockArea" },
-      description:
-        "Native noise block areas; prefer these over legacy _reduxNoiseLine judge lines.",
+      description: "Native noise block areas; legacy noise lines migrate into this list on open.",
     },
   },
   $defs: {
@@ -703,7 +702,7 @@ export function chartSchema(kind: ChartSchemaKind = "chart"): ChartSchemaDocumen
         "On one line, layer, and event track, intervals must not overlap; adjacent endpoints are valid and zero-length events never overlap. Different layers are independent and additive where sampled. Each base layer samples alphaEvents independently in 0–255 units; a missing track contributes 0, a track holds its final end value, and RPE extends the first event before its start. The rendered line alpha is the sum across base layers clamped to 0–255, while alphaControl only multiplies note opacity by floor distance.",
         `easingType is an authored RPE preset: ${EASING_TYPE_DESCRIPTION} start and end hold the track values; for a decelerating "out" settle choose an Out preset such as 4 (Quad Out), 8 (Cubic Out), 16 (Expo Out), or 24 (Elastic Out). Inspect nearby events with redux_read view="page" and reuse their field layout before inventing complex values.`,
         "Use expectedGeneration when the caller has already read a specific revision; stale fingerprints are rejected with conflict. expectedGeneration (inside request) and expectedChartFingerprint (tool argument) are independent guards: when both are supplied, both must match.",
-        'For blockAreas, prefer native blockAreaList over legacy _reduxNoiseLine judge lines (AI writes to _reduxNoiseLine are rejected). scaleXEvents/scaleYEvents are multipliers relative to the base box width/height (default 1), not pixels unless the box is a 1x1 unit square; always use isInvert (never isSubtract); readyFlash is in seconds or boolean (default 0.5s); chart.read("blockAreas") time windows overlap appearTime..disappearTime, so the default open-ended sentinel [1000000,0,1] matches any window.',
+        'For blockAreas, use native blockAreaList entries (legacy _reduxNoiseLine is migrated on open and rejected in AI writes). scaleXEvents/scaleYEvents are multipliers relative to the base box width/height (default 1), not pixels unless the box is a 1x1 unit square; always use isInvert (never isSubtract); readyFlash is in seconds or boolean (default 0.5s); chart.read("blockAreas") time windows overlap appearTime..disappearTime, so the default open-ended sentinel [1000000,0,1] matches any window.',
       ]),
     });
   }

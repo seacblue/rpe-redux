@@ -6,6 +6,8 @@
  */
 import type { OverlayHandle } from "./drawOverlay.ts";
 import type { CurvePathComponent, CurvePathEndpoint, CurvePathPoint } from "./pathModel.ts";
+import type { CurveResizeBounds } from "./pathGeometry.ts";
+import type { TransformBoxHandle } from "../transform/editorTransformGeometry.ts";
 
 /** A point in screen pixels, relative to the overlay layer. */
 export interface WindowPosition {
@@ -14,9 +16,13 @@ export interface WindowPosition {
 }
 
 export interface CanvasDrag {
-  kind: "component" | "handle" | "rotate";
+  kind: "component" | "handle" | "rotate" | "resize";
   componentId: string;
   handle?: OverlayHandle;
+  boxHandle?: TransformBoxHandle;
+  originComponent?: CurvePathComponent;
+  originBounds?: CurveResizeBounds;
+  startPoint?: CurvePathPoint;
   /** Rotation centre, in chart coordinates. */
   center?: CurvePathPoint;
   last?: CurvePathPoint;

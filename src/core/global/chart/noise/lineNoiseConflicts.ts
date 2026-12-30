@@ -1,4 +1,4 @@
-/** Checks and clears judge-line data incompatible with noise-area editing. */
+/** Checks judge-line data that cannot be represented by a native noise area. */
 import type { JudgeLine } from "../chart.ts";
 
 /** Counts the data that requires confirmation before enabling noise editing. */
@@ -23,32 +23,5 @@ export function lineNoiseConflicts(line: JudgeLine): LineNoiseConflicts {
       0,
     ),
     textures: line.Texture && line.Texture !== "line.png" ? 1 : 0,
-  };
-}
-
-/** Return a copy without incompatible notes or alpha/speed events. */
-export function clearLineNoiseConflicts(line: JudgeLine): JudgeLine {
-  const conflicts = lineNoiseConflicts(line);
-  if (!conflicts.notes && !conflicts.alphaEvents && !conflicts.speedEvents && !conflicts.textures) {
-    return line;
-  }
-  return {
-    ...line,
-    ...(conflicts.notes ? { notes: [], numOfNotes: 0 } : {}),
-    ...(conflicts.textures ? { Texture: "line.png" } : {}),
-    ...(conflicts.alphaEvents || conflicts.speedEvents
-      ? {
-          eventLayers: line.eventLayers?.map((layer) => {
-            if (!layer || (!layer.alphaEvents?.length && !layer.speedEvents?.length)) {
-              return layer;
-            }
-            return {
-              ...layer,
-              ...(layer.alphaEvents?.length ? { alphaEvents: [] } : {}),
-              ...(layer.speedEvents?.length ? { speedEvents: [] } : {}),
-            };
-          }),
-        }
-      : {}),
   };
 }

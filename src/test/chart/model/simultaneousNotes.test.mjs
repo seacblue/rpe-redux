@@ -56,21 +56,6 @@ test("replacing and removing notes keep the incremental cache exact", () => {
   assert.deepEqual(new Set(cache.update(chart, tempo)), simultaneousNotes(chart, tempo));
 });
 
-/** Valid version-2 `_reduxNoiseLine` payload matching `noiseLineSettings`. */
-function validNoisePayload() {
-  return {
-    version: 2,
-    invert: false,
-    area: {
-      bottomLeft: { x: -0.5, y: -0.5 },
-      topRight: { x: 0.5, y: 0.5 },
-      appearTime: [0, 0, 1],
-      disappearTime: [8, 0, 1],
-      activeIntervals: [{ startTime: [0, 0, 1], endTime: [8, 0, 1] }],
-    },
-  };
-}
-
 test("reversed Holds are excluded while non-Holds, zero-length Holds, and fake notes stay eligible", () => {
   const chart = createChart();
   chart.BPMList = [{ bpm: 120, startTime: [0, 0, 1] }];
@@ -134,85 +119,6 @@ test("reversed Holds are excluded while non-Holds, zero-length Holds, and fake n
   assert.deepEqual(invertedTap.endTime, [1, 0, 1]);
   assert.deepEqual(staleDrag.endTime, [20, 0, 1]);
   assert.equal(missingEndFlick.endTime, undefined);
-});
-
-test("valid v2 noise lines are excluded while v1 and malformed noise lines stay included", () => {
-  const chart = createChart();
-  chart.BPMList = [{ bpm: 120, startTime: [0, 0, 1] }];
-
-  const standard = createLine("Standard");
-  const partnerV2 = createNote(1, 2, 0);
-  const partnerV1 = createNote(1, 4, 0);
-  const partnerBadV2 = createNote(1, 6, 0);
-  standard.notes = [partnerV2, partnerV1, partnerBadV2];
-
-  const noiseV2 = createLine("Noise V2");
-  noiseV2._reduxNoiseLine = validNoisePayload();
-  noiseV2.notes = [createNote(1, 2, 100)];
-
-  const legacyV1 = createLine("Legacy V1");
-  legacyV1._reduxNoiseLine = { version: 1 };
-  const v1Note = createNote(1, 4, 100);
-  legacyV1.notes = [v1Note];
-
-  const badV2 = createLine("Malformed V2");
-  badV2._reduxNoiseLine = {
-    ...validNoisePayload(),
-    area: { ...validNoisePayload().area, bottomLeft: { x: -1, y: -1 } },
-  };
-  const badV2Note = createNote(1, 6, 100);
-  badV2.notes = [badV2Note];
-
-  chart.judgeLineList = [standard, noiseV2, legacyV1, badV2];
-  const tempo = new TempoMap(chart.BPMList);
-  const expected = new Set([partnerV1, v1Note, partnerBadV2, badV2Note]);
-
-  assert.deepEqual(simultaneousNotes(chart, tempo), expected);
-  assert.deepEqual(new Set(new SimultaneousNotesCache().update(chart, tempo)), expected);
-});
-
-test("SimultaneousNotesCache purges and restores highlights on noise toggles with unchanged notes ref", () => {
-  const chart = createChart();
-  chart.BPMList = [{ bpm: 120, startTime: [0, 0, 1] }];
-  const tempo = new TempoMap(chart.BPMList);
-  const cache = new SimultaneousNotesCache();
-
-  const lineA = createLine("A");
-  const noteA = createNote(1, 2, 0);
-  lineA.notes = [noteA];
-
-  const sharedNotes = [createNote(1, 2, 100)];
-  const lineB = createLine("B");
-  lineB.notes = sharedNotes;
-  chart.judgeLineList = [lineA, lineB];
-
-  // Cloned line object with identical `notes` array reference.
-  assert.deepEqual(new Set(cache.update(chart, tempo)), new Set([noteA, sharedNotes[0]]));
-  chart.judgeLineList[1] = { ...lineB, _reduxNoiseLine: validNoisePayload() };
-  assert.deepEqual(new Set(cache.update(chart, tempo)), new Set());
-  assert.deepEqual(simultaneousNotes(chart, tempo), new Set());
-
-  chart.judgeLineList[1] = { ...lineB };
-  assert.deepEqual(new Set(cache.update(chart, tempo)), new Set([noteA, sharedNotes[0]]));
-  assert.deepEqual(simultaneousNotes(chart, tempo), new Set([noteA, sharedNotes[0]]));
-
-  // In-place toggle on the same line object, with and without `id`.
-  const idlessLine = { notes: sharedNotes };
-  chart.judgeLineList = [lineA, idlessLine];
-  assert.deepEqual(new Set(cache.update(chart, tempo)), new Set([noteA, sharedNotes[0]]));
-
-  idlessLine._reduxNoiseLine = validNoisePayload();
-  assert.deepEqual(new Set(cache.update(chart, tempo)), new Set());
-  assert.deepEqual(simultaneousNotes(chart, tempo), new Set());
-
-  delete idlessLine._reduxNoiseLine;
-  assert.deepEqual(new Set(cache.update(chart, tempo)), new Set([noteA, sharedNotes[0]]));
-  assert.deepEqual(simultaneousNotes(chart, tempo), new Set([noteA, sharedNotes[0]]));
-
-  lineA._reduxNoiseLine = validNoisePayload();
-  assert.deepEqual(new Set(cache.update(chart, tempo)), new Set());
-  delete lineA._reduxNoiseLine;
-  assert.deepEqual(new Set(cache.update(chart, tempo)), new Set([noteA, sharedNotes[0]]));
 });
 
 test("SimultaneousNotesCache incremental appendsTo filters reversed Holds and keeps raw slot offsets", () => {

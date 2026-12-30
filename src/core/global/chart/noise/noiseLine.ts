@@ -1,5 +1,6 @@
 /**
- * Models editor-only noise-line settings and projects them to RPE noise areas.
+ * Projects legacy editor-only noise-line settings to native RPE noise areas for
+ * the open-time migration. No authoring or runtime path imports this module.
  *
  * A noise line owns a unit square centred on its transform origin. Its
  * `scaleXEvents`/`scaleYEvents` tracks carry the square's width and height
@@ -14,31 +15,13 @@ import {
   type JudgeLineEvent,
 } from "../chart.ts";
 import type { BlockArea, BlockAreaInterval } from "./blockArea.ts";
-import { clearLineNoiseConflicts, lineNoiseConflicts } from "./lineNoiseConflicts.ts";
+import { lineNoiseConflicts } from "./lineNoiseConflicts.ts";
 import { beatCopy, beatValue, type Beat } from "../timing/beat.ts";
 import { TempoMap } from "../timing/tempo.ts";
 import { offsetNoiseTrack, staticNoiseParent } from "./staticNoiseParent.ts";
 import { composeLinearNoiseTracks } from "./linearNoiseTracks.ts";
-import { bakeNoiseLine } from "./bakeNoiseLine.ts";
 import { noiseParentIndex } from "./noiseParent.ts";
-import {
-  NOISE_LINE_FIELD,
-  cloneNoiseInterval,
-  noiseLineBounds,
-  noiseLineSettings,
-  validNoiseLineSettings,
-  type NoiseLineSettings,
-} from "./noiseLineSettings.ts";
-
-export {
-  isNoiseLine,
-  NOISE_LINE_FIELD,
-  noiseLineSettings,
-  validNoiseLineSettings,
-  type NoiseLineSettings,
-} from "./noiseLineSettings.ts";
-
-type NoiseLine = JudgeLine & { _reduxNoiseLine?: NoiseLineSettings };
+import { noiseLineSettings, validNoiseLineSettings } from "./noiseLineSettings.ts";
 
 /** Keep exported activation canonical: drop empty intervals and merge overlaps. */
 function mergeActiveIntervals(intervals: readonly BlockAreaInterval[]): BlockAreaInterval[] {
@@ -121,71 +104,15 @@ function composeAlignedTracks(
   });
 }
 
-/** Drop scale tracks when the line changes purpose: their unit differs per mode. */
-function withoutScaleTracks(line: JudgeLine): JudgeLine {
-  if (!line.extended || (!line.extended.scaleXEvents && !line.extended.scaleYEvents)) {
-    return line;
-  }
-  const extended = { ...line.extended };
-  delete extended.scaleXEvents;
-  delete extended.scaleYEvents;
-  return { ...line, extended };
-}
-
-/** Switch a line to normal or inverted noise, or turn noise off. */
-export function setNoiseLineMode(
-  line: JudgeLine,
-  mode: "normal" | "inverted" | "off",
-  clearConflicts = false,
-): JudgeLine {
-  if (mode === "off") {
-    if (!noiseLineSettings(line)) {
-      return line;
-    }
-    const next: NoiseLine = { ...line };
-    delete next._reduxNoiseLine;
-    return withoutScaleTracks(next) as NoiseLine;
-  }
-  const existing = noiseLineSettings(line);
-  const conflicts = lineNoiseConflicts(line);
-  if (
-    !clearConflicts &&
-    (conflicts.notes ||
-      conflicts.alphaEvents ||
-      conflicts.speedEvents ||
-      (!existing && conflicts.textures))
-  ) {
-    throw new Error("noise line has incompatible content");
-  }
-  const cleared = clearConflicts ? clearLineNoiseConflicts(line) : line;
-  // A standard line's scale tracks describe its hidden texture, not the noise
-  // area's size; starting from empty tracks keeps size 0.
-  const clean = existing ? cleared : withoutScaleTracks(cleared);
-  const appearTime = existing?.area.appearTime ?? [0, 0, 1];
-  const disappearTime = existing?.area.disappearTime ?? [1000000, 0, 1];
-  const activeIntervals = existing ? existing.area.activeIntervals.map(cloneNoiseInterval) : [];
-  const settings: NoiseLineSettings = {
-    version: 2,
-    invert: mode === "inverted",
-    area: {
-      ...noiseLineBounds(),
-      appearTime: [...appearTime],
-      disappearTime: [...disappearTime],
-      activeIntervals,
-    },
-  };
-  return { ...clean, _reduxNoiseLine: settings } as NoiseLine;
-}
-
 /**
  * Return the canonical RPE Next area for one noise line.
  *
  * `blockAreaList` has no judge-line parent relation, so ancestor translation and
  * rotation are flattened into the area's own tracks. Simple static or linear
- * ancestors project exactly; `projectNoiseLinesForExport` samples complex
- * ancestor chains through the scene runtime. Anchors are ignored because they
- * only offset the hidden line texture around the same transform origin the
- * world-space area is centered on.
+ * ancestors project exactly; the migration seam samples complex ancestor chains
+ * through the scene runtime. Anchors are ignored because they only offset the
+ * hidden line texture around the same transform origin the world-space area is
+ * centered on.
  */
 export function noiseAreaForLine(
   line: JudgeLine,
@@ -405,72 +332,4 @@ export function noiseAreaForLine(
     scaleXEvents: sizeX,
     scaleYEvents: sizeY,
   };
-}
-
-/** Whether the field carries current version 2 settings. */
-function currentNoiseField(line: JudgeLine): boolean {
-  const raw = (line as Record<string, unknown>)[NOISE_LINE_FIELD];
-  return Boolean(raw && typeof raw === "object" && (raw as { version?: unknown }).version === 2);
-}
-
-/** Build an external chart without leaking editor-only noise-line settings. */
-export function projectNoiseLinesForExport(chart: Chart): Chart {
-  const areas = [...(chart.blockAreaList ?? [])];
-  const tempo = new TempoMap(chart.BPMList);
-  let found = false;
-  const lines = chart.judgeLineList?.map((line, index) => {
-    let area: BlockArea | null;
-    try {
-      area = noiseAreaForLine(line, tempo, chart);
-    } catch (error) {
-      if (!validNoiseLineSettings(line)) {
-        throw error;
-      }
-      const conflicts = lineNoiseConflicts(line);
-      if (conflicts.notes || conflicts.alphaEvents || conflicts.speedEvents) {
-        throw error;
-      }
-      const template = noiseAreaForLine(
-        { ...line, father: -1, eventLayers: [], extended: {} },
-        tempo,
-      );
-      if (!template) {
-        throw error;
-      }
-      area = bakeNoiseLine(chart, index, tempo, template);
-    }
-    if (!area) {
-      if (!Object.hasOwn(line, NOISE_LINE_FIELD)) {
-        return line;
-      }
-      if (currentNoiseField(line)) {
-        throw new Error("invalid editor noise line settings");
-      }
-      // An unknown settings version is stripped and the line exports as ordinary data.
-      const external: NoiseLine = { ...line };
-      delete external._reduxNoiseLine;
-      found = true;
-      return external;
-    }
-    found = true;
-    areas.push(area);
-    const external: NoiseLine = { ...line };
-    delete external._reduxNoiseLine;
-    // Preserve the line's index and parent relationships without drawing an
-    // ordinary judge line in players that understand the exported noise area.
-    const layers = [...(external.eventLayers ?? [])];
-    layers[0] = {
-      ...layers[0],
-      alphaEvents: [{ startTime: [0, 0, 1], endTime: [1, 0, 1], start: 0, end: 0 }],
-    };
-    external.eventLayers = layers;
-    return external;
-  });
-  return found
-    ? {
-        ...chart,
-        judgeLineList: lines,
-        blockAreaList: areas,
-      }
-    : chart;
 }

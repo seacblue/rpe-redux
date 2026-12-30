@@ -113,7 +113,7 @@ func TestChartStreamContractKindsAndFlags(t *testing.T) {
 	}
 	goFlags := map[string]int{
 		"invalid": LineFlagInvalid, "unbounded": LineFlagUnbounded, "static": LineFlagStatic,
-		"shader": LineFlagShader, "noise": LineFlagNoise,
+		"shader": LineFlagShader,
 	}
 	if len(fixture.LineFlags) != len(goFlags) {
 		t.Fatalf("fixture line flags = %v, want %d entries", fixture.LineFlags, len(goFlags))

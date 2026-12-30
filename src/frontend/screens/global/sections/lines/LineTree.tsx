@@ -1,6 +1,6 @@
 /**
- * The judge-line folder tree: one flat folder level, multi-select rows, hover
- * delete actions, inline creation, and stable-id multi-select.
+ * The chart-structure tree: one flat folder level, native noise-area rows,
+ * multi-select judge lines, delete actions, and stable-id multi-select.
  */
 import {
   useCallback,
@@ -11,8 +11,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
@@ -25,7 +23,6 @@ import {
   addLineGroup,
   removeLineGroup,
   reorderLineGroup,
-  sanitizeLineGroupName,
 } from "../../../../../core/global/chart/line/lineTreeEdits.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
 import { blockAreaSelectionKey } from "../../../../../core/edit/noise/blockAreaSelection.ts";
@@ -44,7 +41,6 @@ import {
   createPromptIncomplete,
   LineTreeCreatePrompt,
   MAX_BATCH_LINES,
-  sameGroupName,
   type CreatePrompt,
 } from "./LineTreeCreatePrompt.tsx";
 import { LineTreeFooter, LineTreeMarqueeBox } from "./LineTreeChrome.tsx";
@@ -82,8 +78,7 @@ interface LineTreeProps {
   onCommit(label: string, chart: Chart, index?: number): void;
   onNotify(message: string, kind?: string): void;
 }
-const LONG_PRESS_MS = 480;
-const CLICK_SUPPRESS_MS = 250;
+type LineTreeCreateKind = "line" | "noise" | "group";
 
 export const LineTree = memo(function LineTree({
   session,
@@ -111,10 +106,6 @@ export const LineTree = memo(function LineTree({
   const rowRefs = useRef(new Map<number, HTMLElement>());
   const pendingReveal = useRef<LineTreeReveal | null>(null);
   const [createPrompt, setCreatePrompt] = useState<CreatePrompt | null>(null);
-  const longPressTimer = useRef<number | null>(null);
-  const longPressRecord = useRef<{ fired: boolean } | null>(null);
-  const suppressAddClick = useRef(false);
-  const suppressTimer = useRef<number | null>(null);
   const createInputRef = useRef<HTMLInputElement>(null);
   const createConfirmRef = useRef<HTMLButtonElement>(null);
   const selectionStateRef = useRef<ListSelectionState<string> | null>(null);
@@ -122,13 +113,12 @@ export const LineTree = memo(function LineTree({
   const treeData = useMemo(
     () => ({
       lines: chart.judgeLineList ?? [],
-      rawNames: groupNames(chart),
       labels: lineGroupLabels(chart),
       revision: contentRevision,
     }),
     [chart, contentRevision],
   );
-  const { lines, rawNames, labels } = treeData;
+  const { lines, labels } = treeData;
   const folderSelected = folderGroup !== null;
   // Folder mode highlights the folder; line mode highlights the active line.
   const activeGroup = Math.min(
@@ -232,16 +222,6 @@ export const LineTree = memo(function LineTree({
     }
   }, [scrollTopRef]);
   useLineTreeReveal(listRef, rowRefs, pendingReveal, contentRevision, folderGroup);
-  useEffect(() => {
-    return () => {
-      if (longPressTimer.current !== null) {
-        window.clearTimeout(longPressTimer.current);
-      }
-      if (suppressTimer.current !== null) {
-        window.clearTimeout(suppressTimer.current);
-      }
-    };
-  }, []);
   const createPromptOpen = createPrompt !== null;
   useEffect(() => {
     if (!createPromptOpen) {
@@ -324,12 +304,12 @@ export const LineTree = memo(function LineTree({
     onSelectLine,
     onClick: selectRow,
   });
-  const addLines = (group: number, amount: number, name?: string) => {
+  const addLines = (group: number, amount: number) => {
     const count = Math.max(1, Math.min(MAX_BATCH_LINES, Math.trunc(amount)));
     const start = lines.length;
     const groupIndex = labels.length ? group : 0;
     const additions = Array.from({ length: count }, () => ({
-      ...createLine(name && count === 1 ? name : t("model.line.untitled")),
+      ...createLine(t("model.line.untitled")),
       Group: groupIndex,
     }));
     const next: Chart = labels.length
@@ -355,28 +335,17 @@ export const LineTree = memo(function LineTree({
       start + count - 1,
     );
   };
-  const addGroups = (amount: number, name?: string) => {
+  const addGroups = (amount: number) => {
     const count = Math.max(1, Math.min(MAX_BATCH_LINES, Math.trunc(amount)));
-    const safeName =
-      name === undefined ? undefined : sanitizeLineGroupName(name, groupNames(chart));
     let next = chart;
     let insertAt = Math.min(labels.length, activeGroup + 1);
     let created = 0;
     for (let offset = 0; offset < count; offset += 1) {
       const existing = groupNames(next);
-      let groupName =
-        safeName && count === 1 ? safeName : t("model.line.group", { index: existing.length + 1 });
-      if (safeName !== undefined && count === 1 && !safeName) {
-        return;
-      }
-      if (existing.some((current) => sameGroupName(current, groupName))) {
-        if (count === 1) {
-          return;
-        }
-        let suffix = existing.length + 1;
-        do {
-          groupName = t("model.line.group", { index: suffix++ });
-        } while (existing.some((current) => sameGroupName(current, groupName)));
+      let suffix = existing.length + 1;
+      let groupName = t("model.line.group", { index: suffix });
+      while (existing.includes(groupName)) {
+        groupName = t("model.line.group", { index: ++suffix });
       }
       const from = existing.length;
       next = addLineGroup(next, groupName);
@@ -394,6 +363,34 @@ export const LineTree = memo(function LineTree({
     pendingReveal.current = { kind: "group", group: insertAt - 1 };
     onSelectFolder(insertAt - 1);
   };
+
+  /** Creates a batch of native noise areas and selects the final one. */
+  const addNoiseAreas = (amount: number) => {
+    const count = Math.max(1, Math.min(MAX_BATCH_LINES, Math.trunc(amount)));
+    let last: ReturnType<typeof createBlockArea> | null = null;
+    for (let index = 0; index < count; index += 1) {
+      const result = createBlockArea(session, {
+        label: t("editorPanels.noiseArea.undo.create"),
+        select: false,
+      });
+      if (!result.ok) {
+        if (result.error) {
+          onNotify(result.error, "error");
+        }
+        break;
+      }
+      last = result;
+    }
+    if (!last?.area || last.index === undefined) {
+      return;
+    }
+    if (noiseGroupFolded && onToggleNoiseGroup) {
+      onToggleNoiseGroup();
+    }
+    const createdKey = blockAreaSelectionKey(last.area, last.index);
+    pendingReveal.current = { kind: "noise", key: createdKey };
+    onSelectBlockArea?.(createdKey);
+  };
   /** Validates and commits the pending create prompt, then closes it. */
   const confirmCreate = () => {
     if (!createPrompt) {
@@ -405,106 +402,25 @@ export const LineTree = memo(function LineTree({
         { control: createInputRef.current, message },
       ]);
     };
-    if (prompt.mode === "count") {
-      const amount = Number(prompt.value);
-      if (!Number.isSafeInteger(amount) || amount < 1 || amount > MAX_BATCH_LINES) {
-        fail(t("editorPanels.linePanel.addLinesInvalid"));
-        return;
-      }
-      if (prompt.kind === "line") {
-        addLines(prompt.group, amount);
-      } else {
-        addGroups(amount);
-      }
+    const amount = Number(prompt.value);
+    if (!Number.isSafeInteger(amount) || amount < 1 || amount > MAX_BATCH_LINES) {
+      fail(t("editorPanels.linePanel.addLinesInvalid"));
+      return;
+    }
+    if (prompt.kind === "line") {
+      addLines(prompt.group, amount);
     } else {
-      const name = prompt.kind === "group" ? prompt.value : prompt.value.trim();
-      if (!name) {
-        fail(
-          t(
-            prompt.kind === "line"
-              ? "editorPanels.linePanel.lineNameRequired"
-              : "editorPanels.linePanel.groupNameRequired",
-          ),
-        );
-        return;
-      }
-      if (prompt.kind === "group") {
-        const safeName = sanitizeLineGroupName(name, rawNames);
-        if (!safeName) {
-          fail(t("editorPanels.linePanel.groupNameRequired"));
-          return;
-        }
-        if (rawNames.some((existing) => sameGroupName(existing, safeName))) {
-          fail(t("editorPanels.linePanel.duplicateGroupName"));
-          return;
-        }
-      }
-      if (prompt.kind === "line") {
-        addLines(prompt.group, 1, name);
-      } else {
-        addGroups(1, name);
-      }
+      addNoiseAreas(amount);
     }
     setCreatePrompt(null);
   };
-  /** Starts the long-press timer that opens the batch-count prompt. */
-  const beginCreatePress = (
-    event: ReactPointerEvent<HTMLButtonElement>,
-    kind: "line" | "group",
-  ) => {
-    if (event.button !== 0) {
+  /** Opens the shared count prompt or creates the one implicit group. */
+  const requestCreate = (kind: LineTreeCreateKind, anchor: HTMLElement) => {
+    if (kind === "group") {
+      addGroups(1);
       return;
     }
-    if (longPressTimer.current !== null) {
-      window.clearTimeout(longPressTimer.current);
-    }
-    const anchor = event.currentTarget;
-    const record = { fired: false };
-    longPressRecord.current = record;
-    longPressTimer.current = window.setTimeout(() => {
-      longPressTimer.current = null;
-      record.fired = true;
-      setCreatePrompt({
-        kind,
-        group: activeGroup,
-        anchor,
-        mode: "count",
-        value: "1",
-      });
-    }, LONG_PRESS_MS);
-  };
-  /** Cancels the long-press timer and suppresses the click it would also fire. */
-  const endCreatePress = () => {
-    if (longPressTimer.current !== null) {
-      window.clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-    const fired = longPressRecord.current?.fired ?? false;
-    longPressRecord.current = null;
-    if (fired) {
-      suppressAddClick.current = true;
-      if (suppressTimer.current !== null) {
-        window.clearTimeout(suppressTimer.current);
-      }
-      suppressTimer.current = window.setTimeout(() => {
-        suppressAddClick.current = false;
-        suppressTimer.current = null;
-      }, CLICK_SUPPRESS_MS);
-    }
-  };
-  /** Opens the single-name prompt unless a long press just handled this click. */
-  const clickCreate = (kind: "line" | "group", event: ReactMouseEvent<HTMLButtonElement>) => {
-    if (suppressAddClick.current) {
-      suppressAddClick.current = false;
-      return;
-    }
-    setCreatePrompt({
-      kind,
-      group: activeGroup,
-      anchor: event.currentTarget,
-      mode: "name",
-      value: kind === "line" ? t("model.line.untitled") : "",
-    });
+    setCreatePrompt({ kind, group: activeGroup, anchor, value: "1" });
   };
   /** Deletes one line and focuses the nearest remaining line. */
   const deleteRow = (index: number) => {
@@ -514,47 +430,23 @@ export const LineTree = memo(function LineTree({
     onCommit(t("editorPanels.linePanel.deleteLabel"), next, target);
   };
 
-  const selectedGroupHasLines = (buckets[activeGroup]?.length ?? 0) > 0;
   const noiseSelected = selectedBlockAreaKey !== null;
-  const deleteEnabled = noiseSelected || selectedGroupHasLines || labels.length > 0;
+  const activeBucket = buckets[activeGroup] ?? [];
+  const deletingEmptyFolder = folderSelected && activeBucket.length === 0 && labels.length > 0;
+  const deleteEnabled = noiseSelected || lines.length > 0 || deletingEmptyFolder;
   const deleteLabel = t(
     noiseSelected
       ? "editorPanels.noiseArea.delete"
-      : selectedGroupHasLines
-        ? "editorPanels.linePanel.deleteLabel"
-        : "editorPanels.linePanel.deleteGroupLabel",
+      : deletingEmptyFolder
+        ? "editorPanels.linePanel.deleteGroupLabel"
+        : "editorPanels.linePanel.deleteLabel",
   );
   const multiEditLabel =
     !noiseSelected && !folderSelected && selected.size > 1
       ? t("editorPanels.linePanel.editSelected", { count: selected.size })
       : undefined;
 
-  /** Creates a new native noise area, unfolds the noise group, and reveals its row. */
-  const addNoiseArea = () => {
-    const result = createBlockArea(session, {
-      label: t("editorPanels.noiseArea.undo.create"),
-      select: true,
-    });
-    if (!result.ok) {
-      if (result.error) {
-        onNotify(result.error, "error");
-      }
-      return;
-    }
-    const createdKey =
-      result.area && result.index !== undefined
-        ? blockAreaSelectionKey(result.area, result.index)
-        : result.id;
-    if (noiseGroupFolded && onToggleNoiseGroup) {
-      onToggleNoiseGroup();
-    }
-    if (createdKey) {
-      pendingReveal.current = { kind: "noise", key: createdKey };
-      onSelectBlockArea?.(createdKey);
-    }
-  };
-
-  /** Deletes the selected noise area, the active folder's line, or the folder when empty. */
+  /** Deletes the selected noise area, selected line, or selected folder. */
   const deleteSelected = () => {
     if (selectedBlockAreaKey !== null) {
       deleteBlockArea(session, selectedBlockAreaKey, {
@@ -562,8 +454,8 @@ export const LineTree = memo(function LineTree({
       });
       return;
     }
-    const bucket = buckets[activeGroup] ?? [];
-    if (!bucket.length) {
+    const bucket = activeBucket;
+    if (folderSelected && !bucket.length) {
       if (!labels.length) {
         return;
       }
@@ -579,7 +471,7 @@ export const LineTree = memo(function LineTree({
       }
       return;
     }
-    if (!lines.length) {
+    if (!bucket.length || !lines.length) {
       return;
     }
     const index = bucket.includes(session.lineIndex)
@@ -771,10 +663,7 @@ export const LineTree = memo(function LineTree({
         canAddNoise={Boolean(onSelectBlockArea)}
         multiEditLabel={multiEditLabel}
         onEditSelection={() => onOpenDetail?.()}
-        onBeginCreatePress={beginCreatePress}
-        onEndCreatePress={endCreatePress}
-        onCreate={clickCreate}
-        onCreateNoise={addNoiseArea}
+        onCreate={requestCreate}
         onDelete={deleteSelected}
       />
       <LineTreeMarqueeBox box={marquee} />
@@ -783,7 +672,7 @@ export const LineTree = memo(function LineTree({
         labels={labels}
         inputRef={createInputRef}
         confirmRef={createConfirmRef}
-        confirmIncomplete={createPromptIncomplete(createPrompt, rawNames)}
+        confirmIncomplete={createPromptIncomplete(createPrompt)}
         onValueChange={(value) =>
           setCreatePrompt((current) => (current ? { ...current, value } : current))
         }

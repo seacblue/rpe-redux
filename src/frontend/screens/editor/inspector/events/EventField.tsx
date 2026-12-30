@@ -42,7 +42,6 @@ import type { EditorSession } from "../../../../../core/edit/session/session.ts"
 import { numericWheel } from "../../../../../design/controls/numericWheel.ts";
 import { writeInputValue } from "../../../../../design/controls/nativeValue.ts";
 import { EVENT_WHEEL_STEPS } from "../../../../../core/global/chart/editing/noteEditing.ts";
-import { judgeLineTraits } from "../../../../../core/global/chart/line/lineTraits.ts";
 import { t } from "../../../../../i18n/index.ts";
 import { formatFixedNumber } from "../../../../../core/utils/numbers.ts";
 import { useSetting } from "../../../settings/useSetting.ts";
@@ -163,16 +162,12 @@ export function EventField({
 }: EventFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const focusValue = useRef<string | null>(null);
-  const noiseSize =
-    judgeLineTraits(session.line).isNoise &&
-    (eventType === "scaleXEvents" || eventType === "scaleYEvents");
   const fallbackStep =
     field === "easingLeft" || field === "easingRight"
       ? 0.05
       : field === "linkgroup"
         ? 1
-        : (session.eventWheelSteps?.[eventType] ??
-          (noiseSize ? 5 : (EVENT_WHEEL_STEPS[eventType] ?? 1)));
+        : (session.eventWheelSteps?.[eventType] ?? EVENT_WHEEL_STEPS[eventType] ?? 1);
   const stepSettingKey = field === "linkgroup" ? undefined : eventStepSettingKey(eventType);
   const outerStepSettingKey =
     field === "linkgroup" ? undefined : eventOuterStepSettingKey(eventType);

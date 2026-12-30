@@ -9,7 +9,6 @@
  */
 import type { EditorSession } from "../../../../../../core/edit/session/session.ts";
 import { globalXYBindingEnabled } from "../../../../../../core/edit/events/eventTracks.ts";
-import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
 import { displayValues } from "../../../../settings/editorDisplaySettings.ts";
 import { eventTypesForLine } from "../drawing/tracks.ts";
 
@@ -58,23 +57,19 @@ function multiLineEventsActive(session: Pick<EditorSession, "multiLineActive" | 
 
 /** Whether the ordinary five-track switches govern this line's field. */
 function switchesApplyToLine(
-  session: Pick<EditorSession, "chart" | "multiLineActive" | "multiLineMode">,
-  lineIndex: number,
+  session: Pick<EditorSession, "multiLineActive" | "multiLineMode">,
   extended: boolean,
 ): boolean {
-  if (!multiLineEventsActive(session) || extended) {
-    return false;
-  }
-  return !noiseLineSettings(session.chart.judgeLineList?.[lineIndex]);
+  return multiLineEventsActive(session) && !extended;
 }
 
 /**
  * Resolve the visible real event tracks for one line.
  *
  * The raw track order is preserved. Outside multi-line event editing, on
- * extended tracks, and on noise lines the raw list is returned unchanged;
- * otherwise the ordinary-track switches filter it after global XY binding
- * merges the two axis permissions. Unknown tracks remain visible.
+ * extended tracks the raw list is returned unchanged; otherwise the
+ * ordinary-track switches filter it after global XY binding merges the two
+ * axis permissions. Unknown tracks remain visible.
  */
 export function resolveEventTypesForLine(
   session: Pick<EditorSession, "chart" | "multiLineActive" | "multiLineMode">,
@@ -82,7 +77,7 @@ export function resolveEventTypesForLine(
   extended: boolean,
 ): string[] {
   const types = eventTypesForLine(session.chart.judgeLineList?.[lineIndex], extended);
-  if (!switchesApplyToLine(session, lineIndex, extended)) {
+  if (!switchesApplyToLine(session, extended)) {
     return types;
   }
   const visibility = effectiveEventTypeVisibility(

@@ -7,8 +7,6 @@
 import { t, type MessageKey } from "../../../../../../i18n/index.ts";
 import { EVENT_TYPES, type JudgeLine } from "../../../../../../core/global/chart/chart.ts";
 import { MAX_BASE_EVENT_LAYERS } from "../../../../../../core/global/chart/chartVocabulary.ts";
-import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
-import { NOISE_ACTIVE_EVENTS } from "../../../../../../core/edit/events/eventTracks.ts";
 import type { ExtendedType } from "../../../../../../core/global/chart/chart.ts";
 
 /** Special event tracks and their localized display labels. */
@@ -32,20 +30,11 @@ export const MAX_BASE_LAYERS = MAX_BASE_EVENT_LAYERS;
 export const EXTENDED_EVENT_LAYER = MAX_BASE_LAYERS;
 
 /** Track geometry follows the line shown in each individual panel. */
-export function eventTypesForLine(line: JudgeLine | undefined, extended: boolean): string[] {
+export function eventTypesForLine(_line: JudgeLine | undefined, extended: boolean): string[] {
   if (extended) {
     return SPECIAL_TRACKS.map((track) => track.key);
   }
-  return noiseLineSettings(line)
-    ? [
-        "moveXEvents",
-        "moveYEvents",
-        "rotateEvents",
-        "scaleXEvents",
-        "scaleYEvents",
-        NOISE_ACTIVE_EVENTS,
-      ]
-    : [...EVENT_TYPES];
+  return [...EVENT_TYPES];
 }
 
 /** Resolve a panel-local pointer to the displayed event track. */

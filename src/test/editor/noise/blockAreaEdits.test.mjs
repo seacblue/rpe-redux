@@ -3,13 +3,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { EditorSession } from "../../../core/edit/session/session.ts";
 import {
-  blockAreaSelectionKey,
   selectBlockArea,
   selectedBlockAreaId,
 } from "../../../core/edit/noise/blockAreaSelection.ts";
 import {
   addActiveInterval,
-  convertNoiseLineToBlockArea,
   createBlockArea,
   deleteBlockArea,
   duplicateActiveInterval,
@@ -20,7 +18,7 @@ import {
   updateActiveInterval,
   updateBlockAreaProps,
 } from "../../../core/edit/noise/blockAreaEdits.ts";
-import { createChart, createLine } from "../../../core/global/chart/chart.ts";
+import { createChart } from "../../../core/global/chart/chart.ts";
 import {
   BLOCK_AREA_EVENT_TRACKS,
   isBlockAreaInverted,
@@ -29,11 +27,6 @@ import {
   DEFAULT_NOISE_READY_FLASH,
   createDefaultBlockArea,
 } from "../../../core/global/chart/noise/blockAreaFactory.ts";
-import {
-  NOISE_LINE_FIELD,
-  noiseLineSettings,
-  setNoiseLineMode,
-} from "../../../core/global/chart/noise/noiseLine.ts";
 import { isChartObjectId } from "../../../core/global/chart/identity.ts";
 
 function makeSession(overrides = {}) {
@@ -308,121 +301,6 @@ test("interval helpers add, duplicate, repeat, update, remove with undo and pres
 
   assert.equal(session.travel("undo"), true);
   assert.equal(session.chart.blockAreaList[0].activeIntervals.length, 3);
-});
-
-test("convertNoiseLineToBlockArea converts, preserves parent indices by default, and undoes cleanly", () => {
-  selectBlockArea(null);
-  const rawNoise = setNoiseLineMode(
-    {
-      ...createLine("Legacy Noise"),
-      eventLayers: [
-        {
-          moveXEvents: [{ startTime: [0, 0, 1], endTime: [2, 0, 1], start: 10, end: 50 }],
-          moveYEvents: [{ startTime: [0, 0, 1], endTime: [2, 0, 1], start: 0, end: 20 }],
-          rotateEvents: [{ startTime: [0, 0, 1], endTime: [2, 0, 1], start: 0, end: 45 }],
-        },
-      ],
-      extended: {
-        scaleXEvents: [{ startTime: [0, 0, 1], endTime: [2, 0, 1], start: 200, end: 260 }],
-        scaleYEvents: [{ startTime: [0, 0, 1], endTime: [2, 0, 1], start: 100, end: 140 }],
-      },
-    },
-    "inverted",
-    true,
-  );
-  const child = { ...createLine("Child"), father: 0 };
-  const session = makeSession({ judgeLineList: [rawNoise, child] });
-
-  const notNoise = convertNoiseLineToBlockArea(session, 1);
-  assert.equal(notNoise.ok, false);
-  assert.equal(notNoise.error, "not_noise_line");
-
-  const converted = convertNoiseLineToBlockArea(session, 0, { removeSourceLine: true });
-  assert.equal(converted.ok, true);
-  assert.equal(converted.index, 0);
-  assert.ok(isChartObjectId(converted.id));
-  assert.equal(selectedBlockAreaId.get(), blockAreaSelectionKey(converted.area, 0));
-  assert.equal(converted.area?.Name, "Legacy Noise");
-  assert.equal(converted.area?.isInvert, true);
-  assert.equal(session.chart.judgeLineList?.length, 2);
-  assert.equal(Object.hasOwn(session.chart.judgeLineList[0], NOISE_LINE_FIELD), false);
-  assert.equal(session.chart.judgeLineList[0].eventLayers[0].alphaEvents[0].start, 0);
-  assert.equal(session.chart.judgeLineList[0].eventLayers[0].alphaEvents[0].end, 0);
-  for (const track of BLOCK_AREA_EVENT_TRACKS) {
-    for (const event of converted.area[track]) {
-      assert.ok(isChartObjectId(event.id));
-    }
-  }
-
-  assert.equal(session.travel("undo"), true);
-  assert.equal(session.chart.blockAreaList, undefined);
-  assert.equal(noiseLineSettings(session.chart.judgeLineList[0])?.invert, true);
-});
-
-test("convertNoiseLineToBlockArea removes orphan source line and remaps father indices when requested", () => {
-  const orphanNoise = setNoiseLineMode(
-    {
-      ...createLine("Orphan"),
-      eventLayers: [],
-    },
-    "normal",
-    true,
-  );
-  const parent = createLine("Parent");
-  const child = { ...createLine("Child"), father: 1 };
-  const session = makeSession({
-    judgeLineList: [orphanNoise, parent, child],
-    effects: [{ startTime: [0, 0, 1], endTime: [1, 0, 1], line: 1 }],
-  });
-
-  const converted = convertNoiseLineToBlockArea(session, 0, { removeSourceLine: true });
-  assert.equal(converted.ok, true);
-  assert.equal(session.chart.judgeLineList?.length, 2);
-  assert.equal(session.chart.judgeLineList[0].Name, "Parent");
-  assert.equal(session.chart.judgeLineList[1].father, 0);
-  assert.equal(session.chart.effects[0].line, 0);
-  assert.equal(session.chart.blockAreaList?.length, 1);
-});
-
-test("convertNoiseLineToBlockArea falls back to baking for complex parent motion", () => {
-  const parent = {
-    ...createLine("Moving Parent"),
-    eventLayers: [
-      {
-        moveXEvents: [{ startTime: [0, 0, 1], endTime: [2, 0, 1], start: 0, end: 120 }],
-        moveYEvents: [{ startTime: [0, 0, 1], endTime: [2, 0, 1], start: 0, end: 0 }],
-        rotateEvents: [
-          {
-            startTime: [0, 0, 1],
-            endTime: [2, 0, 1],
-            start: 0,
-            end: 90,
-            easingType: 2,
-          },
-        ],
-      },
-    ],
-  };
-  const noiseChild = setNoiseLineMode(
-    {
-      ...createLine("Baked Child"),
-      father: 0,
-      rotateWithFather: true,
-      eventLayers: [],
-      extended: {
-        scaleXEvents: [{ startTime: [0, 0, 1], endTime: [2, 0, 1], start: 100, end: 100 }],
-        scaleYEvents: [{ startTime: [0, 0, 1], endTime: [2, 0, 1], start: 100, end: 100 }],
-      },
-    },
-    "normal",
-    true,
-  );
-  const session = makeSession({ judgeLineList: [parent, noiseChild] });
-
-  const converted = convertNoiseLineToBlockArea(session, 1);
-  assert.equal(converted.ok, true);
-  assert.ok((converted.area?.moveXEvents.length ?? 0) > 0);
-  assert.equal(Object.hasOwn(session.chart.judgeLineList[1], NOISE_LINE_FIELD), false);
 });
 
 test("writes canonical inversion and translates move tracks plus explicit anchors atomically", () => {

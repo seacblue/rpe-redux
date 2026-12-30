@@ -1,22 +1,17 @@
 /**
  * Pure bulk edits that give a whole folder one judge-line purpose.
  *
- * A folder selection has no single line to inspect, so the panel applies one
- * target purpose to every line in the folder. This module owns the decisions:
- * which conflicts must be cleared, which lines a target cannot touch, and which
- * noise lines cannot be projected for export. The controller owns confirmation,
- * history labels, and notifications; this module never mutates its input chart.
+ * A folder selection has no single line to inspect, so callers may apply the
+ * standard-line cleanup to every eligible line. Noise authoring lives in the
+ * chart-level `blockAreaList`, never on a judge line's purpose.
  */
 import type { Chart, JudgeLine } from "../chart.ts";
-import { lineNoiseConflicts, type LineNoiseConflicts } from "../noise/lineNoiseConflicts.ts";
-import { noiseAreaForLine, noiseLineSettings, setNoiseLineMode } from "../noise/noiseLine.ts";
-import { TempoMap } from "../timing/tempo.ts";
 
-/** The purpose a folder batch writes to every eligible line. */
-export type LinePurposeTarget = "standard" | "noise" | "inverted";
+/** The only purpose a judge-line batch may write after native noise areas shipped. */
+export type LinePurposeTarget = "standard";
 
 /** Why one line kept its current purpose. */
-export type LinePurposeSkipReason = "text" | "unsupported";
+export type LinePurposeSkipReason = "text";
 
 /** One line the batch left untouched. */
 export interface LinePurposeSkip {
@@ -35,8 +30,6 @@ export interface LinePurposeConflicts {
   textures: number;
   /** Lines whose standard purpose carries a UI binding. */
   uiBindings: number;
-  /** Lines that are currently noise areas. */
-  noiseSettings: number;
 }
 
 /** The result of one folder purpose edit. */
@@ -64,15 +57,14 @@ function hasCustomTexture(line: JudgeLine): boolean {
   return Boolean(texture && texture !== DEFAULT_TEXTURE);
 }
 
-/** Explicit standard intent: no noise settings, default texture, no UI binding. */
+/** Explicit standard intent: default texture and no UI binding. */
 function asStandardLine(line: JudgeLine): JudgeLine {
-  const noise = noiseLineSettings(line) !== null;
   const texture = hasCustomTexture(line);
   const uiBinding = Boolean(line.attachUI);
-  if (!noise && !texture && !uiBinding) {
+  if (!texture && !uiBinding) {
     return line;
   }
-  let next = noise ? setNoiseLineMode(line, "off") : line;
+  let next = line;
   if (texture) {
     next = { ...next, Texture: DEFAULT_TEXTURE };
   }
@@ -93,46 +85,24 @@ function emptyConflicts(): LinePurposeConflicts {
     speedEvents: 0,
     textures: 0,
     uiBindings: 0,
-    noiseSettings: 0,
-  };
-}
-
-/** Add one line's incompatible content to the batch totals. */
-function addConflicts(
-  totals: LinePurposeConflicts,
-  conflicts: LineNoiseConflicts,
-  line: JudgeLine,
-  affected: Set<number>,
-  index: number,
-): LinePurposeConflicts {
-  if (conflicts.notes || conflicts.alphaEvents || conflicts.speedEvents || conflicts.textures) {
-    affected.add(index);
-  }
-  return {
-    lines: totals.lines,
-    notes: totals.notes + conflicts.notes,
-    alphaEvents: totals.alphaEvents + conflicts.alphaEvents,
-    speedEvents: totals.speedEvents + conflicts.speedEvents,
-    textures: totals.textures + conflicts.textures,
-    uiBindings: totals.uiBindings,
-    noiseSettings: totals.noiseSettings + (noiseLineSettings(line) !== null ? 1 : 0),
   };
 }
 
 /**
- * Apply one target purpose to the lines at `indices`.
+ * Apply the standard-line cleanup to the lines at `indices`.
  *
- * Text lines are never converted. Switching to noise clears notes, opacity and
- * speed events, and custom textures, then verifies that the resulting area can
- * be exported; a line that cannot be projected is restored and reported as
- * unsupported instead of aborting the batch. Invalid and duplicate indices are
- * ignored. The input chart is not modified.
+ * Text lines are never converted. Noise authoring belongs to
+ * `chart.blockAreaList`. Invalid and duplicate indices are ignored. The input
+ * chart is not modified.
  */
 export function applyLinePurpose(
   chart: Chart,
   indices: readonly number[],
   target: LinePurposeTarget,
 ): LinePurposeEdit {
+  if (target !== "standard") {
+    throw new Error("Only the standard line purpose can be written");
+  }
   const sourceLines = chart.judgeLineList ?? [];
   const targets = [...new Set(indices)]
     .filter((index) => Number.isInteger(index) && index >= 0 && index < sourceLines.length)
@@ -152,63 +122,19 @@ export function applyLinePurpose(
       skipped.push({ index, reason: "text" });
       continue;
     }
-    if (target === "standard") {
-      if (noiseLineSettings(line) !== null) {
-        affected.add(index);
-        totals = { ...totals, noiseSettings: totals.noiseSettings + 1 };
-      }
-      if (hasCustomTexture(line)) {
-        affected.add(index);
-        totals = { ...totals, textures: totals.textures + 1 };
-      }
-      if (line.attachUI) {
-        affected.add(index);
-        totals = { ...totals, uiBindings: totals.uiBindings + 1 };
-      }
-      const next = asStandardLine(line);
-      if (next !== line) {
-        nextLines[index] = next;
-        changed.push(index);
-      }
-      continue;
+    if (hasCustomTexture(line)) {
+      affected.add(index);
+      totals = { ...totals, textures: totals.textures + 1 };
     }
-
-    const conflicts = lineNoiseConflicts(line);
-    totals = addConflicts(totals, conflicts, line, affected, index);
-    const settings = noiseLineSettings(line);
-    const mode = target === "inverted" ? "inverted" : "normal";
-    const alreadyTarget = settings?.invert === (target === "inverted");
-    const clean =
-      !conflicts.notes && !conflicts.alphaEvents && !conflicts.speedEvents && !conflicts.textures;
-    if (alreadyTarget && clean) {
-      continue;
+    if (line.attachUI) {
+      affected.add(index);
+      totals = { ...totals, uiBindings: totals.uiBindings + 1 };
     }
-    try {
-      nextLines[index] = setNoiseLineMode(line, mode, true);
+    const next = asStandardLine(line);
+    if (next !== line) {
+      nextLines[index] = next;
       changed.push(index);
-    } catch {
-      skipped.push({ index, reason: "unsupported" });
     }
-  }
-
-  if (target !== "standard" && changed.length) {
-    const candidate: Chart = { ...chart, judgeLineList: nextLines };
-    const tempo = new TempoMap(chart.BPMList);
-    const supported: number[] = [];
-    for (const index of changed) {
-      try {
-        noiseAreaForLine(nextLines[index], tempo, candidate);
-        supported.push(index);
-      } catch {
-        nextLines[index] = sourceLines[index];
-        skipped.push({ index, reason: "unsupported" });
-      }
-    }
-    const supportedSet = new Set(supported);
-    const kept = changed.filter((index) => supportedSet.has(index));
-    changed.length = 0;
-    changed.push(...kept);
-    skipped.sort((left, right) => left.index - right.index);
   }
 
   totals = {

@@ -17,14 +17,6 @@ import {
   noiseLineSettings,
   validNoiseLineSettings,
 } from "../../../core/global/chart/noise/noiseLineSettings.ts";
-import {
-  NOISE_LINE_FIELD as BARREL_NOISE_LINE_FIELD,
-  isNoiseLine as barrelIsNoiseLine,
-  noiseLineSettings as barrelNoiseLineSettings,
-  setNoiseLineMode,
-  validNoiseLineSettings as barrelValidNoiseLineSettings,
-} from "../../../core/global/chart/noise/noiseLine.ts";
-import { SceneRuntime } from "../../../core/global/chart/runtime/scene.ts";
 
 /** Build a valid version-2 `_reduxNoiseLine` payload with optional overrides. */
 function validNoisePayload(overrides = {}) {
@@ -213,8 +205,14 @@ test("noteScoringWeight and countScoringNotes preserve the legacy RPE non-Hold c
 });
 
 test("noiseLineSettings reads valid version-2 settings, caches by payload, and isolates beat tuples", () => {
-  const normal = setNoiseLineMode(createLine("NormalNoise"), "normal", true);
-  const inverted = setNoiseLineMode(createLine("InvertedNoise"), "inverted", true);
+  const normal = {
+    ...createLine("NormalNoise"),
+    _reduxNoiseLine: validNoisePayload({ invert: false }),
+  };
+  const inverted = {
+    ...createLine("InvertedNoise"),
+    _reduxNoiseLine: validNoisePayload({ invert: true }),
+  };
   assert.equal(isNoiseLine(normal), true);
   assert.equal(validNoiseLineSettings(normal), true);
   assert.equal(noiseLineSettings(normal)?.invert, false);
@@ -385,12 +383,8 @@ test("noiseLineSettings rejects absent, primitive, and malformed version-2 paylo
   }
 });
 
-test("noiseLine re-exports match noiseLineSettings and helpers load cleanly beside SceneRuntime", () => {
+test("noise migration settings expose fresh bounds and interval copies", () => {
   assert.equal(NOISE_LINE_FIELD, "_reduxNoiseLine");
-  assert.equal(BARREL_NOISE_LINE_FIELD, NOISE_LINE_FIELD);
-  assert.equal(barrelNoiseLineSettings, noiseLineSettings);
-  assert.equal(barrelIsNoiseLine, isNoiseLine);
-  assert.equal(barrelValidNoiseLineSettings, validNoiseLineSettings);
 
   const boundsA = noiseLineBounds();
   const boundsB = noiseLineBounds();
@@ -408,8 +402,6 @@ test("noiseLine re-exports match noiseLineSettings and helpers load cleanly besi
   assert.notEqual(cloned, sourceInterval);
   assert.notEqual(cloned.startTime, sourceInterval.startTime);
   assert.notEqual(cloned.endTime, sourceInterval.endTime);
-
-  assert.equal(typeof SceneRuntime, "function");
 });
 
 /** Construct a 3-element sparse array with holes at omitted indices. */

@@ -40,7 +40,6 @@ import {
   getActiveNoiseTransformDraft,
   noiseTransformSession,
   setNoiseTransformCommitMode,
-  setNoiseTransformSnap,
   setNoiseTransformTarget,
   subscribeNoiseTransformDraft,
   updateNoiseTransformDrag,
@@ -212,6 +211,7 @@ export function NoiseTransformOverlay() {
         beat: Number.isFinite(beat) ? beat : 0,
         playing,
         chart: runtime.session.chart,
+        contentRevision: runtime.session.contentRevision,
         draftVersion: draftVersionRef.current,
       };
       frameRef.current = next;
@@ -539,7 +539,7 @@ export function NoiseTransformOverlay() {
       rotationAspect: currentFrame.rotationAspect,
       shift: event.shiftKey,
       alt: event.altKey,
-      snap: noiseTransformSession.get().snapEnabled,
+      snap: !event.shiftKey,
       snapGrid: SNAP_GRID_PX,
       rotationSnapDegrees: ROTATION_SNAP_DEGREES,
     });
@@ -610,11 +610,9 @@ export function NoiseTransformOverlay() {
       <NoiseTransformDock
         targets={targetOptions}
         activeKey={activeKey}
-        snapEnabled={sessionState.snapEnabled}
         commitMode={sessionState.commitMode}
         zoomPercent={camera.zoom * 100}
         onSelectTarget={setNoiseTransformTarget}
-        onToggleSnap={() => setNoiseTransformSnap(!sessionState.snapEnabled)}
         onChangeCommitMode={setNoiseTransformCommitMode}
         onResetView={resetFreeCamera}
         onExit={closeNoiseTransform}
@@ -628,7 +626,7 @@ export function NoiseTransformOverlay() {
           areaState={areaState}
           areaInvert={areaInvert}
           activeHandle={activeHandle}
-          showSnapGuides={Boolean(isDraftActive && sessionState.snapEnabled && !shiftHeld)}
+          showSnapGuides={Boolean(isDraftActive && !shiftHeld)}
           onStartHandleGesture={startTransformGesture}
         />
       )}

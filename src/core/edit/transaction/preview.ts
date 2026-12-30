@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- owns transaction planning, validation, LRU preview caching, and commit consumption. */
 /** Plans, caches, and consumes script transaction previews without touching history. */
 import { assertChart, normalizeChartObjectIds, type Chart } from "../../global/chart/chart.ts";
 import {
@@ -26,12 +25,6 @@ import type {
 } from "./contract.ts";
 import { isChartTransactionRequest } from "./contract.ts";
 import { computeTransactionDiff } from "./diff.ts";
-import {
-  NOISE_LINE_FIELD,
-  noiseLineSettings,
-  validNoiseLineSettings,
-} from "../../global/chart/noise/noiseLine.ts";
-import { lineNoiseConflicts } from "../../global/chart/noise/lineNoiseConflicts.ts";
 import {
   applyRequest,
   commitTransaction,
@@ -66,48 +59,6 @@ interface PlannedTransaction {
   readonly dispose: () => void;
 }
 
-/** Validate one line's noise constraints without rescanning unrelated lines. */
-function validateNoiseLine(state: MutableTransactionState, index: number): void {
-  const line = state.chart.judgeLineList?.[index];
-  if (!line) {
-    return;
-  }
-  if (Object.hasOwn(line, NOISE_LINE_FIELD) && !validNoiseLineSettings(line)) {
-    state.issues.push(issue("noise.line.invalid", `judgeLineList[${index}]`, line.id));
-    return;
-  }
-  if (!noiseLineSettings(line)) {
-    return;
-  }
-  const conflicts = lineNoiseConflicts(line);
-  if (conflicts.notes || conflicts.alphaEvents || conflicts.speedEvents) {
-    state.issues.push(issue("noise.line.incompatible", `judgeLineList[${index}]`, line.id));
-  }
-}
-
-/** Validate touched lines after the source chart has passed one complete scan. */
-function validateTouchedNoiseLines(state: MutableTransactionState): void {
-  for (const index of state.clonedLines) {
-    validateNoiseLine(state, index);
-  }
-}
-
-/** Keep the first transaction safe while making later line-local plans cheap. */
-function validateTransactionNoise(session: EditorSession, state: MutableTransactionState): void {
-  if (!validatedNoiseCharts.has(session.chart)) {
-    for (const [index] of (state.chart.judgeLineList ?? []).entries()) {
-      validateNoiseLine(state, index);
-    }
-    if (!state.issues.some((entry) => entry.code.startsWith("noise.line."))) {
-      validatedNoiseCharts.add(session.chart);
-      validatedNoiseCharts.add(state.chart);
-    }
-    return;
-  }
-  validateTouchedNoiseLines(state);
-  validatedNoiseCharts.add(state.chart);
-}
-
 type PlannedTransactionDraft = Omit<PlannedTransaction, "dispose">;
 
 type TransactionPlanOutcome =
@@ -121,8 +72,6 @@ export const MAX_PREVIEW_PLANS_PER_SESSION = 16;
 const previewPlans = new WeakMap<EditorSession, Map<string, PlannedTransaction>>();
 const previewPlansById = new Map<string, PlannedTransaction>();
 const previewSubscriptions = new WeakMap<EditorSession, () => void>();
-/** Charts whose complete noise-line state has already passed transaction validation. */
-const validatedNoiseCharts = new WeakSet<object>();
 let nextPreviewId = 1;
 
 /** Move a cached preview to the most-recently-used tail of its session map. */
@@ -450,9 +399,6 @@ function planChartTransaction(
   const applyStarted = performance.now();
   applyRequest(state, request);
   reportTransactionTiming({ stage: "plan.apply", durationMs: performance.now() - applyStarted });
-  const noiseStarted = performance.now();
-  validateTransactionNoise(session, state);
-  reportTransactionTiming({ stage: "plan.noise", durationMs: performance.now() - noiseStarted });
   if (state.issues.length) {
     return {
       result: result(
@@ -744,7 +690,6 @@ function applyPreviewTransaction(
     plan.affectedObjectIds,
     {
       ...options,
-      validatedNoise: true,
       afterFingerprint: plan.afterFingerprint,
       estimatedBytes: plan.estimatedBytes,
       changedLineIndexes: plan.changedLineIndexes,
@@ -819,7 +764,6 @@ export function applyChartTransaction(
     outcome.plan.affectedObjectIds,
     {
       ...options,
-      validatedNoise: true,
       afterFingerprint: outcome.plan.afterFingerprint,
       estimatedBytes: outcome.plan.estimatedBytes,
       changedLineIndexes: outcome.plan.changedLineIndexes,

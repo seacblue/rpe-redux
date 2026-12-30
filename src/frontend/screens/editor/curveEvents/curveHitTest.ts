@@ -20,6 +20,10 @@ import {
   type CurvePathPoint,
 } from "./pathModel.ts";
 import { componentVisualBounds, segmentControlBounds } from "./pathBounds.ts";
+import {
+  buildAxisAlignedTransformBox,
+  type TransformBoxHandle,
+} from "../transform/editorTransformGeometry.ts";
 
 /** Pointer radius for nodes, control handles, and path strokes. */
 export const CURVE_HIT_RADIUS = 11;
@@ -34,6 +38,7 @@ export const CURVE_FRAME_HIT_BAND = 7;
 export type CurvePick =
   | { kind: "rotate" }
   | { kind: "handle"; handle: OverlayHandle; handleKind: "node" | "control" }
+  | { kind: "resize"; handle: TransformBoxHandle }
   | { kind: "frame" }
   | {
       kind: "path";
@@ -166,10 +171,20 @@ function onSelectionFrame(
   }
   const topLeft = overlayToScreen(view, { x: bounds.left, y: bounds.top });
   const bottomRight = overlayToScreen(view, { x: bounds.right, y: bounds.bottom });
-  const left = Math.min(topLeft.x, bottomRight.x);
-  const right = Math.max(topLeft.x, bottomRight.x);
-  const top = Math.min(topLeft.y, bottomRight.y);
-  const bottom = Math.max(topLeft.y, bottomRight.y);
+  const visualLeft = Math.min(topLeft.x, bottomRight.x);
+  const visualRight = Math.max(topLeft.x, bottomRight.x);
+  const visualTop = Math.min(topLeft.y, bottomRight.y);
+  const visualBottom = Math.max(topLeft.y, bottomRight.y);
+  const box = buildAxisAlignedTransformBox({
+    left: visualLeft,
+    top: visualTop,
+    right: visualRight,
+    bottom: visualBottom,
+  });
+  const left = box.corners[0].x;
+  const right = box.corners[1].x;
+  const top = box.corners[0].y;
+  const bottom = box.corners[2].y;
   if (
     cursor.x < left - band ||
     cursor.x > right + band ||
@@ -181,8 +196,46 @@ function onSelectionFrame(
   // The ring outside the visual bounds is the grip. The curve itself keeps
   // priority, so a flat path's frame cannot steal a segment click.
   const insideBounds =
-    cursor.x >= left && cursor.x <= right && cursor.y >= top && cursor.y <= bottom;
+    cursor.x >= visualLeft &&
+    cursor.x <= visualRight &&
+    cursor.y >= visualTop &&
+    cursor.y <= visualBottom;
   return !insideBounds;
+}
+
+/** Find the closest resize grip in the shared screen-space frame. */
+function nearestResizeHandle(
+  component: CurvePathComponent,
+  cursor: CurvePathPoint,
+  view: OverlayView,
+  radius: number,
+): TransformBoxHandle | null {
+  const bounds = componentVisualBounds(component);
+  if (!bounds) {
+    return null;
+  }
+  const topLeft = overlayToScreen(view, { x: bounds.left, y: bounds.top });
+  const bottomRight = overlayToScreen(view, { x: bounds.right, y: bounds.bottom });
+  const box = buildAxisAlignedTransformBox({
+    left: Math.min(topLeft.x, bottomRight.x),
+    top: Math.min(topLeft.y, bottomRight.y),
+    right: Math.max(topLeft.x, bottomRight.x),
+    bottom: Math.max(topLeft.y, bottomRight.y),
+  });
+  const cursorScreen = overlayToScreen(view, cursor);
+  let nearest: TransformBoxHandle | null = null;
+  let distance = radius;
+  for (const [handle, point] of Object.entries(box.handles) as [
+    TransformBoxHandle,
+    CurvePathPoint,
+  ][]) {
+    const next = screenDistance(point, cursorScreen);
+    if (next <= distance) {
+      distance = next;
+      nearest = handle;
+    }
+  }
+  return nearest;
 }
 
 /** The closest path stroke within the cursor radius, with its segment and progress. */
@@ -278,6 +331,10 @@ export function pickCurveTarget(options: {
     const handle = nearestHandle(selected, cursor, view, radius);
     if (handle) {
       return { kind: "handle", handle: handle.handle, handleKind: handle.handleKind };
+    }
+    const resize = nearestResizeHandle(selected, point, view, radius);
+    if (resize) {
+      return { kind: "resize", handle: resize };
     }
     if (onSelectionFrame(selected, cursor, view, frameBand)) {
       return { kind: "frame" };

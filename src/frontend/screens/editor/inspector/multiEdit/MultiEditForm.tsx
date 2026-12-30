@@ -79,7 +79,6 @@ export interface MultiEditFormHandle {
 interface MultiEditFormProps {
   kind: MultiEditKind;
   multiEventEdit: boolean;
-  noiseActivation: boolean;
   availableEventTypes: readonly string[];
   history: BatchParameters[];
   onReady(handle: MultiEditFormHandle): void;
@@ -195,7 +194,6 @@ function Field({
 export function MultiEditForm({
   kind,
   multiEventEdit,
-  noiseActivation,
   availableEventTypes,
   history,
   onReady,
@@ -222,7 +220,6 @@ export function MultiEditForm({
   const [values, setValues] = useState<MultiEditFormValues>(() => ({
     mode: "edit",
     ...defaultBatchParameters(kind),
-    ...(noiseActivation ? { field: "t1" } : {}),
     eventApplicationMode: "per-line",
     eventTypes: eventTypesForSelection(availableEventTypes).slice(0, 1),
   }));
@@ -279,9 +276,6 @@ export function MultiEditForm({
         if (loadedFieldStrategy?.operations?.length === 1) {
           value.operation = loadedFieldStrategy.operations[0];
         }
-        if (noiseActivation && !["t1", "t2"].includes(value.field)) {
-          value.field = "t1";
-        }
         setValues(value);
         if (!options?.preserveCurrent) {
           currentValues.current = value;
@@ -319,7 +313,7 @@ export function MultiEditForm({
       },
       isPreviewEnabled: () => previewEnabled,
     }),
-    [values, previewEnabled, kind, noiseActivation, availableEventTypes, onChange],
+    [values, previewEnabled, kind, availableEventTypes, onChange],
   );
   useLayoutEffect(() => onReady(handle), [handle, onReady]);
 
@@ -353,10 +347,9 @@ export function MultiEditForm({
       : eventBatchFieldsFor(eventSwitches).filter(({ key }) => {
           const familyAllowsField =
             values.eventTypes.length === 0 || isEventFieldAllowed(key, selectedEventFamily);
-          const noiseAllowsField = noiseActivation ? ["t1", "t2"].includes(key) : true;
           const layerAllowsField =
             key !== "layer" || values.eventTypes.every((type) => supportsEventLayer(type));
-          return familyAllowsField && noiseAllowsField && layerAllowsField;
+          return familyAllowsField && layerAllowsField;
         });
   // A switch turned off after the value was chosen hides the channel from new
   // picks; the chosen one stays so a history entry cannot lose its field.
@@ -365,8 +358,7 @@ export function MultiEditForm({
       [key, shortLabel(contributedFields.has(key) ? label : t(label as MessageKey))] as const,
   );
   const eventFieldInvalid =
-    kind === "events" &&
-    (eventFieldUnavailable(values) || (!noiseActivation && values.eventTypes.length === 0));
+    kind === "events" && (eventFieldUnavailable(values) || values.eventTypes.length === 0);
   const selectedExtendField = kind === "notes" ? extendFields.findByField(values.field) : null;
   const selectedFieldStrategy = batchFieldDefinition(kind, values.field)?.value;
   const curveField = selectedFieldStrategy?.input === "bezier";
@@ -475,9 +467,8 @@ export function MultiEditForm({
     });
   return (
     <div ref={formRef} className="multi-edit-form">
-      {noiseActivation && <p className="hint">{t("editorPanels.linePanel.noiseActiveHint")}</p>}
       <FieldRows>
-        {kind === "events" && !noiseActivation && (
+        {kind === "events" && (
           <FieldRow
             layout="inline"
             density="compact"

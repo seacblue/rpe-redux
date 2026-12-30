@@ -658,30 +658,30 @@ test("reversed Holds are omitted while zero-length Holds stay compiled across al
   eq([noteIdx(rt), noteIdx(rt.withLine(wN(line, [r2, z2])))], [[1, 3], [1]]);
 });
 
-test("valid v2 noise lines suppress notes across LineRuntime and SceneRuntime while v1 keeps them", () => {
+test("note compilation ignores editor-only legacy noise metadata", () => {
   const tempo = tempoAt();
   const [tap, hold] = [createNote(1, 2, 0), createNote(2, 3, 0, 5)];
   const plain = wN(createLine("Plain"), [tap, hold]);
   const noise = { ...plain, [NOISE_LINE_FIELD]: v2Noise() };
   const noiseRt = new LineRuntime(noise, tempo);
-  const bad = (cfg) => new LineRuntime({ ...plain, [NOISE_LINE_FIELD]: cfg }, tempo).notes.length;
-  eq([noiseRt.notes.length, noiseRt.hitTimes.length, noiseRt.noteEntriesByIndex.length], [0, 0, 0]);
-  eq([bad({ version: 2, invert: "bad" }), bad({ version: 1 })], [2, 2]);
+  eq([noiseRt.notes.length, noiseRt.hitTimes.length, noiseRt.noteEntriesByIndex.length], [2, 2, 2]);
   const mutRt = new LineRuntime(plain, tempo);
   const [rev0, ext] = [mutRt.notesRevision, [tap, hold, createNote(1, 6, 0)]];
   mutRt.extendNotes(wN(noise, ext));
-  eq([mutRt.notes.length, mutRt.notesRevision > rev0], [0, true]);
+  eq([mutRt.notes.length, mutRt.notesRevision > rev0], [3, true]);
   const rev1 = mutRt.notesRevision;
   mutRt.extendNotes(wN(plain, ext));
-  eq([mutRt.notes.length, mutRt.notesRevision > rev1], [3, true]);
-  eq([mutRt.withLine(noise, vHint).notes.length, mutRt.withEventLine(wN(noise, ext))], [0, null]);
+  eq([mutRt.notes.length, mutRt.notesRevision > rev1], [3, false]);
+  eq(
+    [mutRt.withLine(noise, vHint).notes.length, mutRt.withEventLine(wN(noise, ext))?.notes.length],
+    [2, 3],
+  );
   const noiseEv = noiseRt.withEventLine(patchX(noise, 10));
   assert.ok(noiseEv && noiseEv.notesRevision === noiseRt.notesRevision);
   const scene = compileNew([plain], tempo);
-  const prevOrder = scene.order;
   eq(scene.noteOrder, [0]);
   scene.compile(chartOf([noise]), tempo, undefined, [0]);
-  eq([scene.lines[0].notes.length, scene.noteOrder, scene.order !== prevOrder], [0, [], true]);
+  eq([scene.lines[0].notes.length, scene.noteOrder], [2, [0]]);
 });
 
 test("stringified Hold type '2' matches numeric Hold visibility, bucketing, and noteState", () => {

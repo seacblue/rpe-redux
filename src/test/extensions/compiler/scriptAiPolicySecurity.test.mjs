@@ -677,7 +677,7 @@ test("aiPolicy blocks every bypass path: blockArea, marker, shaderEvent, effect,
   );
   assert.equal(batchSpeedRes.ok, false, "Expected batchEdit on speed to respect noteSpeed=false");
 
-  // 4. AI policy hard-refuses writing _reduxNoiseLine even when extendedEvents=true, and gates legacy noise-line events behind extendedEvents
+  // 4. AI policy hard-refuses writing _reduxNoiseLine even when extendedEvents=true
   const legacyChart = createNoiseScriptFixture({ includeBlockAreas: false });
   const legacyLine = createLine("Legacy Noise");
   legacyLine[NOISE_LINE_FIELD] = { active: true };
@@ -696,31 +696,6 @@ test("aiPolicy blocks every bypass path: blockArea, marker, shaderEvent, effect,
   assert.ok(
     legacyFieldIssues.length > 0,
     "Expected AI write to patch._reduxNoiseLine to be hard-rejected even when extendedEvents=true",
-  );
-  const legacySession = new EditorSession(legacyChart);
-  const legacyEventWrite = executeSteps(
-    legacySession,
-    [
-      {
-        op: "create",
-        object: "events",
-        binding: "ev",
-        fields: [
-          { field: "lineId", value: { kind: "entityId", entity: "lines", value: legacyLine.id } },
-          { field: "eventType", value: "moveXEvents" },
-          { field: "startTime", value: [0, 0, 1] },
-          { field: "endTime", value: [2, 0, 1] },
-          { field: "start", value: 0 },
-          { field: "end", value: 100 },
-        ],
-      },
-    ],
-    { aiPolicy: noExtended },
-  );
-  assert.equal(
-    legacyEventWrite.ok,
-    false,
-    "Expected AI event write on legacy _reduxNoiseLine judge line to fail when extendedEvents=false",
   );
 });
 

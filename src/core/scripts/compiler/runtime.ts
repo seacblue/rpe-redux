@@ -2304,7 +2304,7 @@ class Machine {
     throw new RuntimeRefusal(`Noise area "${text}" was not found`, undefined, "targetNotFound");
   }
 
-  /** Build a native `BlockArea` baked from one judge line's world trajectory (zero `_reduxNoiseLine`). */
+  /** Build a native `BlockArea` baked from one judge line's world trajectory. */
   private bakeBlockAreaFromLine(options: {
     readonly id: ChartObjectId;
     readonly lineIndex: number;

@@ -8,6 +8,7 @@ import type { TempoMap } from "../../../../../../core/global/chart/timing/tempo.
 import type { ChartDiagnostic } from "../../../../../../core/global/chart/diagnostics.ts";
 import { createChart, type Chart } from "../../../../../../core/global/chart/chart.ts";
 import { createStarterChart } from "../../../../../../core/global/chart/starterChart.ts";
+import { migrateLegacyNoiseLines } from "../../../../../../core/global/chart/noise/legacyNoiseMigration.ts";
 import {
   bumpCollaborationAssetRevision,
   collaborationRoom,
@@ -581,9 +582,10 @@ export function createDocumentRuntime(options: {
    * the document cannot acquire a local Project copy.
    */
   const adoptChart = (chart: Chart, name: string): void => {
-    replaceChart(chart, name);
+    const migrated = migrateLegacyNoiseLines(chart).chart;
+    replaceChart(migrated, name);
     documentCoordinator.replaceDocument({
-      chartFingerprint: chartFingerprint(chart),
+      chartFingerprint: chartFingerprint(migrated),
       savedChartFingerprint: null,
     });
   };
@@ -1259,6 +1261,7 @@ export function createDocumentRuntime(options: {
     if (payload.cancel) {
       throw new Error(t("workspace.document.error.createCancelled"));
     }
+    const migrated = migrateLegacyNoiseLines(chart).chart;
     const lease = await acquireDocumentLease(null, name);
     if (!lease) {
       throw new Error(t("system.document.loadCancelled"));
@@ -1266,11 +1269,11 @@ export function createDocumentRuntime(options: {
     try {
       const admitted = await documentCoordinator.submitReplacement(async (load) => {
         options.document.chartName = name;
-        replaceChart(chart, name);
+        replaceChart(migrated, name);
         if (
           !load.complete({
-            chartFingerprint: chartFingerprint(chart),
-            savedChartFingerprint: chartFingerprint(chart),
+            chartFingerprint: chartFingerprint(migrated),
+            savedChartFingerprint: chartFingerprint(migrated),
           })
         ) {
           throw new Error(t("system.document.loadCancelled"));

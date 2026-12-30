@@ -8,7 +8,6 @@
 import { lineParentIndex, type Chart } from "../chart.ts";
 import { CONTROL_TRACKS } from "../chartTracks.ts";
 import { judgeLineTraits } from "../line/lineTraits.ts";
-import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import { NOTE_ABOVE, NOTE_BELOW, noteIsAbove } from "../noteDirection.ts";
 import { noteIsFake } from "../optionalFeatures.ts";
 import { SceneRuntime } from "../runtime/scene.ts";
@@ -115,9 +114,6 @@ function sampleBeats(
           add(tempo.seconds(event.endTime));
         }
       }
-    }
-    if (isNoiseLine(line)) {
-      continue;
     }
     const notes = Array.isArray(line.notes) ? line.notes : null;
     if (!notes) {

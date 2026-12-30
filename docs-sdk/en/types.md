@@ -76,7 +76,7 @@ Native noise block areas live in `chart.blockAreaList`. Public types cover `Char
 - Always use `isInvert`; never use `isSubtract`.
 - `activeIntervals[].readyFlash` is a non-negative duration in seconds or a boolean (`0.5s` default when omitted or `true`; `false` disables).
 - `chart.read("blockAreas", options)` beat/seconds windows match overlaps against `appearTime..disappearTime`; the default open-ended sentinel `[1000000, 0, 1]` hits every window.
-- AI writes to legacy `_reduxNoiseLine` fields are hard-rejected; use native `blockAreas` instead.
+- Legacy `_reduxNoiseLine` lines migrate to native `blockAreas` on open; AI writes to `_reduxNoiseLine` fields are rejected, so use `blockAreas` for all writes.
 
 ## Timing
 

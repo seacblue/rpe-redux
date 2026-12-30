@@ -45,12 +45,6 @@ import {
 import type { SelectionState } from "./selectionHistory.ts";
 import { extensionRegistry } from "../../extensions/runtime.ts";
 import { selectiveUndo, selectiveUndoLatest } from "./selectiveUndo.ts";
-import {
-  NOISE_LINE_FIELD,
-  noiseLineSettings,
-  validNoiseLineSettings,
-} from "../../global/chart/noise/noiseLine.ts";
-import { lineNoiseConflicts } from "../../global/chart/noise/lineNoiseConflicts.ts";
 import { lineAllowsNotes } from "../../global/chart/line/lineTraits.ts";
 import { MULTI_LINE_ALL_KEYWORD } from "../../global/chart/line/lineGroups.ts";
 import { assertNoNewNegativeBeatRanges } from "../../global/chart/chartValidation.ts";
@@ -434,12 +428,6 @@ function formatPersistedMultiLineIndices(
 export type SessionCommitOptions = HistoryRecordOptions & {
   /** Selection mapped to the committed chart, installed with the history entry. */
   afterSelection?: SelectionState;
-  /**
-   * Internal: a transaction plan already validated noise-line compatibility for
-   * this chart. A before-commit hook can still replace the chart after planning,
-   * so the commit boundary keeps its check whenever a hook is registered.
-   */
-  validatedNoise?: boolean;
   /** Internal note deltas supplied by the transaction planner for render caches. */
   noteChangeHints?: readonly NoteChangeHint[];
   /**
@@ -1326,26 +1314,6 @@ export class EditorSession extends EventTarget {
     } catch {
       this.notify();
       return false;
-    }
-    // Check at the common commit boundary so paste, batch edits, extensions,
-    // and remote changes cannot bypass the noise-line restrictions. A
-    // transaction plan already checked the same chart, but a before-commit hook
-    // may replace it after that plan was validated.
-    if (!options.validatedNoise || beforeHook) {
-      const invalidNoiseLine = (before.chart.judgeLineList ?? []).some((line) => {
-        if (Object.hasOwn(line, NOISE_LINE_FIELD) && !validNoiseLineSettings(line)) {
-          return true;
-        }
-        if (!noiseLineSettings(line)) {
-          return false;
-        }
-        const conflicts = lineNoiseConflicts(line);
-        return conflicts.notes > 0 || conflicts.alphaEvents > 0 || conflicts.speedEvents > 0;
-      });
-      if (invalidNoiseLine) {
-        this.notify();
-        return false;
-      }
     }
     const currentSelection = this.selectionState();
     const lineCountChanged =

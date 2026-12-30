@@ -667,7 +667,7 @@ test("scanNoteDensity applies canonical noteIsFake predicate when includeFake is
   );
 });
 
-test("scanNoteDensity skips valid v2 noise lines while preserving v1/invalid noise lines and structural issues", () => {
+test("scanNoteDensity includes notes on lines with editor-only metadata and preserves structural issues", () => {
   const makeTap = (id) => ({
     id,
     type: 1,
@@ -708,11 +708,11 @@ test("scanNoteDensity skips valid v2 noise lines while preserving v1/invalid noi
       caution: 1,
       includeFake,
     });
-    assert.equal(density.peak, 4);
-    assert.deepEqual(density.ranges[0].lines, [1, 2]);
+    assert.equal(density.peak, 8);
+    assert.deepEqual(density.ranges[0].lines, [0, 1, 2]);
   }
 
-  // Frozen chartIssueScan still reports reversed Holds on noise lines and never reports inverted non-Holds.
+  // Frozen chartIssueScan still reports reversed Holds on every line and never reports inverted non-Holds.
   const structural = scanChartIssues({ chart: subject, options: structuralOnly() });
   assert.deepEqual(
     structural.issues.map((item) => [item.kind, item.target, item.lineIndex]),
@@ -726,7 +726,7 @@ test("scanNoteDensity skips valid v2 noise lines while preserving v1/invalid noi
       densityOptions: { ...DEFAULT_NOTE_DENSITY_OPTIONS, caution: 1 },
     },
   });
-  assert.equal(combined.densityPeak, 4);
+  assert.equal(combined.densityPeak, 8);
   assert.ok(
     combined.issues.some(
       (item) => item.kind === "invalid-range" && item.target === "hold" && item.lineIndex === 0,

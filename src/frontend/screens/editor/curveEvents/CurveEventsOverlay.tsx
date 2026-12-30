@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -21,10 +22,12 @@ import {
   fitStroke,
   reverseComponent,
   subdivideComponent,
+  type CurvePathComponent,
   type CurvePathEndpoint,
   type CurvePathPoint,
 } from "./pathModel.ts";
-import { rotateComponent } from "./pathGeometry.ts";
+import { resizeComponent, rotateComponent, shortestAngleDeltaRadians } from "./pathGeometry.ts";
+import { componentVisualBounds } from "./pathBounds.ts";
 import { CurveToolDock } from "./CurveToolDock.tsx";
 import { curvePreviewMode } from "./mode.ts";
 import { closeCurvePane } from "./paneSession.ts";
@@ -45,11 +48,23 @@ import {
   drawCurveOverlay,
   drawCurvePreviewMarker,
   moveHandle,
+  overlayToScreen,
   overlayToWorld,
   previewOverlayView,
   rotationGeometry,
   type OverlayHandle,
 } from "./drawOverlay.ts";
+import { undoCurveEdit } from "./store.ts";
+import {
+  buildAxisAlignedTransformBox,
+  cursorForTransformResizeHandle,
+  transformPointKey,
+  type TransformBoxHandle,
+} from "../transform/editorTransformGeometry.ts";
+import {
+  EditorTransformGizmo,
+  type EditorTransformPoint,
+} from "../transform/EditorTransformGizmo.tsx";
 import { deleteCurveSelection } from "./selection.ts";
 import {
   freeCameraState,
@@ -105,6 +120,51 @@ function sameHandle(left: OverlayHandle | null, right: OverlayHandle | null): bo
   );
 }
 
+/** Whether two chart points represent the same shared curve node. */
+function samePoint(left: CurvePathPoint | undefined, right: CurvePathPoint): boolean {
+  return Boolean(left && Math.hypot(left.x - right.x, left.y - right.y) < 1e-6);
+}
+
+/** Build the shared frame points for one selected Bezier component. */
+function curveTransformPoints(
+  component: CurvePathComponent,
+  view: ReturnType<typeof previewOverlayView>,
+  active: OverlayHandle | null,
+  hovered: OverlayHandle | null,
+): EditorTransformPoint[] {
+  const points: EditorTransformPoint[] = [];
+  const isSameHandle = (candidate: OverlayHandle | null, segmentIndex: number, field: string) =>
+    candidate?.segmentIndex === segmentIndex && candidate.field === field;
+  for (const [segmentIndex, segment] of component.segments.entries()) {
+    for (const field of ["p1", "p2"] as const) {
+      const point = segment[field];
+      points.push({
+        key: transformPointKey(segmentIndex, field),
+        point: overlayToScreen(view, point),
+        anchor: overlayToScreen(view, field === "p1" ? segment.p0 : segment.p3),
+        kind: "control",
+        active: isSameHandle(active, segmentIndex, field),
+        hovered: isSameHandle(hovered, segmentIndex, field),
+      });
+    }
+    for (const field of ["p0", "p3"] as const) {
+      const point = segment[field];
+      points.push({
+        key: transformPointKey(segmentIndex, field),
+        point: overlayToScreen(view, point),
+        kind: "node",
+        active:
+          isSameHandle(active, segmentIndex, field) ||
+          (active?.kind === "node" && samePoint(active.point, point)),
+        hovered:
+          isSameHandle(hovered, segmentIndex, field) ||
+          (hovered?.kind === "node" && samePoint(hovered.point, point)),
+      });
+    }
+  }
+  return points;
+}
+
 /** Stage overlay for curve authoring: paints the draft, handles pointer tools, and hosts the tool dock. */
 export function CurveEventsOverlay() {
   const {
@@ -127,22 +187,32 @@ export function CurveEventsOverlay() {
     freeCameraState.get,
   );
   const canvas = useRef<HTMLCanvasElement>(null);
+  const [canvasElement, setCanvasElement] = useState<HTMLCanvasElement | null>(null);
   const markerCanvas = useRef<HTMLCanvasElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const toolDockHovered = useRef(false);
   const dragCanvas = useRef<CanvasDrag | null>(null);
   const panDrag = useRef<PanDrag | null>(null);
+  const endingPointerId = useRef<number | null>(null);
   const draftRef = useRef<Draft | null>(null);
   const gridHover = useRef<CurvePathPoint | null>(null);
   const drawRef = useRef<(() => void) | null>(null);
   const drawMarkerRef = useRef<((progress: number) => void) | null>(null);
   const progressRef = useRef(0);
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [activeHandle, setActiveHandle] = useState<OverlayHandle | null>(null);
   const [hoveredHandle, setHoveredHandle] = useState<OverlayHandle | null>(null);
+  const [rotationActive, setRotationActive] = useState(false);
+  const [activeBoxHandle, setActiveBoxHandle] = useState<TransformBoxHandle | null>(null);
+  const [hoveredBoxHandle, setHoveredBoxHandle] = useState<TransformBoxHandle | null>(null);
   const [hover, setHover] = useState<CurveHover | null>(null);
   const [connectFirstId, setConnectFirstId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [tool, setTool] = useState<CurveTool>("select");
+  const setCanvasRef = useCallback((element: HTMLCanvasElement | null) => {
+    canvas.current = element;
+    setCanvasElement(element);
+  }, []);
   const { position, beginDrag: beginToolDockDrag } = useCurveToolDock(layer);
   const {
     components,
@@ -178,14 +248,24 @@ export function CurveEventsOverlay() {
 
   /** Drop the transient stroke, connector, drag, pan, and hover state. */
   const cancelGestures = useCallback(() => {
+    if (dragCanvas.current?.tracked) {
+      undoCurveEdit();
+    }
     draftRef.current = null;
     dragCanvas.current = null;
     panDrag.current = null;
+    endingPointerId.current = null;
     setDraft(null);
     setConnectFirstId(null);
     setActiveHandle(null);
     setHoveredHandle(null);
+    setRotationActive(false);
+    setActiveBoxHandle(null);
+    setHoveredBoxHandle(null);
     setHover(null);
+    if (canvas.current) {
+      canvas.current.style.cursor = "";
+    }
   }, []);
 
   /**
@@ -196,12 +276,13 @@ export function CurveEventsOverlay() {
    * another surface.
    */
   const close = useCallback(() => {
+    cancelGestures();
     clearCurveHistory();
     if (runtime) {
       closeInspector(runtime.ui.activeInspector);
     }
     closeCurvePane();
-  }, [runtime]);
+  }, [cancelGestures, runtime]);
 
   /** Delete the selected segment or path, then clear gesture state. */
   const deleteSelected = useCallback(() => {
@@ -232,6 +313,9 @@ export function CurveEventsOverlay() {
     setConnectFirstId(null);
     setActiveHandle(null);
     setHoveredHandle(null);
+    setRotationActive(false);
+    setActiveBoxHandle(null);
+    setHoveredBoxHandle(null);
     setHover(null);
   }, []);
 
@@ -265,8 +349,6 @@ export function CurveEventsOverlay() {
         components: activeComponents,
         selectedId: drawing ? selectedId : null,
         selectedSegment: drawing ? selectedSegment : null,
-        activeHandle: showSelection ? activeHandle : null,
-        hoveredHandle: showSelection ? hoveredHandle : null,
         hover: showSelection ? hover : null,
         connectFirstId: showSelection ? connectFirstId : null,
         draft: drawing ? draft : null,
@@ -274,8 +356,7 @@ export function CurveEventsOverlay() {
         gridDistance: gridEnabled ? gridSpacing : null,
         gridHover: gridEnabled ? gridHover.current : null,
         view: viewFor(element),
-        showHandles: showSelection,
-        selectionFrame: showSelection && tool === "select",
+        showEndpoints: false,
       });
     };
     drawRef.current = draw;
@@ -288,14 +369,12 @@ export function CurveEventsOverlay() {
   }, [
     active,
     activeComponents,
-    activeHandle,
     connectFirstId,
     draft,
     drawing,
     gridEnabled,
     gridSpacing,
     hover,
-    hoveredHandle,
     selectedId,
     selectedSegment,
     showSelection,
@@ -340,6 +419,11 @@ export function CurveEventsOverlay() {
       return;
     }
     const observer = new ResizeObserver(() => {
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      setCanvasSize((current) =>
+        current.width === width && current.height === height ? current : { width, height },
+      );
       drawRef.current?.();
       drawMarkerRef.current?.(progressRef.current);
     });
@@ -403,6 +487,8 @@ export function CurveEventsOverlay() {
     setConnectFirstId(null);
     setActiveHandle(null);
     setHoveredHandle(null);
+    setActiveBoxHandle(null);
+    setHoveredBoxHandle(null);
     setHover(null);
   }
 
@@ -412,15 +498,41 @@ export function CurveEventsOverlay() {
     selectedId,
     selectedSegment,
     connectFirstId,
-    hasDraft: () => draftRef.current !== null,
-    cancelDraft: () => {
-      draftRef.current = null;
-      setDraft(null);
-    },
+    hasDraft: () =>
+      draftRef.current !== null || dragCanvas.current !== null || panDrag.current !== null,
+    cancelDraft: cancelGestures,
     cancelConnect: () => setConnectFirstId(null),
     clearSelection,
     close,
   });
+
+  const selectedCurve =
+    drawing && tool === "select" && selectedId
+      ? (components.find((component) => component.id === selectedId) ?? null)
+      : null;
+  const curveTransform = useMemo(() => {
+    const element = canvasElement;
+    if (!selectedCurve || !element || canvasSize.width <= 0 || canvasSize.height <= 0) {
+      return null;
+    }
+    const view = viewFor(element);
+    const bounds = componentVisualBounds(selectedCurve);
+    if (!bounds) {
+      return null;
+    }
+    const topLeft = overlayToScreen(view, { x: bounds.left, y: bounds.top });
+    const bottomRight = overlayToScreen(view, { x: bounds.right, y: bounds.bottom });
+    const box = buildAxisAlignedTransformBox({
+      left: Math.min(topLeft.x, bottomRight.x),
+      top: Math.min(topLeft.y, bottomRight.y),
+      right: Math.max(topLeft.x, bottomRight.x),
+      bottom: Math.max(topLeft.y, bottomRight.y),
+    });
+    return {
+      box,
+      points: curveTransformPoints(selectedCurve, view, activeHandle, hoveredHandle),
+    };
+  }, [activeHandle, canvasElement, canvasSize, hoveredHandle, selectedCurve, viewFor]);
 
   if (!active || !runtime) {
     return null;
@@ -476,9 +588,11 @@ export function CurveEventsOverlay() {
     next: CurveHover | null,
     handle: OverlayHandle | null,
     cursor: string,
+    boxHandle: TransformBoxHandle | null = null,
   ): void => {
     setHover((current) => (sameHover(current, next) ? current : next));
     setHoveredHandle((current) => (sameHandle(current, handle) ? current : handle));
+    setHoveredBoxHandle((current) => (current === boxHandle ? current : boxHandle));
     const element = canvas.current;
     if (element) {
       element.style.cursor = cursor;
@@ -794,6 +908,9 @@ export function CurveEventsOverlay() {
       if (rotation) {
         setActiveHandle(null);
         setHoveredHandle(null);
+        setRotationActive(true);
+        setActiveBoxHandle(null);
+        setHoveredBoxHandle(null);
         dragCanvas.current = {
           kind: "rotate",
           componentId: selectedId,
@@ -806,6 +923,9 @@ export function CurveEventsOverlay() {
     if (pick.kind === "handle" && selectedId) {
       setActiveHandle(pick.handle);
       setHoveredHandle(pick.handle);
+      setRotationActive(false);
+      setActiveBoxHandle(null);
+      setHoveredBoxHandle(null);
       dragCanvas.current = {
         kind: "handle",
         componentId: selectedId,
@@ -813,7 +933,30 @@ export function CurveEventsOverlay() {
       };
       return;
     }
+    if (pick.kind === "resize" && selectedId) {
+      const selected = components.find((component) => component.id === selectedId);
+      const bounds = selected ? componentVisualBounds(selected) : null;
+      if (selected && bounds) {
+        setActiveHandle(null);
+        setHoveredHandle(null);
+        setRotationActive(false);
+        setActiveBoxHandle(pick.handle);
+        setHoveredBoxHandle(pick.handle);
+        dragCanvas.current = {
+          kind: "resize",
+          componentId: selectedId,
+          boxHandle: pick.handle,
+          originComponent: selected,
+          originBounds: bounds,
+          startPoint: raw,
+        };
+        return;
+      }
+    }
     if (pick.kind === "frame" && selectedId) {
+      setActiveBoxHandle(null);
+      setHoveredBoxHandle(null);
+      setRotationActive(false);
       dragCanvas.current = {
         kind: "component",
         componentId: selectedId,
@@ -824,6 +967,9 @@ export function CurveEventsOverlay() {
     if (pick.kind === "path") {
       setActiveHandle(null);
       setHoveredHandle(null);
+      setRotationActive(false);
+      setActiveBoxHandle(null);
+      setHoveredBoxHandle(null);
       if (pick.componentId !== selectedId) {
         updateCurvePreview({
           selectedId: pick.componentId,
@@ -933,6 +1079,13 @@ export function CurveEventsOverlay() {
           null,
           "move",
         );
+      } else if (pick.kind === "resize") {
+        updateHover(
+          selectedId ? { componentId: selectedId, segmentIndex: null } : null,
+          null,
+          cursorForTransformResizeHandle(pick.handle, 0),
+          pick.handle,
+        );
       } else if (pick.kind === "path") {
         updateHover(
           {
@@ -945,6 +1098,32 @@ export function CurveEventsOverlay() {
       } else {
         updateHover(null, null, tool === "select" ? "default" : "crosshair");
       }
+      return;
+    }
+    if (
+      drag.kind === "resize" &&
+      drag.boxHandle &&
+      drag.originComponent &&
+      drag.originBounds &&
+      drag.startPoint
+    ) {
+      if (!drag.tracked) {
+        drag.tracked = true;
+        beginCurveEdit();
+      }
+      const resized = resizeComponent(
+        drag.originComponent,
+        drag.boxHandle,
+        drag.originBounds,
+        drag.startPoint,
+        point,
+        { shift: event.shiftKey, alt: event.altKey },
+      );
+      updateCurvePreview((current) => ({
+        components: current.components.map((component) =>
+          component.id === drag.componentId ? resized : component,
+        ),
+      }));
       return;
     }
     if (drag.kind === "handle" && drag.handle) {
@@ -968,7 +1147,7 @@ export function CurveEventsOverlay() {
         drag.lastAngle = angle;
         return;
       }
-      const delta = angle - drag.lastAngle;
+      const delta = shortestAngleDeltaRadians(angle - drag.lastAngle);
       drag.lastAngle = angle;
       if (Math.abs(delta) < 0.00001) {
         return;
@@ -1010,7 +1189,13 @@ export function CurveEventsOverlay() {
     if (pan) {
       panDrag.current = null;
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        endingPointerId.current = event.pointerId;
         event.currentTarget.releasePointerCapture(event.pointerId);
+        queueMicrotask(() => {
+          if (endingPointerId.current === event.pointerId) {
+            endingPointerId.current = null;
+          }
+        });
       }
       if (!pan.moved && pan.deselectOnClick) {
         clearSelection();
@@ -1018,7 +1203,13 @@ export function CurveEventsOverlay() {
       return;
     }
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      endingPointerId.current = event.pointerId;
       event.currentTarget.releasePointerCapture(event.pointerId);
+      queueMicrotask(() => {
+        if (endingPointerId.current === event.pointerId) {
+          endingPointerId.current = null;
+        }
+      });
     }
     const current = draftRef.current;
     if (current && current.kind !== "polyline" && current.kind !== "curve") {
@@ -1034,11 +1225,35 @@ export function CurveEventsOverlay() {
         setDraft(next);
       }
       finishDraft(event.shiftKey);
+      setActiveBoxHandle(null);
+      setHoveredBoxHandle(null);
       return;
     }
     dragCanvas.current = null;
     setActiveHandle(null);
     setHoveredHandle(null);
+    setRotationActive(false);
+    setActiveBoxHandle(null);
+    setHoveredBoxHandle(null);
+  };
+
+  /** Cancel a draft or transform without committing a partial pointer gesture. */
+  const onCanvasPointerCancel = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    cancelGestures();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  /** Treat lost pointer capture like an explicit cancel unless the gesture is already gone. */
+  const onCanvasLostPointerCapture = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (endingPointerId.current === event.pointerId) {
+      endingPointerId.current = null;
+      return;
+    }
+    if (dragCanvas.current || panDrag.current || draftRef.current) {
+      onCanvasPointerCancel(event);
+    }
   };
 
   /** Commit a polyline or curve draft on double-click. */
@@ -1046,14 +1261,6 @@ export function CurveEventsOverlay() {
     if (finishesOnDoubleClick(draftRef.current)) {
       finishDraft(event.shiftKey);
     }
-  };
-
-  /** Cancel an interrupted pointer gesture without committing its draft. */
-  const onCanvasPointerCancel = (event: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    cancelGestures();
   };
 
   /** Clear hover and grid guides when the pointer leaves and no gesture is active. */
@@ -1065,6 +1272,8 @@ export function CurveEventsOverlay() {
     gridHover.current = null;
     setHover(null);
     setHoveredHandle(null);
+    setHoveredBoxHandle(null);
+    setRotationActive(false);
     const element = canvas.current;
     if (element) {
       element.style.cursor = "default";
@@ -1077,13 +1286,11 @@ export function CurveEventsOverlay() {
   /** Switch tools and discard any draft, connector, or hover from the old tool. */
   const changeTool = (next: CurveTool) => {
     setTool(next);
-    dragCanvas.current = null;
-    draftRef.current = null;
-    setDraft(null);
-    setConnectFirstId(null);
-    setActiveHandle(null);
-    setHoveredHandle(null);
-    setHover(null);
+    cancelGestures();
+    const element = canvas.current;
+    if (element) {
+      element.style.cursor = "";
+    }
     updateCurvePreview({ selectedSegment: null, status: "" });
   };
 
@@ -1120,7 +1327,7 @@ export function CurveEventsOverlay() {
       }}
     >
       <canvas
-        ref={canvas}
+        ref={setCanvasRef}
         className="curve-preview-edit-canvas"
         role="region"
         aria-label={t("editorPanels.curvePreview.authoring.title")}
@@ -1128,10 +1335,28 @@ export function CurveEventsOverlay() {
         onPointerMove={onCanvasPointerMove}
         onPointerUp={onCanvasPointerUp}
         onPointerCancel={onCanvasPointerCancel}
+        onLostPointerCapture={onCanvasLostPointerCapture}
         onPointerLeave={onCanvasPointerLeave}
         onDoubleClick={onCanvasDoubleClick}
       />
       <canvas ref={markerCanvas} className="curve-preview-marker-canvas" aria-hidden="true" />
+      {curveTransform && (
+        <EditorTransformGizmo
+          width={canvasSize.width}
+          height={canvasSize.height}
+          box={curveTransform.box}
+          points={curveTransform.points}
+          rotationActive={rotationActive}
+          activeBoxHandle={activeBoxHandle}
+          hoveredBoxHandle={hoveredBoxHandle}
+          showResizeHandles
+          showCenter
+          showRotation
+          moveHit="none"
+          interactive={false}
+          resizeRotation={0}
+        />
+      )}
       {drawing && (
         <CurveToolDock
           tool={tool}

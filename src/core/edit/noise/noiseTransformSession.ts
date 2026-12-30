@@ -55,7 +55,6 @@ export interface NoiseTransformSessionState {
   readonly active: boolean;
   readonly areaKey: string | null;
   readonly commitMode: NoiseTransformCommitMode;
-  readonly snapEnabled: boolean;
   readonly dragging: boolean;
   readonly activeHandle: NoiseTransformHandle | null;
 }
@@ -150,7 +149,6 @@ export const noiseTransformSession: ValueCell<NoiseTransformSessionState> =
       active: false,
       areaKey: null,
       commitMode: "current",
-      snapEnabled: false,
       dragging: false,
       activeHandle: null,
     },
@@ -159,7 +157,7 @@ export const noiseTransformSession: ValueCell<NoiseTransformSessionState> =
 /** Open stage transform mode targeting `areaKey` and synchronize selection. */
 export function openNoiseTransform(
   areaKey: string,
-  options?: { readonly commitMode?: NoiseTransformCommitMode; readonly snapEnabled?: boolean },
+  options?: { readonly commitMode?: NoiseTransformCommitMode },
 ): void {
   const hadDraft = clearDraft();
   const previous = noiseTransformSession.get();
@@ -167,7 +165,6 @@ export function openNoiseTransform(
     active: true,
     areaKey,
     commitMode: options?.commitMode ?? previous.commitMode,
-    snapEnabled: options?.snapEnabled ?? previous.snapEnabled,
     dragging: false,
     activeHandle: null,
   });
@@ -185,7 +182,6 @@ export function closeNoiseTransform(): void {
     active: false,
     areaKey: null,
     commitMode: previous.commitMode,
-    snapEnabled: previous.snapEnabled,
     dragging: false,
     activeHandle: null,
   });
@@ -211,11 +207,6 @@ export function setNoiseTransformTarget(areaKey: string): void {
 /** Switch the commit strategy used when pointer drags finish. */
 export function setNoiseTransformCommitMode(mode: NoiseTransformCommitMode): void {
   noiseTransformSession.update({ commitMode: mode });
-}
-
-/** Enable or disable snapping during stage transform drags. */
-export function setNoiseTransformSnap(enabled: boolean): void {
-  noiseTransformSession.update({ snapEnabled: Boolean(enabled) });
 }
 
 /** Read the reusable active drag draft, or `null` when no drag is in progress. */

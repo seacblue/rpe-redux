@@ -6,19 +6,13 @@ import { flushSync } from "react-dom";
 import { type Chart } from "../../../../../core/global/chart/chart.ts";
 import { groupNames } from "../../../../../core/global/chart/line/lineGroups.ts";
 import {
-  applyLinePurpose as editLinePurpose,
-  type LinePurposeTarget,
-} from "../../../../../core/global/chart/line/linePurposeEdits.ts";
-import {
   renameLineGroup,
   sanitizeLineGroupName,
 } from "../../../../../core/global/chart/line/lineTreeEdits.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
 import { t } from "../../../../../i18n/index.ts";
-import { requestConfirm } from "../../../../overlays/modals/prompts.ts";
 import { DEFAULT_BUNDLED_LINE_TEXTURE_URL } from "../../../../platform/noteSkinBridge.ts";
 import { editLineField, type LineField } from "./lineFieldEdits.ts";
-import { lineFolderIndices } from "./lineTreeModel.ts";
 import type { LinePanelState } from "./model.ts";
 import { errorMessage } from "../../../../../core/utils/errors.ts";
 
@@ -315,138 +309,6 @@ export class LinePanel {
     }
   }
 
-  /**
-   * Give every line in one folder the same purpose.
-   *
-   * The pure edit clears what the target cannot keep. A folder with incompatible
-   * content asks once before the commit; cancelling leaves the chart untouched.
-   * Text lines and lines whose noise area cannot be exported are skipped and
-   * reported without aborting the rest of the batch.
-   */
-  async applyFolderPurpose(group: number, target: LinePurposeTarget): Promise<boolean> {
-    const targets = lineFolderIndices(this.getSession().chart, group);
-    return this.applyPurpose(targets, target, "folder");
-  }
-
-  /** Give every selected line the same purpose, using the batch confirmation copy. */
-  async applySelectionPurpose(
-    target: LinePurposeTarget,
-    indices: readonly number[],
-  ): Promise<boolean> {
-    return this.applyPurpose(indices, target, "selection");
-  }
-
-  /** Apply one purpose to a set of lines, confirming any destructive clears first. */
-  private async applyPurpose(
-    indices: readonly number[],
-    target: LinePurposeTarget,
-    scope: "folder" | "selection",
-  ): Promise<boolean> {
-    const session = this.getSession();
-    const source = session.chart;
-    const targets = [...new Set(indices)].filter(
-      (index) =>
-        Number.isInteger(index) && index >= 0 && index < (source.judgeLineList?.length ?? 0),
-    );
-    if (!targets.length) {
-      return false;
-    }
-    let result: ReturnType<typeof editLinePurpose>;
-    try {
-      result = editLinePurpose(source, targets, target);
-    } catch (error) {
-      this.notify(errorMessage(error), "error");
-      return false;
-    }
-    const textSkipped = result.skipped.filter((entry) => entry.reason === "text").length;
-    const unsupportedSkipped = result.skipped.filter(
-      (entry) => entry.reason === "unsupported",
-    ).length;
-    if (result.changed.length && result.conflicts.lines) {
-      const conflicts = result.conflicts;
-      const byFolder = scope === "folder";
-      const confirmed = await requestConfirm(
-        target === "standard"
-          ? {
-              title: t(
-                byFolder
-                  ? "editorPanels.linePanel.folder.standardConfirmTitle"
-                  : "editorPanels.linePanel.batchTypeStandardConfirmTitle",
-              ),
-              description: t(
-                byFolder
-                  ? "editorPanels.linePanel.folder.standardConfirmDescription"
-                  : "editorPanels.linePanel.batchTypeStandardConfirmDescription",
-                {
-                  lines: conflicts.lines,
-                  textures: conflicts.textures,
-                  uiBindings: conflicts.uiBindings,
-                  noiseSettings: conflicts.noiseSettings,
-                },
-              ),
-              label: t("editorPanels.linePanel.noiseClear"),
-              cancelLabel: t("editorPanels.linePanel.noiseCancel"),
-              destructive: true,
-            }
-          : {
-              title: t(
-                byFolder
-                  ? "editorPanels.linePanel.folder.noiseConfirmTitle"
-                  : "editorPanels.linePanel.batchTypeNoiseConfirmTitle",
-              ),
-              description: t(
-                byFolder
-                  ? "editorPanels.linePanel.folder.noiseConfirmDescription"
-                  : "editorPanels.linePanel.batchTypeNoiseConfirmDescription",
-                {
-                  lines: conflicts.lines,
-                  notes: conflicts.notes,
-                  alphaEvents: conflicts.alphaEvents,
-                  speedEvents: conflicts.speedEvents,
-                  textures: conflicts.textures,
-                },
-              ),
-              label: t("editorPanels.linePanel.noiseClear"),
-              cancelLabel: t("editorPanels.linePanel.noiseCancel"),
-              destructive: true,
-            },
-      );
-      if (!confirmed) {
-        return false;
-      }
-    }
-    if (session.chart !== source) {
-      this.notify(t("editorPanels.linePanel.noiseChanged"), "warning");
-      return false;
-    }
-    if (result.changed.length) {
-      try {
-        this.commit(
-          t("editorPanels.linePanel.folder.applyTypeLabel", { count: result.changed.length }),
-          result.chart,
-          session.lineIndex,
-        );
-        this.afterTexture();
-      } catch (error) {
-        this.notify(errorMessage(error), "error");
-        return false;
-      }
-    }
-    if (textSkipped) {
-      this.notify(
-        t("editorPanels.linePanel.folder.skippedText", { count: textSkipped }),
-        "warning",
-      );
-    }
-    if (unsupportedSkipped) {
-      this.notify(
-        t("editorPanels.linePanel.folder.skippedUnsupported", { count: unsupportedSkipped }),
-        "warning",
-      );
-    }
-    return result.changed.length > 0;
-  }
-
   /** Rebuilds the panel snapshot, reusing texture URLs while the asset signature holds. */
   render(): void {
     if (this.disposed) {
@@ -497,8 +359,6 @@ export class LinePanel {
         },
         onSetTexture: (name, indices) => this.setTexture(name, indices),
         onRenameGroup: (group, name) => this.renameGroup(group, name),
-        onApplyLinePurpose: (group, target) => this.applyFolderPurpose(group, target),
-        onApplySelectionPurpose: (target, indices) => this.applySelectionPurpose(target, indices),
         onAddTexture: this.onAddTexture,
         notify: this.notify,
       },

@@ -14,7 +14,6 @@ import {
   type JudgeLineNote,
 } from "../../../../../../core/global/chart/chart.ts";
 import { SimultaneousNotesCache } from "../../../../../../core/global/chart/line/simultaneousNotes.ts";
-import { isNoiseLine } from "../../../../../../core/global/chart/noise/noiseLineSettings.ts";
 import type { NoteChangeHint } from "../../../../../../core/global/chart/runtime/noteChangeHints.ts";
 import { sameBeatTuple } from "../../../../../../core/global/chart/timing/beat.ts";
 import type { TempoSource } from "../../../../../../core/global/chart/timing/events.ts";
@@ -133,7 +132,6 @@ export class PreviewSceneCollections {
   private lastPassOrder: number[] | null = null;
   private targetLineSources: JudgeLine[] = [];
   private targetNoteSources: Array<readonly JudgeLineNote[] | undefined> = [];
-  private targetNoiseFlags: boolean[] = [];
   private compiledLineSources: JudgeLine[] = [];
   private compiledNoteSources: Array<readonly JudgeLineNote[] | undefined> = [];
   private compiledZOrder: number[] = [];
@@ -153,8 +151,7 @@ export class PreviewSceneCollections {
     const sourceLines = chart.judgeLineList ?? [];
     const sameTargetShape =
       sourceLines.length === this.targetLineSources.length &&
-      sourceLines.length === this.targetNoteSources.length &&
-      sourceLines.length === this.targetNoiseFlags.length;
+      sourceLines.length === this.targetNoteSources.length;
     const targetPatchIndexes = sameTargetShape
       ? collectChangedIndexes(
           sourceLines,
@@ -166,22 +163,13 @@ export class PreviewSceneCollections {
     const nextTargetNoteSources = sameTargetShape
       ? [...this.targetNoteSources]
       : Array.from(sourceLines, (line) => line?.notes);
-    const nextTargetNoiseFlags = sameTargetShape
-      ? [...this.targetNoiseFlags]
-      : Array.from(sourceLines, (line) => isNoiseLine(line));
     for (const index of targetPatchIndexes) {
       const line = sourceLines[index];
       nextTargetNoteSources[index] = line?.notes;
-      nextTargetNoiseFlags[index] = isNoiseLine(line);
     }
-    const targetNoiseSame =
-      sameTargetShape &&
-      targetPatchIndexes.every(
-        (index) => nextTargetNoiseFlags[index] === this.targetNoiseFlags[index],
-      );
     const targetNotesSame =
       !tempoChanged &&
-      targetNoiseSame &&
+      sameTargetShape &&
       targetPatchIndexes.every(
         (index) => nextTargetNoteSources[index] === this.targetNoteSources[index],
       );
@@ -208,7 +196,6 @@ export class PreviewSceneCollections {
     }
     const visualNoteArraysOnly =
       !tempoChanged &&
-      targetNoiseSame &&
       targetPatchIndexes.length > 0 &&
       targetPatchIndexes.every((index) => {
         const previous = this.targetNoteSources[index];
@@ -283,7 +270,6 @@ export class PreviewSceneCollections {
     this.tempo = tempo;
     this.targetLineSources = [...sourceLines];
     this.targetNoteSources = nextTargetNoteSources;
-    this.targetNoiseFlags = nextTargetNoiseFlags;
     this.compiledLineSources = [...compiledLines];
     this.compiledNoteSources = nextCompiledNoteSources;
     this.compiledZOrder = nextCompiledZOrder;
@@ -305,7 +291,6 @@ export class PreviewSceneCollections {
     this.lastPassOrder = null;
     this.targetLineSources = [];
     this.targetNoteSources = [];
-    this.targetNoiseFlags = [];
     this.compiledLineSources = [];
     this.compiledNoteSources = [];
     this.compiledZOrder = [];

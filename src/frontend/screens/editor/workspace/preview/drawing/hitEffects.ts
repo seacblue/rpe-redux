@@ -7,7 +7,6 @@
  * reading half of the effect; `render/` draws what it returns.
  */
 import { isPlayableNoteRange } from "../../../../../../core/global/chart/chart.ts";
-import { isNoiseLine } from "../../../../../../core/global/chart/noise/noiseLineSettings.ts";
 import { noteIsFake } from "../../../../../../core/global/chart/optionalFeatures.ts";
 import type { IntervalIndex } from "../../../../../../core/utils/intervalIndex.ts";
 import type { NoteEntry } from "../../../../../../core/global/chart/runtime/scene.ts";
@@ -24,9 +23,6 @@ export interface HitRuntime {
   holdIndex: IntervalIndex<NoteEntry>;
   /** The line's `bpmfactor`: how much faster or slower its Holds pulse. */
   holdHitRate: number;
-  /** Optional source judge line; valid v2 noise lines suppress all hit effects. */
-  readonly line?:
-    { readonly _reduxNoiseLine?: unknown } | Readonly<Record<string, unknown>> | undefined;
 }
 
 interface HitTimeCursor {
@@ -121,7 +117,6 @@ export function recentHitsInto(
   hits.length = 0;
   if (
     !runtime ||
-    isNoiseLine(runtime.line) ||
     !Number.isFinite(seconds) ||
     !Number.isFinite(lifetime) ||
     lifetime <= 0 ||

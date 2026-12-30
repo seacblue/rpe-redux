@@ -383,11 +383,11 @@ func mcpChartTransactionDefinitions() map[string]any {
 		}(),
 		"blockAreaEvent": func() map[string]any {
 			node := mcpSchemaPatchObject(map[string]any{
-				"id":        mcpSchemaString("Optional; the editor assigns an id when omitted."),
-				"startTime": mcpSchemaBeatRef(),
-				"endTime":   mcpSchemaBeatRef(),
-				"start":     mcpSchemaNumber("Numeric value at startTime. On scaleXEvents/scaleYEvents this is a multiplier relative to the base box width/height (default 1), not pixels unless using a 1x1 unit box."),
-				"end":       mcpSchemaNumber("Numeric value at endTime. On scaleXEvents/scaleYEvents this is a multiplier relative to the base box width/height (default 1), not pixels unless using a 1x1 unit box."),
+				"id":          mcpSchemaString("Optional; the editor assigns an id when omitted."),
+				"startTime":   mcpSchemaBeatRef(),
+				"endTime":     mcpSchemaBeatRef(),
+				"start":       mcpSchemaNumber("Numeric value at startTime. On scaleXEvents/scaleYEvents this is a multiplier relative to the base box width/height (default 1), not pixels unless using a 1x1 unit box."),
+				"end":         mcpSchemaNumber("Numeric value at endTime. On scaleXEvents/scaleYEvents this is a multiplier relative to the base box width/height (default 1), not pixels unless using a 1x1 unit box."),
 				"easingType":  mcpSchemaInteger("RPE easing id (1-29); 1 is linear."),
 				"easingLeft":  mcpSchemaNumber("Easing range start in 0-1."),
 				"easingRight": mcpSchemaNumber("Easing range end in 0-1."),
@@ -450,7 +450,7 @@ func mcpChartTransactionDefinitions() map[string]any {
 				"scaleYEvents": eventTrack("Vertical scale multiplier relative to the base box height (default 1), not pixels unless using a 1x1 unit box."),
 			})
 			node["required"] = []string{"bottomLeft", "topRight", "appearTime", "disappearTime"}
-			node["description"] = "Native noise block area in chart.blockAreaList. Prefer this over legacy _reduxNoiseLine judge lines (rejected for AI writes)."
+			node["description"] = "Native noise block area in chart.blockAreaList. Legacy noise lines migrate here on open and are rejected in AI writes."
 			return node
 		}(),
 		"blockAreaPatch": func() map[string]any {

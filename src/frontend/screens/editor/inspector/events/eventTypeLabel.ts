@@ -1,12 +1,9 @@
 /**
  * Compact event-track labels shared by event selectors and batch editing.
- *
- * Noise lines call scale tracks "size" because their base-layer tracks author
- * note size; ordinary lines use the scale label. Unknown tracks keep their raw
- * identifier so diagnostics and persisted selections remain visible.
+ * Unknown tracks keep their raw identifier so diagnostics and persisted
+ * selections remain visible.
  */
 import { t, type MessageKey } from "../../../../../i18n/index.ts";
-import { NOISE_ACTIVE_EVENTS } from "../../../../../core/edit/events/eventTracks.ts";
 
 const EVENT_TYPE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
   rotateEvents: "editorPanels.timeline.track.rotation",
@@ -21,22 +18,13 @@ const EVENT_TYPE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
   gifEvents: "editorPanels.issues.trackGif",
 };
 
-/** Resolve a chart event track to the compact inspector label for this line kind. */
-export function eventTypeLabel(type: string, noise = false): string {
+/** Resolve a chart event track to the compact inspector label. */
+export function eventTypeLabel(type: string): string {
   if (type === "moveXEvents") {
     return "X";
   }
   if (type === "moveYEvents") {
     return "Y";
-  }
-  if (type === NOISE_ACTIVE_EVENTS) {
-    return t("editorPanels.linePanel.noiseActive");
-  }
-  if (noise && type === "scaleXEvents") {
-    return t("editor.display.editorDisplay.trackSizeX");
-  }
-  if (noise && type === "scaleYEvents") {
-    return t("editor.display.editorDisplay.trackSizeY");
   }
   const key = EVENT_TYPE_LABEL_KEYS[type];
   return key ? t(key) : type;

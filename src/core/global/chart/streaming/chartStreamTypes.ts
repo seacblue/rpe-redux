@@ -38,8 +38,6 @@ export const LINE_FLAG_UNBOUNDED = 1 << 1;
 export const LINE_FLAG_STATIC = 1 << 2;
 /** The line carries shader paint events. */
 export const LINE_FLAG_SHADER = 1 << 3;
-/** The line carries editor-only noise settings. */
-export const LINE_FLAG_NOISE = 1 << 4;
 /** The line needs the current-format conversion pass. */
 export const LINE_FLAG_CONVERT = 1 << 5;
 /** Every id-bearing object on the line already has a valid unique id. */
@@ -97,6 +95,8 @@ export interface ChartLineSummary {
   readonly group: number;
   readonly father: number;
   readonly id?: string;
+  /** The source line still needs the open-time noise migration. */
+  readonly legacyNoise?: boolean;
 }
 
 /** The complete line index for one chart source. */

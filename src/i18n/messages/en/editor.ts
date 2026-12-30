@@ -75,8 +75,6 @@ export default {
     "The chart resources changed during export. Please try again.",
   "editor.display.editorDisplay.trackScaleX": "Scale X",
   "editor.display.editorDisplay.trackScaleY": "Scale Y",
-  "editor.display.editorDisplay.trackSizeX": "Size X",
-  "editor.display.editorDisplay.trackSizeY": "Size Y",
   "editor.display.editorDisplay.trackColor": "Colour",
   "editor.display.editorDisplay.trackShader": "Shader",
   "editor.display.editorDisplay.trackText": "Text",
@@ -384,7 +382,6 @@ export default {
   "editor.commands.multiEdit.clone.error.noSelection": "Select at least one event to clone.",
   "editor.commands.multiEdit.clone.error.tooMany":
     "Cloning would create {count} objects; reduce the target lines or selection.",
-  "editor.commands.multiEdit.clone.error.noise": "Noise activation events cannot be cloned.",
   "editor.commands.multiEdit.clone.error.increment": "The time increment is not a finite number.",
   "editor.commands.multiEditParameters.error.storage":
     "Batch parameters could not be written to local storage; check the free space. They stay in this session.",

@@ -29,7 +29,7 @@ const (
 	maxLineBatch = 1024
 	// chartCacheVersion identifies the persisted cache envelope layout and the
 	// line-summary schema; a bump rebuilds indexes that predate new fields.
-	chartCacheVersion = 2
+	chartCacheVersion = 3
 )
 
 // Errors that map to distinct HTTP responses on the streaming routes.

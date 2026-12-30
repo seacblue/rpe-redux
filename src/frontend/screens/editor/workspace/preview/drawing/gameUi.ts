@@ -11,7 +11,6 @@
  * draws. It sits with the frontend preview because no core module reads it.
  */
 import type { JudgeLine } from "../../../../../../core/global/chart/chart.ts";
-import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
 import type { LineState } from "../../../../../../core/global/chart/runtime/scene.ts";
 import type { MessageKey } from "../../../../../../i18n/index.ts";
 import { PREVIEW_LOGICAL_SIZE } from "../scene/constants.ts";
@@ -178,9 +177,7 @@ export function gameUiBindings(
   for (const [index, line] of (chart.judgeLineList ?? []).entries()) {
     const key = line.attachUI;
     const state = states[index];
-    // A noise line never drives a HUD element, even when an imported chart
-    // assigns it an `attachUI` value.
-    if (key === undefined || !state || !isGameUiKey(key) || noiseLineSettings(line)) {
+    if (key === undefined || !state || !isGameUiKey(key)) {
       continue;
     }
     result.set(key, { ...state, lineIndex: index });

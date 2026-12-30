@@ -584,10 +584,10 @@ export class TauriDocumentStore {
       // path keeps its streamed save; this fallback is only for file output.
       chart = await chartDocument.materializeAll();
     }
-    // File documents are export containers even when saved in place. Project
-    // editor-only noise-line settings, preserve the declared RPE version, and
-    // write the Redux export marker before the native host serializes the chart;
-    // the documentStore stores the working chart separately.
+    // File documents are export containers even when saved in place. Keep
+    // native noise areas, preserve the declared RPE version, and write the Redux
+    // export marker before the native host serializes the chart; the
+    // documentStore stores the working chart separately.
     if (typeof chart !== "string") {
       chart = projectChartForExport(
         chart as Chart,

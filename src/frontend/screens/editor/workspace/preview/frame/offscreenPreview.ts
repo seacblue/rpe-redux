@@ -10,7 +10,6 @@ import type { TempoMap } from "../../../../../../core/global/chart/timing/tempo.
 import type { PreviewImages } from "../scene/previewTypes.ts";
 import { Preview } from "../scene/preview.ts";
 import { createPreviewDisplay } from "../surface/previewDisplay.ts";
-import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
 import { canvasPixelRatio } from "../../../canvas/canvas2d.ts";
 import { PreviewCompositeRenderDevice } from "./previewCompositeRenderDevice.ts";
 import { runtimeShaders } from "../../../../../../core/edit/preview/runtimeShaders.ts";
@@ -166,8 +165,7 @@ export class OffscreenPreviewRenderer {
     this.noiseFailed = false;
     const preview = this.preview;
     preview.shaderRuntime.compile(this.chart, this.tempo);
-    const hasNoise =
-      this.chart.blockAreaList?.length || this.chart.judgeLineList?.some(noiseLineSettings);
+    const hasNoise = Boolean(this.chart.blockAreaList?.length);
     const noise = hasNoise ? preview.prepareNoise().catch(() => false) : Promise.resolve(true);
     await Promise.all([
       document.fonts.ready,

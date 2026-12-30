@@ -14,7 +14,6 @@ import { mcpAllowLineDeletion } from "../mcp/enabled.ts";
 import type { EditingFeature } from "../settings/editingFeatureKeys.ts";
 import { aiEditingFeatureStates } from "../settings/editingAiAccess.ts";
 import { isRecord } from "../utils/guards.ts";
-import { NOISE_ACTIVE_EVENTS } from "./events/eventTracks.ts";
 import type { TransactionIssue } from "./transaction/contract.ts";
 import { findEvent } from "./transaction/locations.ts";
 
@@ -102,50 +101,13 @@ export const LINE_FIELD_FEATURES: Readonly<Record<string, EditingFeature>> = Obj
   anchor: "lineAnchor",
 });
 
-/** Hard rejection for legacy `_reduxNoiseLine` writes regardless of feature switches. */
+/** Rejection for legacy `_reduxNoiseLine` writes regardless of feature switches. */
 function legacyNoiseLineRejected(path: string): TransactionIssue {
   return Object.freeze({
     code: "ai.feature.restricted",
     path,
-    message: "Legacy _reduxNoiseLine writes are disabled for AI; use native blockAreas instead",
+    message: "Legacy _reduxNoiseLine is not writable; use native blockAreas instead",
   });
-}
-
-/** True when a stored judge line still carries a non-null legacy `_reduxNoiseLine` marker. */
-function isLegacyNoiseLine(line: unknown): boolean {
-  return (
-    isRecord(line) &&
-    Object.hasOwn(line, NOISE_LINE_FIELD) &&
-    line[NOISE_LINE_FIELD] !== undefined &&
-    line[NOISE_LINE_FIELD] !== null
-  );
-}
-
-/** True when a transaction target references a legacy `_reduxNoiseLine` judge line. */
-function targetsLegacyNoiseLine(
-  chart: AiPolicyChart | null | undefined,
-  target: Record<string, unknown>,
-): boolean {
-  if (!chart || !Array.isArray(chart.judgeLineList)) {
-    return false;
-  }
-  const hasLineId = typeof target.lineId === "string" && target.lineId.length > 0;
-  const hasLineIndex =
-    typeof target.lineIndex === "number" &&
-    Number.isSafeInteger(target.lineIndex) &&
-    target.lineIndex >= 0;
-  if (hasLineId) {
-    const byId = chart.judgeLineList.find((line) => isRecord(line) && line.id === target.lineId);
-    if (isLegacyNoiseLine(byId)) {
-      return true;
-    }
-  }
-  if (hasLineIndex) {
-    if (isLegacyNoiseLine(chart.judgeLineList[target.lineIndex as number])) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /** Stable issue for one restricted write. The message stays deliberately broad. */
@@ -184,11 +146,9 @@ function checkFields(
   }
 }
 
-/** True when the track is stored under `line.extended` or virtual noise activation. */
+/** True when the track is stored under the line's `extended` map. */
 function isExtendedTrack(eventType: string): boolean {
-  return (
-    eventType === NOISE_ACTIVE_EVENTS || (EXTENDED_TYPES as readonly string[]).includes(eventType)
-  );
+  return (EXTENDED_TYPES as readonly string[]).includes(eventType);
 }
 
 /** Append issues for an event that already lives on a gated track. */
@@ -212,8 +172,7 @@ function checkExistingEvent(
   }
   if (
     (typeof located.track === "string" && isExtendedTrack(located.track)) ||
-    located.layerIndex === -1 ||
-    isLegacyNoiseLine(located.line?.line)
+    located.layerIndex === -1
   ) {
     if (!allowed.extendedEvents) {
       issues.push(restricted(path));
@@ -227,7 +186,7 @@ function checkExistingEvent(
   }
 }
 
-/** Append issues for an event being inserted on a gated track, layer, or legacy noise line. */
+/** Append issues for an event being inserted on a gated track or layer. */
 function checkInsertedEvent(
   entry: Record<string, unknown>,
   chart: AiPolicyChart | null | undefined,
@@ -245,11 +204,6 @@ function checkInsertedEvent(
     issues.push(restricted(`${path}.layer`));
   } else if (typeof layer === "number" && layer > 0 && !allowed.eventLayers) {
     issues.push(restricted(`${path}.layer`));
-  }
-  if (!extendedTrack && layer !== "extended" && !allowed.extendedEvents) {
-    if (targetsLegacyNoiseLine(chart, entry)) {
-      issues.push(restricted(path));
-    }
   }
 }
 

@@ -1970,7 +1970,6 @@ export function commitTransaction(
   // it to the document the session keeps next.
   const locations = detachChartLocations(chart);
   const commitOptions = {
-    validatedNoise: options.validatedNoise,
     estimatedBytes: options.estimatedBytes,
     beforeFingerprint,
     afterFingerprint,

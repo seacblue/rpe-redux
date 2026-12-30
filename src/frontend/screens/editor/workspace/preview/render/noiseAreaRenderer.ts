@@ -11,22 +11,12 @@ import { canvasPixelRatio } from "../../../canvas/canvas2d.ts";
 import { NoiseFieldPipeline, type NoiseMaskEntry } from "./noiseFieldPipeline.ts";
 import { noiseSourceSlice, partitionNoiseMaskEntries } from "./noiseGeometry.ts";
 import {
-  noiseLinePreviewArea,
-  sampleNoiseLinePreviewInto,
-} from "../../../../../../core/global/chart/noise/noiseLinePreview.ts";
-import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
-import { noiseLineSizeAt } from "../../../../../../core/global/chart/noise/noiseLineSize.ts";
-import { noiseParentIndex } from "../../../../../../core/global/chart/noise/noiseParent.ts";
-import {
   getActiveNoiseTransformDraft,
   matchesNoiseTransformDraft,
 } from "../../../../../../core/edit/noise/noiseTransformSession.ts";
-import type { JudgeLine } from "../../../../../../core/global/chart/chart.ts";
-import { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
 
 interface NoiseAreaSource {
   area: BlockArea;
-  lineIndex?: number;
   blockAreaIndex?: number;
 }
 
@@ -121,11 +111,6 @@ export class NoiseAreaRenderer {
   private recoveryTimer: ReturnType<typeof setTimeout> | null = null;
   private recoveryTimerDueAt = 0;
   private disposed = false;
-  private readonly lineAreas = new WeakMap<
-    JudgeLine,
-    { chart: object; bpm: object; area: BlockArea }
-  >();
-  private readonly lineTempos = new WeakMap<object, TempoMap>();
   private readonly areaSources: NoiseAreaSource[] = [];
   /** Reused entry objects; the array is truncated to the current frame's entry count. */
   private readonly entries: MutableNoiseMaskEntry[] = [];
@@ -447,46 +432,8 @@ export class NoiseAreaRenderer {
       const area = blockAreas[blockAreaIndex];
       const source = areas[areas.length] ?? { area };
       source.area = area;
-      source.lineIndex = undefined;
       source.blockAreaIndex = blockAreaIndex;
       areas.push(source);
-    }
-    const judgeLines = soloNoiseIndices === null ? (frame.chart.judgeLineList ?? []) : [];
-    for (const [lineIndex, line] of judgeLines.entries()) {
-      // Most charts have hundreds of ordinary judge lines and no editor noise
-      // lines. Do not build a synthetic noise-area chart for those lines just
-      // to discover that the settings field is absent.
-      if (!noiseLineSettings(line)) {
-        continue;
-      }
-      try {
-        let cached = this.lineAreas.get(line);
-        if (
-          !cached ||
-          cached.bpm !== frame.chart.BPMList ||
-          (noiseParentIndex(line.father) !== -1 && cached.chart !== frame.chart)
-        ) {
-          let tempo = this.lineTempos.get(frame.chart.BPMList);
-          if (!tempo) {
-            tempo = new TempoMap(frame.chart.BPMList);
-            this.lineTempos.set(frame.chart.BPMList, tempo);
-          }
-          const area = noiseLinePreviewArea(line, tempo);
-          if (area) {
-            cached = { chart: frame.chart, bpm: frame.chart.BPMList, area };
-            this.lineAreas.set(line, cached);
-          }
-        }
-        if (cached) {
-          const source = areas[areas.length] ?? { area: cached.area };
-          source.area = cached.area;
-          source.lineIndex = lineIndex;
-          source.blockAreaIndex = undefined;
-          areas.push(source);
-        }
-      } catch {
-        // Unsupported transforms remain editable; export rejects them explicitly.
-      }
     }
     if (!areas.length || frame.viewport.width <= 0 || frame.viewport.height <= 0) {
       return false;
@@ -500,33 +447,15 @@ export class NoiseAreaRenderer {
     const activeDraft = getActiveNoiseTransformDraft();
     const entries = this.entries;
     let entryCount = 0;
-    for (const { area, lineIndex, blockAreaIndex } of areas) {
-      let sample = this.sample(area, frame.tempo, frame.seconds, aspect);
-      if (lineIndex !== undefined) {
-        const state = frame.states[lineIndex];
-        const runtime = frame.scene.lines[lineIndex];
-        if (!state || !runtime) {
-          continue;
-        }
-        sample = sampleNoiseLinePreviewInto(
-          area,
-          sample,
-          state,
-          noiseLineSizeAt(runtime.extended.scaleXEvents, state.scaleX, frame.seconds),
-          noiseLineSizeAt(runtime.extended.scaleYEvents, state.scaleY, frame.seconds),
-          aspect,
-          sample,
-        );
-      }
+    for (const { area, blockAreaIndex } of areas) {
+      const sample = this.sample(area, frame.tempo, frame.seconds, aspect);
       const isDraftTarget =
         activeDraft !== null &&
-        lineIndex === undefined &&
         blockAreaIndex !== undefined &&
         matchesNoiseTransformDraft(activeDraft, area, blockAreaIndex);
       const keepVisibleOutOfLifetime =
         isDraftTarget ||
         (soloNoiseIndices !== null &&
-          lineIndex === undefined &&
           blockAreaIndex !== undefined &&
           soloNoiseIndices.has(blockAreaIndex));
       if (!keepVisibleOutOfLifetime && sample.state === "hidden") {
