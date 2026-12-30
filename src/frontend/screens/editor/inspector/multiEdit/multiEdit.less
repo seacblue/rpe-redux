@@ -2,9 +2,8 @@
 // the applied-parameter history.
 //
 // The form fills the page so the history pager and commit actions share one
-// footer bar at the bottom. While the form scrolls, that bar stays in reach
-// and paints an opaque surface so fields pass underneath it instead of
-// showing through the controls.
+// footer bar at the bottom. InspectorPage owns the only scrollport; the form
+// itself keeps its natural height so the scrollbar stays flush with the pane.
 
 // The pane and its visible form face form one column, giving the footer's
 // auto block margin the full page height to align against.
@@ -17,48 +16,28 @@
   min-width: 0;
 }
 
-// Multi-edit owns its bottom tools outside the scrolling field list. The page
-// scrollport stays fixed while only the active form's rows consume wheel space.
-.inspector-pane[data-panel="multi"] .inspector-page-scroll {
-  overflow: hidden;
-}
-
 .inspector-pane[data-panel="multi"] .inspector-page-content,
 .inspector-pane[data-panel="multi"] .multi-edit-pane,
 .inspector-pane[data-panel="multi"] .multi-edit-face:not([hidden]),
 .inspector-pane[data-panel="multi"] .multi-edit-form {
   min-height: 0;
-  flex: 1 1 auto;
+  flex: 1 0 auto;
 }
 
 .inspector-pane[data-panel="multi"] .inspector-page-content {
-  height: 100%;
-}
-
-.inspector-pane[data-panel="multi"] .multi-edit-form {
-  overflow: hidden;
+  height: auto;
 }
 
 .inspector-pane[data-panel="multi"] .multi-edit-form > .redux-field-rows {
-  min-height: 0;
-  flex: 1 1 auto;
-  overflow-y: auto;
+  flex: 0 0 auto;
+  overflow: visible;
 }
 
 // The clone recipe stacks channel sections below two top-level field rows.
-// Scroll the form as one column and keep every recipe block at its natural
-// height; flexing only the first group lets later sections paint over the
-// target and increment inputs.
-.inspector-pane[data-panel="multi"] .multi-edit-form.batch-clone-form {
-  overflow-y: auto;
-}
-
+// Keep every block at its natural height so InspectorPage scrolls the whole
+// recipe as one page instead of letting flex shrink later sections.
 .inspector-pane[data-panel="multi"] .batch-clone-form > :is(.redux-field-rows, .batch-channel) {
   flex: 0 0 auto;
-}
-
-.inspector-pane[data-panel="multi"] .batch-clone-form > .redux-field-rows {
-  overflow-y: visible;
 }
 
 // The footer spans the full page width, including the content gutters, and

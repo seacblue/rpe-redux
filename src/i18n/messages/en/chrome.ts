@@ -226,8 +226,11 @@ export default {
   "chrome.inspector.empty": "Select a note, event, or judge line to see its properties.",
   "chrome.inspector.timing.empty": "Select a timing point to edit its tempo.",
   "chrome.inspector.curveTitle": "Curve notes",
-  "chrome.inspector.curveStart": "Pick curve start",
-  "chrome.inspector.curveEnd": "Pick curve end",
+  "chrome.inspector.curvePickMode": "Curve endpoint picker",
+  "chrome.inspector.curveStartShort": "Quick pick start",
+  "chrome.inspector.curveStart": "Quick pick curve start",
+  "chrome.inspector.curveEndShort": "Quick pick end",
+  "chrome.inspector.curveEnd": "Quick pick curve end",
   "chrome.inspector.curveGenerate": "Generate notes",
 
   "chrome.statusBar.notes": "Line notes: {count}",

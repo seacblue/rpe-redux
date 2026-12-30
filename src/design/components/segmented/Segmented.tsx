@@ -33,6 +33,8 @@ export interface SegmentedProps<T extends string> {
   onChange(value: T): void;
   disabled?: boolean;
   className?: string;
+  /** Selected-state treatment; underline adds a short shared accent marker. */
+  selectionIndicator?: "thumb" | "underline";
   /** Handle to the control root, for callers that measure or mark the whole row. */
   containerRef?: Ref<HTMLDivElement>;
 }
@@ -46,6 +48,7 @@ export function Segmented<T extends string>({
   onChange,
   disabled = false,
   className = "",
+  selectionIndicator = "thumb",
   containerRef,
 }: SegmentedProps<T>) {
   const optionsRef = useRef<HTMLDivElement>(null);
@@ -136,8 +139,12 @@ export function Segmented<T extends string>({
     return () => cancelAnimationFrame(frame);
   }, [thumb, instant]);
 
+  const hasUnderline = selectionIndicator === "underline";
   return (
-    <div ref={containerRef} className={`redux-segmented ${className}`}>
+    <div
+      ref={containerRef}
+      className={`redux-segmented${hasUnderline ? " has-selection-indicator" : ""}${className ? ` ${className}` : ""}`}
+    >
       {label !== undefined && <span className="redux-segmented-label">{label}</span>}
       <div
         className="redux-segmented-options"

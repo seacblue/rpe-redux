@@ -40,6 +40,8 @@
 - 新用户可见文字必须同时补英文和中文 i18n key。
 - 新增或修改共享界面模式时，补组件/源码测试，并更新
   `src/design/README.md` 或本文档。
+- `Segmented` 默认保留测量后的选中填充；需要在胶囊下缘再显示一条短强调线时，使用语义化
+  的 `selectionIndicator="underline"` 变体，不要在功能目录里另写一套选中样式。
 
 `npm run check:style` 会拒绝功能 TSX 里的原生 `button`、`dialog`、`details`
 和上述手写布局类名。门禁通过只是最低要求，不代表可以保留局部视觉特例。
