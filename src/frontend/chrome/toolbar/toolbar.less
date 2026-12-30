@@ -11,15 +11,15 @@
 // The toolbar frame keeps one height in every mode. Global and design only fill
 // one row, but the frame stays put so switching modes never resizes the shell.
 .redux-toolbar {
-  // The card's width is its authored 480px times the painted content factor,
+  // The card's width is its authored 360px times the painted content factor,
   // which already includes the display density and the card's content floor. The
   // window cap keeps the card from crowding the commands out of their own row.
-  --chrome-progress-width: min(calc(480px * var(--layout-progress-content-scale, 1)), 50vw);
+  --chrome-progress-width: min(calc(360px * var(--layout-progress-content-scale, 1)), 50vw);
   // The docked progress card owns an inline margin on both sides. The trailing
   // column therefore reserves the card plus both margins; sizing the column from
   // the same inset is what keeps the card's trailing edge inside the frame at
   // every width instead of overflowing it.
-  --chrome-progress-inset: var(--space-3);
+  --chrome-progress-inset: var(--space-2);
   --chrome-progress-column: calc(var(--chrome-progress-width) + 2 * var(--chrome-progress-inset));
   --tool-gap: var(--theme-toolbar-gap, var(--space-1));
   position: relative;

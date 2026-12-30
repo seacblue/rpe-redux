@@ -84,7 +84,11 @@
 }
 
 .inspector[data-mode-surface="true"] .line-panel .line-panel-detail-column {
-  flex: 1 1 0;
+  // Keep the property face wide while the Inspector retracts. The parent frame
+  // clips the overflow, so the whole face travels out to the right instead of
+  // squeezing its fields and labels into an unreadable sliver.
+  flex: 1 0 var(--inspector-detail-column-width, 760px);
+  min-width: var(--inspector-detail-column-width, 760px);
   border-left: 1px solid var(--edge-divider);
 }
 
@@ -400,7 +404,7 @@
   font-size: var(--type-label);
 }
 
-.line-row {
+.redux-app-root .line-row {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -442,12 +446,11 @@
   color: var(--accent);
 }
 
-.line-row.is-selected,
 .redux-app-root .line-row.is-selected {
   background: var(--line-selection-tint);
 }
 
-.line-row.is-selected:hover {
+.redux-app-root .line-row.is-selected:hover {
   background: var(--line-selection-tint-hover);
 }
 
@@ -510,7 +513,6 @@
   flex-direction: column;
   gap: var(--space-1);
   padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--edge-divider);
 }
 
 .line-panel-combination {
@@ -518,7 +520,6 @@
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-2) 0 0;
-  border-top: 1px solid var(--edge-divider);
 }
 
 .line-panel .line-panel-fields {

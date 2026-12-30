@@ -107,12 +107,20 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  // Keep folder and asset-row selection on the same neutral wash as the
+  // judge-line tree. The row primitives still own their shared feedback.
+  --line-selection-tint: var(--design-fill-selected);
+  --line-selection-tint-hover: var(--design-fill-selected);
 }
 
 // The asset tree follows the judge-line tree: one folder box per group, then
 // full-width rows under it. The root images use a synthetic Default folder.
 .asset-folder.is-selected > .asset-folder-header {
-  background: var(--design-fill-selected);
+  background: var(--line-selection-tint);
+}
+
+.asset-folder.is-selected > .asset-folder-header:hover {
+  background: var(--line-selection-tint-hover);
 }
 
 .asset-tree .asset-folder {
@@ -129,6 +137,7 @@
   border-bottom: 0;
   border-radius: var(--radius-control);
   background: transparent;
+  transition: background-color var(--design-dur-tint) ease;
 }
 
 .asset-tree .asset-folder-header:hover {
@@ -141,6 +150,10 @@
   // guide by half its width so its centre follows the disclosure centre.
   margin-left: calc(var(--tree-folder-disclosure-size) / 2 - 0.5px);
   padding: var(--space-1) 0 var(--space-1) var(--space-2);
+}
+
+.asset-tree .asset-folder .redux-tree-folder-count {
+  display: none;
 }
 
 .asset-folder-rows {
@@ -162,43 +175,43 @@
   text-align: center;
 }
 
-.asset-row {
-  display: grid;
-  grid-template-columns: calc(28px * var(--ui-scale, 1)) minmax(0, 1fr) auto;
-  gap: var(--space-2);
+.redux-app-root .asset-row {
+  display: flex;
   align-items: center;
+  width: 100%;
   min-width: 0;
-  min-height: calc(36px * var(--ui-scale, 1));
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid transparent;
+  min-height: calc(30px * var(--ui-scale, 1));
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 0;
   border-radius: var(--radius-control);
-  text-align: left;
   background: transparent;
+  color: var(--foreground);
+  font-size: var(--type-body);
+  text-align: left;
+  cursor: var(--app-cursor-pointer);
+  transition:
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease;
 }
 
-.asset-row:hover {
-  background: var(--surface-hover);
-}
-
-.asset-row.is-selected {
-  border-color: var(--accent);
-  background: var(--design-fill-selected);
-}
-
-.asset-row.is-missing {
+.redux-app-root .asset-row.is-missing {
   color: var(--placeholder-text);
   opacity: 0.72;
 }
 
-.asset-row.is-missing .asset-image {
+.redux-app-root .asset-row.is-missing .asset-image {
   color: var(--placeholder-text);
   background: var(--surface-muted);
 }
 
-// An audio row is the preview target, not a filled selection block: the accent
-// edge is enough, so the row keeps the library's dark surface behind it.
-.asset-row[data-asset-kind="audio"].is-selected {
-  background: transparent;
+.redux-app-root .asset-row.is-selected {
+  background: var(--line-selection-tint);
+}
+
+.redux-app-root .asset-row.is-selected:hover {
+  background: var(--line-selection-tint-hover);
 }
 
 // Thumbnail box: the positioned ancestor for the loading spinner and the icon
@@ -212,6 +225,7 @@
 }
 
 .asset-row .asset-image {
+  flex: none;
   width: calc(28px * var(--ui-scale, 1));
   height: calc(28px * var(--ui-scale, 1));
 }
@@ -227,6 +241,8 @@
 }
 
 .asset-row-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   font-size: var(--type-body);
   line-height: var(--line-label);

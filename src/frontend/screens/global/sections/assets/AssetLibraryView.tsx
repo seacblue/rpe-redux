@@ -15,6 +15,7 @@ import { EmptyState } from "../../../../../design/components/empty-state/EmptySt
 import { AsyncImage } from "../../../../../design/components/image/AsyncImage.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
+import { ListRow } from "../../../../../design/components/list/ListRow.tsx";
 import { TreeFolder } from "../../../../../design/patterns/tree/TreeFolder.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { registerKeyClaim } from "../../../../platform/shortcuts/keyClaims.ts";
@@ -196,10 +197,11 @@ function AssetFileRow({
   onSelect(name: string): void;
 }): React.JSX.Element {
   return (
-    <Button
+    <ListRow
+      as="button"
       type="button"
-      variant="plain"
-      className={`asset-row${file.selected ? " is-selected" : ""}${file.missing ? " is-missing" : ""}`}
+      selected={file.selected}
+      className={`asset-row${file.missing ? " is-missing" : ""}`}
       data-asset-name={file.name}
       data-asset-kind={file.kind}
       data-asset-missing={file.missing ? "true" : undefined}
@@ -207,7 +209,7 @@ function AssetFileRow({
     >
       <AssetThumb url={file.url} alt={file.file} kind={file.kind} missing={file.missing} />
       <span className="asset-row-name">{file.file}</span>
-    </Button>
+    </ListRow>
   );
 }
 
@@ -253,7 +255,6 @@ function AssetFolderView({
           {folder.name}
         </Button>
       }
-      count={t("editorPanels.assetLibrary.count", { count: folder.count })}
       onToggle={() => onToggle(folder.path)}
       onFolderClick={() => onToggle(folder.path)}
       expandLabel={t("editorPanels.assetLibrary.expandFolder", { name: folder.name })}

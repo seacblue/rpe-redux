@@ -74,6 +74,7 @@ const disposePanel = registerInspectorPanel({
   icon: "folder",
   tutorial: GLOBAL_PAGE_TUTORIALS.assets,
   workspaceMode: "assets",
+  manualExpansion: false,
   editsChart: true,
 });
 
