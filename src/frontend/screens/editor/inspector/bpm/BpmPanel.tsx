@@ -24,6 +24,14 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { InspectorEmpty } from "../InspectorEmpty.tsx";
 import { BeatField } from "../beat/BeatField.tsx";
 import type { BpmForm } from "./model.ts";
+import metronomeBase from "./assets/metronome-base.png?inline";
+import metronomeBridge from "./assets/metronome-bridge.png?inline";
+import metronomeFace from "./assets/metronome-face.png?inline";
+import metronomePivot from "./assets/metronome-pivot.png?inline";
+import metronomePulse from "./assets/metronome-pulse.png?inline";
+import metronomeRod from "./assets/metronome-rod.png?inline";
+import metronomeShell from "./assets/metronome-shell.png?inline";
+import metronomeWeight from "./assets/metronome-weight.png?inline";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import {
@@ -41,7 +49,6 @@ import {
   clampTimingSelection,
   timingPointSelection,
 } from "../../../global/sections/timing/timingSelection.ts";
-import { shouldRunMetronome } from "./metronomeVisibility.ts";
 import { armOffsetAlign } from "./offsetAlign.ts";
 import { errorMessage } from "../../../../../core/utils/errors.ts";
 import { bpmAtBeat, readMetronomeBeat, sortedMetronomeEntries } from "./metronomeTiming.ts";
@@ -57,7 +64,6 @@ export function BpmPanel({
   mode?: "point" | "offset";
 } = {}) {
   const bpm = useEditorRuntimeValue((runtime) => runtime.ui.bpmForm, null);
-  const activeInspector = useEditorRuntimeValue((runtime) => runtime.ui.activeInspector, "");
   const { t } = useTranslation();
   const empty = <InspectorEmpty>{t("chrome.inspector.timing.empty")}</InspectorEmpty>;
   let content: ReactNode;
@@ -74,10 +80,6 @@ export function BpmPanel({
               chart={bpm.chart}
               showTitle={showAttributesTitle}
             />
-            <section className="bpm-tool bpm-tool-metronome">
-              <h3 className="bpm-tool-title">{t("editorPanels.inspector.metronome.title")}</h3>
-              <Metronome chart={bpm.chart} enabled={shouldRunMetronome(activeInspector)} />
-            </section>
           </>
         ) : (
           empty
@@ -149,18 +151,29 @@ function metronomeLabel(bpm: number): string {
 
 /**
  * A real metronome: the pendulum follows the playback beat and the click is
- * generated only while audio is playing. It has no start or tap controls.
+ * generated only while audio is playing. The interactive view toggles the
+ * shared editor transport instead of creating a second clock.
  */
-function Metronome({ chart, enabled }: { chart: Chart; enabled: boolean }) {
+export function Metronome({
+  chart,
+  enabled,
+  interactive = false,
+}: {
+  chart: Chart;
+  enabled: boolean;
+  /** Makes the pendulum surface toggle the shared editor transport. */
+  interactive?: boolean;
+}) {
   const { t } = useTranslation();
   const runtime = useEditorRuntime();
-  const pendulum = useRef<SVGGElement>(null);
-  const pulse = useRef<SVGCircleElement>(null);
+  const pendulum = useRef<HTMLDivElement>(null);
+  const pulse = useRef<HTMLDivElement>(null);
   const audio = useRef<AudioContext | null>(null);
   const lastBeat = useRef<number | null>(null);
   const bpmEntries = chart.BPMList;
   const entries = useMemo(() => sortedMetronomeEntries(bpmEntries), [bpmEntries]);
   const [bpm, setBpm] = useState(chart.BPMList[0]?.bpm ?? 120);
+  const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
     if (!enabled) {
@@ -209,6 +222,7 @@ function Metronome({ chart, enabled }: { chart: Chart; enabled: boolean }) {
         return;
       }
       const playing = playback.playback.audio.playing;
+      setPlaying((previous) => (previous === playing ? previous : playing));
       const beat = (() => {
         try {
           // The source is stable, but its TempoMap is swapped after a commit.
@@ -254,45 +268,64 @@ function Metronome({ chart, enabled }: { chart: Chart; enabled: boolean }) {
     };
   }, [enabled, entries, runtime]);
 
+  const togglePlayback = () => {
+    if (!interactive || !runtime) {
+      return;
+    }
+    void runtime.providers.playback.togglePlayback();
+  };
+
+  const stage = (
+    <div
+      className="bpm-metronome-stage"
+      role="img"
+      aria-label={t("editorPanels.inspector.metronome.title")}
+    >
+      <img className="bpm-metronome-layer" src={metronomeShell} alt="" aria-hidden="true" />
+      <img className="bpm-metronome-layer" src={metronomeFace} alt="" aria-hidden="true" />
+      <img className="bpm-metronome-layer" src={metronomeBase} alt="" aria-hidden="true" />
+      <img className="bpm-metronome-layer" src={metronomeBridge} alt="" aria-hidden="true" />
+      <div ref={pendulum} className="bpm-metronome-pendulum-layer" aria-hidden="true">
+        <img className="bpm-metronome-layer" src={metronomeRod} alt="" />
+        <img className="bpm-metronome-layer" src={metronomeWeight} alt="" />
+      </div>
+      <img className="bpm-metronome-layer" src={metronomePivot} alt="" aria-hidden="true" />
+      <div ref={pulse} className="bpm-metronome-pulse-layer" aria-hidden="true">
+        <img className="bpm-metronome-layer" src={metronomePulse} alt="" />
+      </div>
+    </div>
+  );
+
   return (
     <div className="bpm-metronome">
-      <div
-        className="bpm-metronome-stage"
-        role="img"
-        aria-label={t("editorPanels.inspector.metronome.title")}
-      >
-        <svg viewBox="0 0 160 190" aria-hidden="true">
-          <path className="bpm-metronome-base" d="M8 164H152L160 184H0Z" />
-          <path className="bpm-metronome-body" d="M48 10H112L142 164H18Z" />
-          <path className="bpm-metronome-face" d="M56 22H104L124 156H36Z" />
-          <g className="bpm-metronome-scale">
-            <line x1="48" y1="100" x2="54" y2="100" />
-            <line x1="106" y1="100" x2="112" y2="100" />
-            <line x1="45" y1="120" x2="51" y2="120" />
-            <line x1="109" y1="120" x2="115" y2="120" />
-            <line x1="42" y1="140" x2="48" y2="140" />
-            <line x1="112" y1="140" x2="118" y2="140" />
-          </g>
-          <g ref={pendulum} className="bpm-metronome-pendulum">
-            <rect x="77" y="26" width="6" height="130" rx="3" />
-            <rect x="68" y="50" width="24" height="34" rx="6" />
-          </g>
-          <circle className="bpm-metronome-pivot" cx="80" cy="160" r="8" />
-          <circle ref={pulse} className="bpm-metronome-pulse" cx="80" cy="160" r="10" />
-        </svg>
-      </div>
+      {interactive ? (
+        <Button
+          type="button"
+          variant="plain"
+          className="bpm-metronome-toggle"
+          aria-label={
+            playing
+              ? t("editorPanels.inspector.metronome.pause")
+              : t("editorPanels.inspector.metronome.resume")
+          }
+          aria-pressed={playing}
+          onClick={togglePlayback}
+        >
+          {stage}
+        </Button>
+      ) : (
+        stage
+      )}
       <div className="bpm-metronome-readout">
-        <strong>
-          {metronomeLabel(bpm)} <small>BPM</small>
-        </strong>
         <span>{t("editorPanels.inspector.metronome.hint")}</span>
+        <strong>{metronomeLabel(bpm)}</strong>
       </div>
     </div>
   );
 }
 
 /** A quick ring from the metronome pivot; the pendulum already carries the beat. */
-function beatPulse(node: SVGCircleElement | null): void {
+function beatPulse(node: HTMLDivElement | null): void {
   if (!node || typeof node.animate !== "function") {
     return;
   }

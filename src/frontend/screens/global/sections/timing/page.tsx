@@ -1,9 +1,8 @@
 /**
- * Timing page: the compact Inspector list/detail page and its workspace mode.
+ * Timing page: the single-page timing list and its workspace mode.
  *
  * The page keeps the split registration because it owns the workspace-mode
- * expansion contract; `TimingPageLayout` itself owns one `InspectorPage` and
- * swaps its list and detail faces like the asset library does.
+ * expansion contract; `TimingPageLayout` owns list/detail face navigation.
  */
 import {
   registerWorkspaceMode,
@@ -39,6 +38,7 @@ const disposePanel = registerInspectorPanel({
   icon: "bpm",
   tutorial: GLOBAL_PAGE_TUTORIALS.timing,
   workspaceMode: "timing",
+  manualExpansion: false,
   editsChart: true,
 });
 

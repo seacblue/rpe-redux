@@ -1,12 +1,127 @@
-// Timing Inspector surfaces: the compact timing table and its drill-down form.
-// The page owns one scrolling InspectorPage and swaps list/detail faces without
-// reserving a second stacked column for the editor.
+// Timing Inspector surfaces: the BPM overview, unified timing list, and detail face.
+// The page swaps the list and editor within one InspectorPage surface.
 
 .global-timing-page {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+}
+
+.global-timing-split {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.global-timing-top {
+  display: grid;
+  flex: 0 0 auto;
+  align-items: stretch;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-3);
+  height: calc(176px * var(--ui-scale, 1));
+  min-width: 0;
+}
+
+.global-timing-top > .timing-beat-waveform {
+  min-width: 0;
+  height: 100%;
+}
+
+.global-timing-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+.global-timing-main > .global-timing-workspace,
+.global-timing-main > .global-timing-detail-page {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.global-timing-metronome-pane {
+  display: flex;
+  flex: 0 0 clamp(176px, 35%, 260px);
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  align-self: stretch;
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--edge-divider);
+
+  .bpm-metronome {
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .bpm-metronome-stage {
+    flex: 1 1 0;
+    align-self: center;
+    width: 84%;
+    height: 0;
+    min-height: 0;
+  }
+
+  .bpm-metronome-toggle {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    width: 100%;
+    min-height: 0;
+  }
+
+  .bpm-metronome-readout {
+    display: flex;
+    flex: none;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+    white-space: nowrap;
+
+    strong {
+      flex: none;
+      font-size: var(--type-label);
+    }
+
+    span {
+      order: -1;
+      min-width: 0;
+      overflow: hidden;
+      color: var(--foreground);
+      font-size: var(--type-label);
+      text-overflow: ellipsis;
+    }
+  }
+}
+
+.global-timing-metronome-empty {
+  color: var(--foreground-muted);
+  font-size: var(--type-body);
+  line-height: var(--line-body);
 }
 
 .global-timing-detail-page {
@@ -38,7 +153,7 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--space-1-5);
+  gap: var(--space-3);
   width: 100%;
   min-width: 0;
   min-height: 0;
@@ -76,6 +191,13 @@
 }
 
 .global-timing-bpm-list {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.global-timing-bpm-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-0-5);
@@ -103,6 +225,12 @@
     color var(--design-dur-tint) ease;
 }
 
+.global-timing-row[data-timing-offset] {
+  margin-bottom: var(--space-1);
+  border-bottom: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+
 .global-timing-row-time {
   flex: 1;
   min-width: 0;
@@ -128,9 +256,145 @@
 }
 
 .global-timing-footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
   margin-top: auto;
+
+  > .redux-button {
+    min-width: 0;
+  }
+
+  > .redux-button-danger {
+    margin-left: 0;
+  }
 }
 
 .global-timing-error {
   margin: 0;
+}
+
+.timing-beat-waveform {
+  flex: none;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.timing-beat-waveform-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+
+  h2 {
+    margin: 0;
+    color: var(--foreground);
+    font-size: var(--type-label);
+    font-weight: 600;
+  }
+
+  span {
+    color: var(--foreground-muted);
+    font-size: var(--type-micro);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.timing-beat-waveform-controls {
+  display: flex;
+  flex: none;
+  gap: var(--space-1);
+}
+
+.timing-beat-waveform-stage {
+  position: relative;
+  min-height: calc(176px * var(--ui-scale, 1));
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+
+  .timing-beat-waveform-labels {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 1;
+    display: grid;
+    grid-auto-rows: minmax(0, 1fr);
+    width: 12%;
+    pointer-events: none;
+  }
+
+  svg {
+    display: block;
+    width: 100%;
+    height: calc(176px * var(--ui-scale, 1));
+  }
+}
+
+.timing-beat-waveform-label {
+  display: grid;
+  place-items: center;
+  color: var(--foreground);
+  font-size: var(--type-label);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+
+  &.is-current {
+    color: var(--accent);
+    font-weight: 600;
+  }
+}
+
+.timing-beat-waveform-path {
+  fill: var(--accent);
+  opacity: 0.55;
+}
+
+.timing-beat-waveform-subdivision {
+  stroke: var(--warning);
+  stroke-width: 2;
+  opacity: 0.95;
+  shape-rendering: crispEdges;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.timing-beat-waveform-playhead {
+  stroke: var(--playing-indicator);
+  stroke-width: 2;
+  opacity: 1;
+  shape-rendering: crispEdges;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.timing-beat-waveform-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-3);
+  color: var(--foreground-muted);
+  font-size: var(--type-body);
+  text-align: center;
+}
+
+@media (max-width: 560px) {
+  .global-timing-metronome-pane {
+    flex-basis: auto;
+    min-height: 0;
+  }
+
+  .global-timing-metronome-pane .bpm-metronome {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .global-timing-metronome-pane .bpm-metronome-stage {
+    width: 84%;
+  }
 }

@@ -1,4 +1,4 @@
-﻿// BPM pane styling: the selected timing point, the offset row, the
+// BPM pane styling: the selected timing point, the offset row, the
 // playback-following metronome, and the auto-detect entry.
 //
 // The timing-point list belongs to the global timing workspace; this sheet only
@@ -159,68 +159,55 @@
 }
 
 .bpm-metronome-stage {
-  display: grid;
+  position: relative;
+  display: block;
   flex: none;
-  place-items: center;
   width: 112px;
   height: 136px;
-}
-
-.bpm-metronome-stage svg {
-  width: 100%;
-  height: 100%;
   overflow: visible;
 }
 
-.bpm-metronome-body {
-  fill: var(--surface-raised);
-  stroke: var(--edge-emphasis);
-  stroke-width: 2;
+.bpm-metronome-toggle {
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+
+  &:hover,
+  &:focus-visible {
+    background: transparent;
+  }
+
+  .bpm-metronome-stage {
+    cursor: var(--app-cursor-pointer);
+  }
 }
 
-.bpm-metronome-face {
-  fill: var(--surface);
-  stroke: var(--edge-divider);
-  stroke-width: 1.5;
+.bpm-metronome-layer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
 }
 
-.bpm-metronome-base {
-  fill: var(--panel-header);
-  stroke: var(--edge-emphasis);
-  stroke-width: 2;
-}
-
-.bpm-metronome-scale {
-  stroke: var(--foreground-muted);
-  stroke-width: 2;
-  stroke-linecap: round;
-  opacity: 0.55;
-}
-
-.bpm-metronome-pendulum {
-  transform-box: view-box;
-  transform-origin: 80px 160px;
+.bpm-metronome-pendulum-layer,
+.bpm-metronome-pulse-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform-origin: 50% 82.1%;
   will-change: transform;
-
-  rect:first-child {
-    fill: var(--foreground-muted);
-  }
-
-  rect:last-child {
-    fill: var(--accent);
-  }
 }
 
-.bpm-metronome-pivot {
-  fill: var(--accent);
-}
-
-.bpm-metronome-pulse {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2;
-  transform-box: fill-box;
-  transform-origin: center;
+.bpm-metronome-pulse-layer {
   opacity: 0;
 }
 
@@ -235,11 +222,6 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     line-height: 1.1;
-  }
-
-  small {
-    .meta-text();
-    font-weight: 400;
   }
 
   span {
