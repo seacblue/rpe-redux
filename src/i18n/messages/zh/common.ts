@@ -9,6 +9,8 @@ export default {
   "common.action.finish": "完成",
   "common.action.apply": "应用",
   "common.action.confirm": "确认",
+  "common.action.no": "否",
+  "common.action.yes": "是",
   "common.action.close": "关闭",
 
   "common.action.save": "保存",
@@ -48,6 +50,8 @@ export default {
   "extensions.parameters.judgeLine.count": "此参数需要恰好 {count} 条判定线。",
   "extensions.parameters.judgeLine.range": "请至少提供 {count} 条候选判定线用于随机选择。",
   "extensions.parameters.judgeLine.unavailable": "当前谱面中没有足够的判定线（需要 {count} 条）。",
+  "extensions.parameters.blockArea.invalid": "请输入 #编号 格式，例如 #0 或 #0-3。",
+  "extensions.parameters.blockArea.outOfRange": "噪域索引越界（当前共 {count} 个）。",
   "extensions.parameters.text.invalid": "请输入文本。",
   "extensions.parameters.text.multiline": "此处不允许换行。",
   "extensions.parameters.text.tooLong": "最多输入 {maxLength} 个字符。",

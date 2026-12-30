@@ -68,6 +68,14 @@ export interface LineSelectionInput {
   noiseCurrent?: number;
   /** Authored noise tokens only, in written order. */
   noiseTokens: readonly NoiseSelectionToken[];
+  /** True when an authored numeric target was clamped into the available range. */
+  readonly clamped?: boolean;
+}
+
+/** Optional diagnostics for {@link parseLineSelectionInput}. */
+export interface LineSelectionParseOptions {
+  /** Report whether any authored numeric target was clamped into the available range. */
+  readonly trackClamped?: boolean;
 }
 
 const SINGLE = /^-?\d+$/;
@@ -188,6 +196,7 @@ export function parseLineSelectionInput(
   available: readonly number[],
   groups: readonly LineSelectionGroup[] = [],
   availableNoise: readonly number[] = [],
+  options: LineSelectionParseOptions = {},
 ): LineSelectionInput | null {
   const text = raw.trim();
   if (!text || (!available.length && !availableNoise.length)) {
@@ -200,12 +209,20 @@ export function parseLineSelectionInput(
   const knownLines = new Set(available);
   const minLine = available.length ? Math.min(...available) : 0;
   const maxLine = available.length ? Math.max(...available) : 0;
-  const clampLine = (value: number): number => Math.min(maxLine, Math.max(minLine, value));
+  let clamped = false;
+  const clampValue = (value: number, min: number, max: number): number => {
+    const next = Math.min(max, Math.max(min, value));
+    if (next !== value) {
+      clamped = true;
+    }
+    return next;
+  };
+  const clampLine = (value: number): number => clampValue(value, minLine, maxLine);
 
   const knownNoise = new Set(availableNoise);
   const minNoise = availableNoise.length ? Math.min(...availableNoise) : 0;
   const maxNoise = availableNoise.length ? Math.max(...availableNoise) : 0;
-  const clampNoise = (value: number): number => Math.min(maxNoise, Math.max(minNoise, value));
+  const clampNoise = (value: number): number => clampValue(value, minNoise, maxNoise);
 
   // Accept standalone `(3)` or `(#2)` as that one judge line or noise area.
   const only = PARENTHESIZED_ONLY.exec(text);
@@ -229,6 +246,7 @@ export function parseLineSelectionInput(
         noiseIndices,
         noise: noiseIndices[0],
         noiseTokens: [token],
+        ...(options.trackClamped ? { clamped } : {}),
       };
     }
     if (!available.length) {
@@ -247,6 +265,7 @@ export function parseLineSelectionInput(
       noiseIndices: [],
       noise: null,
       noiseTokens: [],
+      ...(options.trackClamped ? { clamped } : {}),
     };
   }
 
@@ -448,5 +467,6 @@ export function parseLineSelectionInput(
     noiseTokens,
     ...(activeLine !== null ? { current: activeLine } : {}),
     ...(activeNoise !== null ? { noiseCurrent: activeNoise } : {}),
+    ...(options.trackClamped ? { clamped } : {}),
   };
 }

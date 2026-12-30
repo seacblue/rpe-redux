@@ -8,6 +8,7 @@
  */
 import { parseChartValue, type Chart } from "../chart/chart.ts";
 import { stripReduxExportVersion } from "../chart/exportProjection.ts";
+import { migrateLegacyNoiseLines } from "../chart/noise/legacyNoiseMigration.ts";
 import {
   parseChartDiagnostics,
   sanitizeChartForReadOnly,
@@ -48,7 +49,7 @@ export function parseChartEntries(entries: Iterable<[string, Uint8Array]>): Pars
     try {
       const text = decodeChartText(bytes).replace(/^\uFEFF/, "");
       const parsed = parseChartDiagnostics(text);
-      const value: Chart | null = parsed.issues.length
+      let value: Chart | null = parsed.issues.length
         ? sanitizeChartForReadOnly(parsed.value)
         : parseChartValue(parsed.value, text);
       if (!value) {
@@ -59,6 +60,11 @@ export function parseChartEntries(entries: Iterable<[string, Uint8Array]>): Pars
       // The export marker describes the file that was read, not the working
       // chart. Remove it before any caller fingerprints the parsed object.
       stripReduxExportVersion(value);
+      // Legacy noise lines are import-only input: convert them before the
+      // candidate, its diagnostics, and its fingerprint leave the parser.
+      if (!parsed.issues.length) {
+        value = migrateLegacyNoiseLines(value).chart;
+      }
       candidates.push({
         name,
         chart: value,

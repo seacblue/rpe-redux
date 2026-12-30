@@ -2,7 +2,6 @@
  * Exchange-format contracts: Phigros official JSON and PhiEdit PEC convert into
  * the RPE chart shape, and the exporters keep the basic notes and line events.
  */
-/* eslint-disable max-lines -- format coverage and BPM-factor regression cases share one fixture file. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createChart, createLine, createNote } from "../../../core/global/chart/chart.ts";
@@ -438,21 +437,6 @@ test("PEC export anchors non-Hold notes without reading endTime and handles stri
   assert.equal(missingEndFlick.endTime, undefined);
 });
 
-/** Valid version-2 `_reduxNoiseLine` payload matching `noiseLineSettings`. */
-function validNoisePayload() {
-  return {
-    version: 2,
-    invert: false,
-    area: {
-      bottomLeft: { x: -0.5, y: -0.5 },
-      topRight: { x: 0.5, y: 0.5 },
-      appearTime: [0, 0, 1],
-      disappearTime: [2, 0, 1],
-      activeIntervals: [{ startTime: [0, 0, 1], endTime: [2, 0, 1] }],
-    },
-  };
-}
-
 test("official and PEC exports skip sparse, null, undefined, and malformed-startTime note entries", () => {
   const sparse = new Array(5);
   sparse[0] = null;
@@ -477,63 +461,6 @@ test("official and PEC exports skip sparse, null, undefined, and malformed-start
     .filter((line) => /^n[1-4]\s/.test(line))
     .map((line) => line.trim().split(/\s+/));
   assert.deepEqual(noteLines, [["n1", "0", "2", "0", "1", "0"]]);
-});
-
-test("official and PEC exports ignore residual notes on valid v2 noise lines when computing duration", () => {
-  const chart = shortEventChart([createNote(1, 2, 0)]);
-
-  const noiseV2 = createLine("Noise V2");
-  noiseV2.eventLayers[0] = structuredClone(chart.judgeLineList[0].eventLayers[0]);
-  noiseV2._reduxNoiseLine = validNoisePayload();
-  noiseV2.notes = [createNote(1, 100, 0)];
-  chart.judgeLineList.push(noiseV2);
-
-  const officialResult = serializeOfficialChart(chart);
-  const official = JSON.parse(officialResult.text);
-  assert.equal(official.judgeLineList.length, 1);
-  assert.equal(
-    Math.max(...official.judgeLineList[0].judgeLineMoveEvents.map((event) => event.endTime)),
-    64,
-    "v2 noise-line residual note at beat 100 must not inflate official export duration beyond beat 2",
-  );
-
-  const pecResult = serializePecChart(chart);
-  const pecMoveEnds = pecResult.text
-    .split("\n")
-    .filter((line) => line.startsWith("cm 0 "))
-    .map((line) => Number(line.trim().split(/\s+/)[3]));
-  assert.equal(
-    Math.max(...pecMoveEnds),
-    3,
-    "v2 noise-line residual note at beat 100 must not inflate PEC export maxBeat beyond 2 + 1",
-  );
-
-  // Legacy v1 and malformed v2 noise lines remain standard exported lines.
-  const legacyChart = shortEventChart([createNote(1, 2, 0)]);
-  const legacyV1 = createLine("Legacy V1");
-  legacyV1.eventLayers[0] = structuredClone(legacyChart.judgeLineList[0].eventLayers[0]);
-  legacyV1._reduxNoiseLine = { version: 1 };
-  legacyV1.notes = [createNote(1, 6, 0)];
-  const badV2 = createLine("Malformed V2");
-  badV2.eventLayers[0] = structuredClone(legacyChart.judgeLineList[0].eventLayers[0]);
-  badV2._reduxNoiseLine = {
-    ...validNoisePayload(),
-    area: { ...validNoisePayload().area, bottomLeft: { x: -1, y: -1 } },
-  };
-  badV2.notes = [createNote(1, 8, 0)];
-  legacyChart.judgeLineList.push(legacyV1, badV2);
-
-  const legacyOfficial = JSON.parse(serializeOfficialChart(legacyChart).text);
-  assert.equal(legacyOfficial.judgeLineList.length, 3);
-  assert.equal(
-    Math.max(...legacyOfficial.judgeLineList[0].judgeLineMoveEvents.map((event) => event.endTime)),
-    256,
-  );
-  const legacyPecMoveEnds = serializePecChart(legacyChart)
-    .text.split("\n")
-    .filter((line) => line.startsWith("cm 0 "))
-    .map((line) => Number(line.trim().split(/\s+/)[3]));
-  assert.equal(Math.max(...legacyPecMoveEnds), 9);
 });
 
 test("official and PEC exports coerce padded note types consistently and reject prototype keys", () => {

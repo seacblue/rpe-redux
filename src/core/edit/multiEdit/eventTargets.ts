@@ -1,6 +1,5 @@
 /** Owns event-track value families and the batch-edit compatibility rules. */
 import { EVENT_TRACKS, EVENT_TYPES } from "../../global/chart/chartVocabulary.ts";
-import { NOISE_ACTIVE_EVENTS } from "../events/eventTracks.ts";
 
 /** The value shape shared by an event track's start and end endpoints. */
 export type EventValueFamily = "number" | "rgb" | "text" | "shader";
@@ -27,9 +26,9 @@ export type EventBatchField =
   | (typeof EVENT_NUMBER_FIELDS)[number]
   | (typeof EVENT_RGB_FIELDS)[number];
 
-/** Return the value family owned by one stored event track, or null when it is synthetic. */
+/** Return the value family owned by one stored event track, or null when it is unknown. */
 export function eventValueFamily(type: string): EventValueFamily | null {
-  if (!(EVENT_TRACKS as readonly string[]).includes(type) || type === NOISE_ACTIVE_EVENTS) {
+  if (!(EVENT_TRACKS as readonly string[]).includes(type)) {
     return null;
   }
   if (type === "colorEvents") {

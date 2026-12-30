@@ -1,10 +1,10 @@
 /**
  * Floating top toolbar for the noise area stage transform overlay.
  *
- * It lets the user switch the active target noise area, toggle snapping, choose
- * whether drags edit the current segment or insert a new keyframe, view or reset
- * the preview zoom, and exit transform mode. All state and actions are owned by
- * the enclosing stage overlay.
+ * It lets the user switch the active target noise area, choose whether drags edit
+ * the current segment or insert a new keyframe, view or reset the preview zoom,
+ * and exit transform mode. All state and actions are owned by the enclosing stage
+ * overlay.
  */
 import type { CSSProperties } from "react";
 import type { NoiseTransformCommitMode } from "../../../../../../core/edit/noise/noiseTransformSession.ts";
@@ -29,11 +29,9 @@ export interface NoiseTransformTargetOption {
 export interface NoiseTransformDockProps {
   readonly targets: readonly NoiseTransformTargetOption[];
   readonly activeKey: string;
-  readonly snapEnabled: boolean;
   readonly commitMode: NoiseTransformCommitMode;
   readonly zoomPercent: number;
   readonly onSelectTarget: (areaKey: string) => void;
-  readonly onToggleSnap: () => void;
   readonly onChangeCommitMode: (mode: NoiseTransformCommitMode) => void;
   readonly onResetView: () => void;
   readonly onExit: () => void;
@@ -43,11 +41,9 @@ export interface NoiseTransformDockProps {
 export function NoiseTransformDock({
   targets,
   activeKey,
-  snapEnabled,
   commitMode,
   zoomPercent,
   onSelectTarget,
-  onToggleSnap,
   onChangeCommitMode,
   onResetView,
   onExit,
@@ -82,18 +78,6 @@ export function NoiseTransformDock({
         </Select>
       </div>
       <span className="noise-transform-dock-divider" aria-hidden="true" />
-      <Button
-        className="noise-transform-dock-snap"
-        variant="outlined"
-        size="sm"
-        density="compact"
-        aria-pressed={snapEnabled}
-        title={t("editorPanels.noiseTransform.snapHint")}
-        onClick={onToggleSnap}
-      >
-        <Icon name="magnet" size={14} />
-        {t("editorPanels.noiseTransform.snap")}
-      </Button>
       <Segmented<NoiseTransformCommitMode>
         className="noise-transform-dock-mode"
         ariaLabel={t("editorPanels.noiseTransform.commitMode")}

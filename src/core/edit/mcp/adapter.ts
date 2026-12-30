@@ -9,6 +9,7 @@
  * mounted editor services without executing arbitrary code.
  */
 import type { ChartApi, ChartReadCollection, ChartReadFilterOptions } from "../chart/api.ts";
+import { captureAiTransactionPolicySnapshot } from "../aiEditingPolicy.ts";
 import type {
   ChangeResult,
   DocumentChangeCoordinator,
@@ -199,7 +200,8 @@ function isCollection(value: unknown): value is ChartReadCollection {
     value === "timing" ||
     value === "lines" ||
     value === "notes" ||
-    value === "events"
+    value === "events" ||
+    value === "blockAreas"
   );
 }
 
@@ -488,6 +490,15 @@ function failed(code: string, revisions: McpRevisions | null, message?: string, 
   return failure(code, revisions, message, details);
 }
 
+/** Allowed top-level fields for declarative MCP temporary script definitions. */
+const ALLOWED_TEMPORARY_SCRIPT_KEYS = new Set([
+  "id",
+  "label",
+  "description",
+  "parameters",
+  "steps",
+]);
+
 /** Builds the transport-neutral MCP adapter over a mounted editor. */
 export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
   /** Pending proposal owned by this mount; only one current preview per session. */
@@ -596,7 +607,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       return success(guide(), current);
     }
 
-    if (method === "schema.get") {
+    if (method === "schema.get" || method === "chart.schema") {
       const kind =
         isRecord(request.params) && typeof request.params.kind === "string"
           ? request.params.kind
@@ -749,27 +760,17 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!chart) {
         return failed("unavailable", current, "No editor chart runtime connected");
       }
-      const [metadata, lines, notes, events, timing, range, lineGroups, resources] =
-        await Promise.all([
-          chartApi.read("metadata"),
-          chartApi.read("lines", { projection: "summary" }),
-          chartApi.read("notes"),
-          chartApi.read("events"),
-          chartApi.read("timing"),
-          chartApi.range(),
-          chartApi.lineGroups(),
-          chartApi.resources(),
-        ]);
-      const failedRead = [
-        metadata,
-        lines,
-        notes,
-        events,
-        timing,
-        range,
-        lineGroups,
-        resources,
-      ].find((result) => !result.ok);
+      const [metadata, lines, range, lineGroups, resources, blockAreas] = await Promise.all([
+        chartApi.read("metadata"),
+        chartApi.read("lines", { projection: "summary" }),
+        chartApi.range(),
+        chartApi.lineGroups(),
+        chartApi.resources(),
+        chartApi.blockAreas(),
+      ]);
+      const failedRead = [metadata, lines, range, lineGroups, resources, blockAreas].find(
+        (result) => !result.ok,
+      );
       if (failedRead && !failedRead.ok) {
         return failed("unavailable", current, "Unable to read chart data", failedRead.error);
       }
@@ -780,6 +781,7 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
           lineGroups: lineGroups.ok ? lineGroups.value : [],
           lines: lines.ok ? lines.value : [],
           resources: resources.ok ? resources.value : [],
+          blockAreaCount: blockAreas.ok ? blockAreas.value.length : 0,
           revisions: current,
         }),
         current,
@@ -1276,6 +1278,10 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!key) {
         return failed("invalid_request", current, "A script key is required");
       }
+      const parsedOrigin = parseOrigin(params.origin);
+      if (!parsedOrigin.ok) {
+        return failed("invalid_request", current, "Script run origin must contain string fields");
+      }
       const values = isRecord(params.values) ? params.values : {};
       const snapshot = scriptRegistry.list().find((script) => script.id === key);
       if (!snapshot) {
@@ -1289,12 +1295,15 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
               readonly lines: number;
               readonly notes: number;
               readonly events: number;
+              readonly blockAreas?: number;
             };
           }
         | undefined;
       const result = await scriptRegistry.run(snapshot.id, values, {
         interactive: false,
         notifyOnError: false,
+        aiPolicy: captureAiTransactionPolicySnapshot(),
+        origin: mcpOrigin(parsedOrigin.value),
         onComplete: (value) => {
           summary = value;
         },
@@ -1323,11 +1332,26 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
       if (!hasDocument()) {
         return failed("unavailable", current, "No chart document is open");
       }
-      if (aiRoomBlocked()) {
-        return failed("disabled", current, AI_ROOM_BLOCKED_MESSAGE);
+      const registerGate = requireProposal(current);
+      if (registerGate) {
+        return registerGate;
       }
-      const params = isRecord(request.params) ? request.params : {};
-      const definition = isRecord(params.definition) ? params.definition : null;
+      if (!isRecord(request.params)) {
+        return failed(
+          "invalid_request",
+          current,
+          "Temporary scripts require label and declarative steps; program and run are not accepted",
+        );
+      }
+      const unknownParam = Object.keys(request.params).find((key) => key !== "definition");
+      if (unknownParam) {
+        return failed(
+          "invalid_request",
+          current,
+          `Unknown scripts.registerTemporary parameter: ${unknownParam}`,
+        );
+      }
+      const definition = isRecord(request.params.definition) ? request.params.definition : null;
       if (
         !definition ||
         "program" in definition ||
@@ -1339,6 +1363,16 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
           "invalid_request",
           current,
           "Temporary scripts require label and declarative steps; program and run are not accepted",
+        );
+      }
+      const unknownDefinitionKey = Object.keys(definition).find(
+        (key) => !ALLOWED_TEMPORARY_SCRIPT_KEYS.has(key),
+      );
+      if (unknownDefinitionKey) {
+        return failed(
+          "invalid_request",
+          current,
+          `Unknown temporary script definition field: ${unknownDefinitionKey}`,
         );
       }
       try {
@@ -1358,7 +1392,29 @@ export function createMcpAdapter(options: McpAdapterOptions): McpAdapter {
     }
 
     if (method === "scripts.clearTemporary") {
+      if (request.params !== undefined && !isRecord(request.params)) {
+        return failed(
+          "invalid_request",
+          current,
+          "scripts.clearTemporary params must be an object",
+        );
+      }
       const params = isRecord(request.params) ? request.params : {};
+      const unknownParam = Object.keys(params).find((key) => key !== "key");
+      if (unknownParam) {
+        return failed(
+          "invalid_request",
+          current,
+          `Unknown scripts.clearTemporary parameter: ${unknownParam}`,
+        );
+      }
+      if (params.key !== undefined && (typeof params.key !== "string" || !params.key.trim())) {
+        return failed(
+          "invalid_request",
+          current,
+          "Temporary script key must be a non-empty string",
+        );
+      }
       const selector = typeof params.key === "string" ? params.key : undefined;
       return success(
         Object.freeze({ cleared: clearTemporaryScripts(selector), revisions: current }),

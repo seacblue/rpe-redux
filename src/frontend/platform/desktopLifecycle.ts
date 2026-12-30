@@ -8,7 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { TauriDocumentStore } from "../../core/platform/desktop/documentStore.ts";
-import { FILE_DRAG_EVENT } from "../../core/shell/shellEventNames.ts";
+import { FILE_DRAG_EVENT, type FileDragEventDetail } from "../../core/shell/shellEventNames.ts";
 import { requestActiveModalClose } from "../../design/components/modal/Modal.tsx";
 import { bindWindowTitle } from "../chrome/topbar/windowControls/windowTitle.ts";
 
@@ -123,16 +123,46 @@ export function bindDesktopLifecycle(bindings: DesktopLifecycleBindings): void {
           await window.destroy();
         }),
       );
+      // Tauri reports drag positions in physical pixels. Cache the current
+      // scale factor so every surface receives CSS-space coordinates for hit tests.
+      let dragScaleFactor = globalThis.devicePixelRatio || 1;
+      try {
+        dragScaleFactor = await window.scaleFactor();
+      } catch {
+        // The browser's devicePixelRatio is a sufficient first-frame fallback.
+      }
+      bindings.addCleanup(
+        await window.onScaleChanged((event) => {
+          dragScaleFactor = event.payload.scaleFactor;
+        }),
+      );
       bindings.addCleanup(
         await listen("redux-open-files", (event) => bindings.openPaths(event.payload as string[])),
       );
       bindings.addCleanup(
         await window.onDragDropEvent((event) => {
-          globalThis.window.dispatchEvent(
-            new CustomEvent(FILE_DRAG_EVENT, { detail: event.payload.type }),
-          );
-          if (event.payload.type === "drop") {
-            void bindings.dropPaths(event.payload.paths);
+          const payload = event.payload;
+          const paths = payload.type === "enter" || payload.type === "drop" ? payload.paths : [];
+          const position =
+            payload.type === "enter" || payload.type === "over" || payload.type === "drop"
+              ? payload.position
+              : undefined;
+          const detail: FileDragEventDetail = {
+            type: payload.type,
+            paths,
+            ...(position
+              ? {
+                  position: {
+                    x: position.x / dragScaleFactor,
+                    y: position.y / dragScaleFactor,
+                  },
+                }
+              : {}),
+            handled: false,
+          };
+          globalThis.window.dispatchEvent(new CustomEvent(FILE_DRAG_EVENT, { detail }));
+          if (payload.type === "drop" && !detail.handled) {
+            void bindings.dropPaths([...paths]).catch(bindings.reportError);
           }
         }),
       );

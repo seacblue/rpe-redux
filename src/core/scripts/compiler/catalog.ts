@@ -75,6 +75,7 @@ export const CHART_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
   readOnly("markers", arrayOf(objectType("marker"))),
   readOnly("effects", arrayOf(objectType("shaderEffect"))),
   readOnly("shaderEvents", arrayOf(objectType("shaderEffect"))),
+  readOnly("blockAreas", arrayOf(objectType("blockArea"))),
   readOnly("division", NUMBER),
 ]);
 
@@ -112,6 +113,29 @@ export const SHADER_EFFECT_PROPERTIES: readonly PropertyEntry[] = Object.freeze(
   readOnly("endTime", BEAT),
   readOnly("global", BOOLEAN),
   readOnly("order", NUMBER),
+]);
+
+/** Read-only projection of one native noise area (`chart.blockAreaList`). */
+export const BLOCK_AREA_PROPERTIES: readonly PropertyEntry[] = Object.freeze([
+  readOnly("id", STRING),
+  readOnly("index", NUMBER),
+  readOnly("Name", STRING),
+  readOnly("name", STRING),
+  readOnly("color", STRING),
+  readOnly("isInvert", BOOLEAN),
+  readOnly("appearTime", BEAT),
+  readOnly("disappearTime", BEAT),
+  readOnly("left", NUMBER),
+  readOnly("right", NUMBER),
+  readOnly("bottom", NUMBER),
+  readOnly("top", NUMBER),
+  readOnly("centerX", NUMBER),
+  readOnly("centerY", NUMBER),
+  readOnly("width", NUMBER),
+  readOnly("height", NUMBER),
+  readOnly("isUnitSize", BOOLEAN),
+  readOnly("intervalCount", NUMBER),
+  readOnly("eventCount", NUMBER),
 ]);
 
 /**
@@ -250,6 +274,7 @@ export const OBJECT_PROPERTIES: ReadonlyMap<string, readonly PropertyEntry[]> = 
   ["controlPoint", CONTROL_POINT_PROPERTIES],
   ["marker", MARKER_PROPERTIES],
   ["shaderEffect", SHADER_EFFECT_PROPERTIES],
+  ["blockArea", BLOCK_AREA_PROPERTIES],
 ]);
 
 /** Object names whose properties are closed; a missing name is an error. */
@@ -264,6 +289,7 @@ export const CLOSED_OBJECT_NAMES: ReadonlySet<string> = new Set([
   "controlPoint",
   "marker",
   "shaderEffect",
+  "blockArea",
 ]);
 
 const overload = (params: readonly Type[], returns: Type): MethodOverload =>
@@ -299,6 +325,7 @@ export const METHOD_TABLE: ReadonlyMap<
         "controlPoint",
         "marker",
         "shaderEffect",
+        "blockArea",
         "array",
         "string",
         "number",
@@ -428,6 +455,7 @@ export type ReceiverKey =
   | "controlPoint"
   | "marker"
   | "shaderEffect"
+  | "blockArea"
   | "array"
   | "string"
   | "number"

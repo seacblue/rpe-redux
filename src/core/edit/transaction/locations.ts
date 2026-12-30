@@ -24,6 +24,7 @@ import {
   type MutableEventLayer,
 } from "../../global/chart/chart.ts";
 import { isChartObjectId, type ChartObjectId } from "../../global/chart/identity.ts";
+import { setOwnProperty } from "../../utils/safeProperty.ts";
 import { BLOCK_AREA_EVENT_TRACKS } from "../../global/chart/noise/blockArea.ts";
 import { isRecord } from "../../utils/guards.ts";
 
@@ -782,7 +783,7 @@ export function setLineNotesRef(chart: Chart, lineIndex: number, notes: JudgeLin
   if (lookup.notes !== notes) {
     inheritObjectIdView(lookup.notes, notes);
   }
-  lookup.notes = notes;
+  setOwnProperty(lookup, "notes", notes);
 }
 
 /** Records a newly inserted note in the cached index when one already exists. */

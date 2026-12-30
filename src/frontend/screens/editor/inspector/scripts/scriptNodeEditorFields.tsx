@@ -343,6 +343,7 @@ export function NoticeEditor({
       { key: "chart.lines.count()", text: "{chart.lines.count()}" },
       { key: "chart.bpmList.count()", text: "{chart.bpmList.count()}" },
       { key: "chart.markers.count()", text: "{chart.markers.count()}" },
+      { key: "chart.blockAreas.count()", text: "{chart.blockAreas.count()}" },
     ],
   });
   referenceGroups.push({

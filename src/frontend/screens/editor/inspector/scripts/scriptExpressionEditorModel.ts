@@ -65,6 +65,14 @@ export type ExpressionPathPart =
   | "line"
   | "global"
   | "order"
+  | "readyFlash"
+  | "readyFlashBeats"
+  | "replace"
+  | "track"
+  | "mode"
+  | "startValue"
+  | "endValue"
+  | "easingType"
   | `fields:${number}`
   | `item:${number}`;
 

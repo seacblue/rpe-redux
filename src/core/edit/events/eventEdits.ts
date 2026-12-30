@@ -20,7 +20,6 @@ import {
   eventKey,
   eventList,
   eventListAt,
-  NOISE_ACTIVE_EVENTS,
   parseEventKey,
   synchronizeXYEventTimes,
   type EventTimeChange,
@@ -120,7 +119,7 @@ export function commitEventLists(
   const beforeSelection = session.selectionState();
   const chart = chartWithEventLists(session.chart, session.lineIndex, session.eventLayer, updates);
   for (const [type, events] of updates) {
-    if (type === NOISE_ACTIVE_EVENTS || !isEventTrack(type)) {
+    if (!isEventTrack(type)) {
       continue;
     }
     assertEventTrackStructure(events, type, `judgeLineList[${session.lineIndex}].${type}`);
@@ -206,7 +205,7 @@ export function commitEventListsByLine(
   const beforeSelection = session.selectionState();
   for (const [lineIndex, updates] of touched) {
     for (const [type, events] of updates) {
-      if (type === NOISE_ACTIVE_EVENTS || !isEventTrack(type)) {
+      if (!isEventTrack(type)) {
         continue;
       }
       assertEventTrackStructure(events, type, `judgeLineList[${lineIndex}].${type}`);

@@ -101,7 +101,6 @@ export type ScriptWorkbenchCanvasProps = {
   readonly editorPosition: EmbeddedEditorPosition | null;
   readonly editorDragging: boolean;
   readonly editorClosing: boolean;
-  readonly actionHost?: HTMLElement | null;
   readonly paletteOpen: boolean;
   readonly activeTargets: readonly InsertionTarget[];
   readonly selectedTarget: InsertionTarget;
@@ -167,7 +166,6 @@ export function ScriptWorkbenchCanvas({
   editorPosition,
   editorDragging,
   editorClosing,
-  actionHost,
   paletteOpen,
   activeTargets,
   selectedTarget,
@@ -702,7 +700,6 @@ export function ScriptWorkbenchCanvas({
         readOnly={readOnly}
         macroRecording={macroRecording}
         onStartMacroRecording={onStartMacroRecording}
-        actionHost={actionHost}
         onChooseNode={onChooseNode}
         onStartPaletteDrag={onStartPaletteDrag}
         onCreateParameter={

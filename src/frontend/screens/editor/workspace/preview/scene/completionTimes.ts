@@ -5,8 +5,7 @@
  * the tempo source. Edits usually replace one line, so caching per line avoids
  * filtering, mapping, and sorting every note in the chart on each commit.
  */
-import type { JudgeLine, JudgeLineNote } from "../../../../../../core/global/chart/chart.ts";
-import { isNoiseLine } from "../../../../../../core/global/chart/noise/noiseLineSettings.ts";
+import type { JudgeLineNote } from "../../../../../../core/global/chart/chart.ts";
 import { noteIsFake } from "../../../../../../core/global/chart/optionalFeatures.ts";
 import type { NoteEntry } from "../../../../../../core/global/chart/runtime/scene.ts";
 import type { TempoSource } from "../../../../../../core/global/chart/timing/events.ts";
@@ -115,7 +114,6 @@ export function mergeCompletionTimes(parts: readonly (readonly number[])[]): num
 export interface CompletionTimesLineRuntime {
   readonly notes: readonly NoteEntry[];
   readonly notesRevision?: number;
-  readonly line?: JudgeLine;
 }
 
 /** Per-line completion-time cache, rebuilt only for lines whose compiled notes changed. */
@@ -125,7 +123,6 @@ export class CompletionTimesCache {
   private sources: Array<readonly JudgeLineNote[] | undefined> = [];
   private hasRuntime: boolean[] = [];
   private noteRevisions: Array<number | undefined> = [];
-  private noiseFlags: boolean[] = [];
   private lineTimes: number[][] = [];
   private merged: number[] = [];
   private hasMerged = false;
@@ -141,7 +138,6 @@ export class CompletionTimesCache {
       this.sources.length = 0;
       this.hasRuntime.length = 0;
       this.noteRevisions.length = 0;
-      this.noiseFlags.length = 0;
       this.lineTimes.length = 0;
       this.merged = [];
       this.hasMerged = false;
@@ -154,7 +150,6 @@ export class CompletionTimesCache {
       this.sources.length = nextLength;
       this.hasRuntime.length = nextLength;
       this.noteRevisions.length = nextLength;
-      this.noiseFlags.length = nextLength;
       this.lineTimes.length = nextLength;
     }
     for (let index = 0; index < nextLength; index += 1) {
@@ -165,8 +160,6 @@ export class CompletionTimesCache {
       const nextRevision = runtime?.notesRevision;
       const prevRevision = this.noteRevisions[index];
       const hasRevision = nextRevision !== undefined || prevRevision !== undefined;
-      const nextNoise = runtime?.line !== undefined ? isNoiseLine(runtime.line) : false;
-      const prevNoise = this.noiseFlags[index] === true;
       // Track compiled-line revisions when present (catching runtime swaps and
       // in-place `extendNotes`), falling back to note-array identity for minimal
       // runtimes without a revision so unchanged lines are never walked again.
@@ -175,19 +168,15 @@ export class CompletionTimesCache {
         index >= previousLength ||
         !this.lineTimes[index] ||
         prevHasRuntime !== nextHasRuntime ||
-        prevNoise !== nextNoise ||
         (nextHasRuntime &&
-          !nextNoise &&
           (hasRevision ? prevRevision !== nextRevision : this.sources[index] !== source));
       if (slotChanged) {
-        this.lineTimes[index] =
-          runtime && !nextNoise ? completionTimesForEntries(runtime.notes) : [];
+        this.lineTimes[index] = runtime ? completionTimesForEntries(runtime.notes) : [];
         changed = true;
       }
       this.sources[index] = source;
       this.hasRuntime[index] = nextHasRuntime;
       this.noteRevisions[index] = nextRevision;
-      this.noiseFlags[index] = nextNoise;
     }
     if (!changed && this.hasMerged) {
       return this.merged;
@@ -203,7 +192,6 @@ export class CompletionTimesCache {
     this.sources = [];
     this.hasRuntime = [];
     this.noteRevisions = [];
-    this.noiseFlags = [];
     this.lineTimes = [];
     this.merged = [];
     this.hasMerged = false;

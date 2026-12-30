@@ -17,9 +17,7 @@ import {
 } from "../../../canvas/canvas2d.ts";
 import { CANVAS_FONT_FAMILY, canvasFont, canvasTypePx } from "../../../canvas/text.ts";
 import { fitNumericText } from "../../../canvas/numericText.ts";
-import { extendedLabels, noiseTrackLabels, trackLabels } from "../drawing/canvas.ts";
-import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
-import { NOISE_ACTIVE_EVENTS } from "../../../../../../core/edit/events/eventTracks.ts";
+import { extendedLabels, trackLabels } from "../drawing/canvas.ts";
 import { BACKGROUND_GRID, gridBatchKey, strokeVerticalGrid } from "../drawing/gridDrawing.ts";
 import { eventLayerOf, isHookedEvent } from "../../../../../../core/edit/timeline/model.ts";
 import { eventColumnBoundary } from "../../../../../../core/edit/timeline/timelineCoordinates.ts";
@@ -601,14 +599,7 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
   }
   const layer: TimelineEventLayer = this.gestures.extended
     ? { ...session.line?.extended, paintEvents: eventList(session, "paintEvents") }
-    : noiseLineSettings(session.line)
-      ? {
-          ...eventLayerOf(session.line?.eventLayers?.[this.gestures.layer]),
-          scaleXEvents: eventList(session, "scaleXEvents"),
-          scaleYEvents: eventList(session, "scaleYEvents"),
-          [NOISE_ACTIVE_EVENTS]: eventList(session, NOISE_ACTIVE_EVENTS),
-        }
-      : eventLayerOf(session.line?.eventLayers?.[this.gestures.layer]);
+    : eventLayerOf(session.line?.eventLayers?.[this.gestures.layer]);
   const indexKey = `${session.lineIndex}:${this.gestures.extended}:${this.gestures.layer}`;
   // Resolve the display columns once. The getter also reads visibility settings
   // and allocates the track list, so calling it from loop bounds multiplies work
@@ -617,8 +608,7 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
   drawClipboardGhostEvents.call(this, context, width, height);
   const eventTypeCount = eventTypes.length;
   const cached = this.cache.events(session.chart, indexKey, eventTypes, layer);
-  const labels = noiseLineSettings(session.line) ? noiseTrackLabels() : trackLabels();
-  const headerLabels = this.gestures.extended ? extendedLabels() : labels;
+  const headerLabels = this.gestures.extended ? extendedLabels() : trackLabels();
   const eventInset = this.viewport.eventInset(width);
   const eventBeatRange = eventBeatRangeForTypes(this.viewport, height, eventTypes);
   for (let channel = 1; channel < eventTypeCount; channel++) {
@@ -784,7 +774,7 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
     const valueThreshold = this.appearance.eventValueThreshold ?? 30;
     const valueFontSize = this.appearance.eventValueFontSize ?? canvasTypePx("body");
     const valueFont = `${valueFontSize}px ${CANVAS_FONT_FAMILY}`;
-    if (type !== NOISE_ACTIVE_EVENTS && channelWidth >= valueThreshold) {
+    if (channelWidth >= valueThreshold) {
       const valueGroups = labelGroupsFromEntries(
         visibleEntries,
         ranges,
@@ -848,7 +838,7 @@ export function drawEvents(this: TimelineEventDrawingReceiver, playBeat: number)
         }
       }
     }
-    if (type !== NOISE_ACTIVE_EVENTS) {
+    {
       // The selected chip exists to keep the edited event visible when the
       // ordinary label budget hides its group. When that group is already
       // labelled, a second chip would print another set of numbers over the
@@ -966,18 +956,7 @@ export function drawMultiLineEvents(
           ...(session.chart.judgeLineList?.[lineIndex]?.extended ?? {}),
           paintEvents: eventListAt(session, lineIndex, "paintEvents"),
         }
-      : noiseLineSettings(session.chart.judgeLineList?.[lineIndex])
-        ? {
-            ...eventLayerOf(
-              session.chart.judgeLineList?.[lineIndex]?.eventLayers?.[this.gestures.layer],
-            ),
-            scaleXEvents: eventListAt(session, lineIndex, "scaleXEvents"),
-            scaleYEvents: eventListAt(session, lineIndex, "scaleYEvents"),
-            [NOISE_ACTIVE_EVENTS]: eventListAt(session, lineIndex, NOISE_ACTIVE_EVENTS),
-          }
-        : eventLayerOf(
-            session.chart.judgeLineList?.[lineIndex]?.eventLayers?.[this.gestures.layer],
-          );
+      : eventLayerOf(session.chart.judgeLineList?.[lineIndex]?.eventLayers?.[this.gestures.layer]);
     eventTypes.forEach((type, channel) => {
       resetChannelScratch(scratch);
       context.globalAlpha = lineOpacity;
@@ -1052,7 +1031,7 @@ export function drawMultiLineEvents(
         if (highlightSelection) {
           scratch.selectedRectangles.push(projected);
         }
-        if (selected && type !== "paintEvents" && type !== NOISE_ACTIVE_EVENTS) {
+        if (selected && type !== "paintEvents") {
           scratch.selectedValues.push({
             start: event.start,
             end: event.end,
@@ -1130,7 +1109,7 @@ export function drawMultiLineEvents(
               : channelWidth >= valueThreshold
                 ? Math.min(baseValueFontSize, 8)
                 : 0;
-      if (type !== "paintEvents" && type !== NOISE_ACTIVE_EVENTS && valueFontSize > 0) {
+      if (type !== "paintEvents" && valueFontSize > 0) {
         const valueGroups = labelGroupsFromEntries(
           visibleEntries,
           ranges,
@@ -1200,7 +1179,7 @@ export function drawMultiLineEvents(
           }
         }
       }
-      if (type !== "paintEvents" && type !== NOISE_ACTIVE_EVENTS) {
+      if (type !== "paintEvents") {
         const chips = scratch.selectedChips;
         chips.length = 0;
         for (const value of scratch.selectedValues) {

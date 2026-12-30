@@ -1,27 +1,43 @@
 /**
  * Applies the curve trajectory preview's render filter to the live preview.
  *
- * The filter is two fields on the preview renderer, but assigning them from React
- * is not a data mutation: they are draw options that must be set and cleared
- * around a mode. Keeping them in one function gives that ownership a home.
+ * Supports both judge-line isolation (`soloLine` + `focusLine`) and native
+ * noise-area isolation (`soloNoiseIndices`) without miscolouring unrelated
+ * judge lines or letting `soloLine` hide noise rendering.
  */
 import type { Preview } from "../workspace/preview/scene/preview.ts";
+import type { NoiseSoloIndices } from "../workspace/preview/render/noiseAreaRenderer.ts";
 
 /** Highlight colour for the edited judge line. */
 const CURVE_FOCUS_COLOR = [255, 64, 64] as const;
 
-/** Renderer line filters for one curve session. */
+/** Sentinel hiding every judge line when isolating native noise areas only. */
+const HIDE_ALL_JUDGE_LINES = -1;
+
+/** Renderer line and noise filters for one curve session. */
 export interface CurvePreviewLineTargets {
-  soloLine: number | null;
-  focusLine: number | null;
+  readonly soloLine: number | null;
+  readonly focusLine: number | null;
+  readonly soloNoiseIndices?: NoiseSoloIndices;
 }
 
-/** Resolve the solo/focus filters from the current line and the two toggles. */
+/** Resolve solo/focus filters from the active curve target and isolation toggle. */
 export function curvePreviewLineTargets(options: {
-  active: boolean;
-  previewLineOnly: boolean;
-  lineIndex: number;
+  readonly active: boolean;
+  readonly previewLineOnly: boolean;
+  readonly lineIndex: number;
+  readonly noiseIndices?: readonly number[] | null;
 }): CurvePreviewLineTargets {
+  if (options.noiseIndices && options.noiseIndices.length > 0) {
+    if (!options.active) {
+      return { soloLine: null, focusLine: null, soloNoiseIndices: null };
+    }
+    return {
+      soloLine: options.previewLineOnly ? HIDE_ALL_JUDGE_LINES : null,
+      focusLine: null,
+      soloNoiseIndices: options.previewLineOnly ? new Set(options.noiseIndices) : null,
+    };
+  }
   return {
     soloLine: options.active && options.previewLineOnly ? options.lineIndex : null,
     focusLine: options.active ? options.lineIndex : null,
@@ -29,17 +45,20 @@ export function curvePreviewLineTargets(options: {
 }
 
 /**
- * Show only `soloLine` and the notes attached to it, and paint `focusLine` red.
- *
- * `null` restores the whole chart. Frame invalidation makes the change visible
- * before the next playback frame.
+ * Apply judge-line and noise-area isolation filters to `preview` and request
+ * an immediate frame repaint.
  */
 export function applyCurvePreviewLine(
   preview: Preview,
-  options: { soloLine: number | null; focusLine: number | null },
+  options: {
+    readonly soloLine: number | null;
+    readonly focusLine: number | null;
+    readonly soloNoiseIndices?: NoiseSoloIndices;
+  },
 ): void {
   preview.soloLine = options.soloLine;
   preview.focusLine = options.focusLine;
+  preview.soloNoiseIndices = options.soloNoiseIndices ?? null;
   if (options.focusLine !== null) {
     preview.focusLineColor = CURVE_FOCUS_COLOR;
   }

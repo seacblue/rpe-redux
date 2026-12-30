@@ -1,10 +1,10 @@
 /**
  * The chart shape written into JSON document saves and PEZ exports.
  *
- * The projection preserves the chart's declared RPE layout version, projects
- * editor-only noise settings to `blockAreaList`, and fills the package identity
- * plus the line, note and event defaults native RPE always writes. Runtime-only
- * object ids and Redux metadata are removed from the returned export projection.
+ * The projection preserves the chart's declared RPE layout version, keeps
+ * native `blockAreaList` noise areas, and fills the package identity plus the
+ * line, note and event defaults native RPE always writes. Runtime-only object
+ * ids and Redux metadata are removed from the returned export projection.
  */
 import { BUILD_APP_VERSION } from "../../platform/buildInfo.ts";
 import { isRecord } from "../../utils/guards.ts";
@@ -25,7 +25,6 @@ import {
 import { CONTROL_TRACKS, type ControlTrackField } from "./chartTracks.ts";
 import { NOTE_ABOVE } from "./noteDirection.ts";
 import { BLOCK_AREA_EVENT_TRACKS, type BlockArea, type BlockAreaEvent } from "./noise/blockArea.ts";
-import { projectNoiseLinesForExport } from "./noise/noiseLine.ts";
 
 /** Range for the 16-digit numeric package ids native RPE uses. */
 const PACKAGE_ID_MODULUS = 10_000_000_000_000_000n;
@@ -337,7 +336,7 @@ function stripBlockAreaForExport(area: BlockArea): BlockArea {
  * and is not stored; a chart that already carries `META.id` keeps it.
  */
 function projectChartForExportCore(chart: Chart, chartName = ""): Chart {
-  const projected = projectNoiseLinesForExport(chart);
+  const projected = chart;
   const declared = projected.META.RPEVersion;
   const declaredId = declaredChartId(projected);
   const id = declaredId ?? generatedChartId(projected, chartName);

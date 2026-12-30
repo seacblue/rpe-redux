@@ -8,35 +8,8 @@ export default {
   "editorPanels.linePanel.typeTextureHint":
     "Storyboard texture line; notes, mask, speed, and noise do not apply.",
   "editorPanels.linePanel.typeTextureRestore": "Make it a judge line",
-  "editorPanels.linePanel.typeNoiseHint":
-    "Noise lines use transform, size, and active-range events; other note, speed, texture, and mask settings do not apply.",
   "editorPanels.linePanel.typeUiHint":
     "UI lines use transform, scale, opacity, and colour events; notes, speed, texture, mask, and noise do not apply.",
-  "editorPanels.linePanel.noise": "Noise area",
-  "editorPanels.linePanel.noiseActive": "Active range",
-  "editorPanels.linePanel.noiseActiveHint": "The noise area is active inside this time range.",
-  "editorPanels.linePanel.noiseActiveInvalid":
-    "Noise active ranges need a valid start and end beat.",
-  "editorPanels.linePanel.noiseInvert": "Inverted noise area",
-  "editorPanels.linePanel.noiseChange": "Change noise mode",
-  "editorPanels.linePanel.noiseConflictTitle": "Clear incompatible content?",
-  "editorPanels.linePanel.noiseConflictDescription":
-    "This line contains {notes} notes, {alphaEvents} opacity events and {speedEvents} speed events. Enabling noise requires clearing them.",
-  "editorPanels.linePanel.noiseConflictTexture":
-    "It also uses {textures} custom texture(s), which the noise area cannot display; enabling noise clears them.",
-  "editorPanels.linePanel.noiseClear": "Clear",
-  "editorPanels.linePanel.noiseCancel": "Cancel",
-  "editorPanels.linePanel.noiseChanged": "The chart or selected line changed. Please try again.",
-  "editorPanels.linePanel.noiseUnsupported":
-    "Complex transforms are exported as sampled events and may have small visual differences.",
-  "editorPanels.linePanel.noiseReadyFlash": "Ready flash (s)",
-  "editorPanels.linePanel.noiseReadyFlashInvalid": "Ready flash must be a non-negative number.",
-  "editorPanels.linePanel.convertNoiseLine": "Convert to standard noise area",
-  "editorPanels.linePanel.convertNoiseLineHint":
-    "Move this legacy noise line into blockAreaList as a first-class noise area (undoable).",
-  "editorPanels.linePanel.convertNoiseLineDone":
-    "Converted legacy noise line into a standard noise area.",
-  "editorPanels.linePanel.convertNoiseLineFailed": "Could not convert this noise line: {reason}",
   "editorPanels.scripts.title": "Scripts",
   "editorPanels.scripts.emptyTitle": "No scripts yet",
   "editorPanels.scripts.empty":
@@ -255,6 +228,8 @@ export default {
   "editorPanels.metadata.notSelected": "Not selected",
   "editorPanels.metadata.selectBackground": "Choose a background image",
   "editorPanels.metadata.selectAudio": "Choose an audio track",
+  "editorPanels.metadata.drop.background": "Release to replace the background",
+  "editorPanels.metadata.drop.audio": "Release to replace the audio track",
   "editorPanels.newChart.unavailable":
     "The editor is no longer available. Reopen the creation dialog.",
   "editorPanels.inspector.form.bpm.title": "BPM list",
@@ -513,7 +488,7 @@ export default {
   "editorPanels.linePanel.invalidZOrder": "Invalid zOrder or BPM multiplier",
   "editorPanels.linePanel.invalidAnchor": "The anchor must be two finite numbers",
   "editorPanels.linePanel.applyLabel": "Update the judgement line properties",
-  "editorPanels.linePanel.title": "Judgement lines",
+  "editorPanels.linePanel.title": "Chart structure",
   "editorPanels.linePanel.count": "{count} lines",
   "editorPanels.linePanel.noteCount": "{count} notes",
   "editorPanels.linePanel.collapseGroup": "Collapse {name}",
@@ -578,12 +553,6 @@ export default {
   "editorPanels.linePanel.batchUnsupported":
     "This property cannot be edited across multiple lines.",
   "editorPanels.linePanel.batchApplyLabel": "Update selected judgement lines",
-  "editorPanels.linePanel.batchTypeStandardConfirmTitle": "Reset the selected lines' purposes?",
-  "editorPanels.linePanel.batchTypeStandardConfirmDescription":
-    "This resets the texture of {textures} line(s), clears the UI binding of {uiBindings} line(s), and turns {noiseSettings} noise line(s) back into standard judge lines.",
-  "editorPanels.linePanel.batchTypeNoiseConfirmTitle": "Clear incompatible content?",
-  "editorPanels.linePanel.batchTypeNoiseConfirmDescription":
-    "The selected lines contain {notes} notes, {alphaEvents} opacity events, {speedEvents} speed events, and {textures} custom texture(s). Switching them to noise requires clearing that content.",
   "editorPanels.linePanel.textureChangeBatch": "Change {count} judgement line textures",
   "editorPanels.linePanel.addLine": "Add line",
   "editorPanels.linePanel.addLineHint": "Hold to add several",
@@ -594,6 +563,16 @@ export default {
   "editorPanels.linePanel.addLinesCount": "Line count",
   "editorPanels.linePanel.addLinesInvalid": "Enter a whole number between 1 and 100.",
   "editorPanels.linePanel.addLinesLabel": "Add judgement lines",
+  "editorPanels.linePanel.addMenu": "Add…",
+  "editorPanels.linePanel.addMenuHint": "Add a judgement line, noise area, or group",
+  "editorPanels.linePanel.addLineMenu": "Add judgement lines…",
+  "editorPanels.linePanel.addNoiseMenu": "Add noise areas…",
+  "editorPanels.linePanel.addGroupMenu": "Add group",
+  "editorPanels.linePanel.addLineCountMenu": "Choose the number of judgement lines…",
+  "editorPanels.linePanel.addNoiseCountMenu": "Choose the number of noise areas…",
+  "editorPanels.linePanel.addNoiseAreasTitle": "Add noise areas",
+  "editorPanels.linePanel.addNoiseAreasDescription": "How many noise areas should be added?",
+  "editorPanels.linePanel.addNoiseAreasCount": "Noise-area count",
   "editorPanels.linePanel.moveLineToGroup": "Drag {name} to another group",
   "editorPanels.linePanel.moveLineToGroupLabel": "Change judgement line group",
   "editorPanels.linePanel.moveGroupLabel": "Reorder judgement line groups",
@@ -839,8 +818,6 @@ export default {
   "editorPanels.trajectory.overlayLabel": "Trajectory preview, L{index}",
 
   "editorPanels.curvePreview.title": "Curve trajectory generation",
-  "editorPanels.curvePreview.hint":
-    "Drag a shape onto the preview, then drag its nodes or handles.",
   "editorPanels.curvePreview.editMode": "Editing",
   "editorPanels.curvePreview.cutDensity": "Cut density",
   "editorPanels.curvePreview.cutInvalid": "Cut density must be an integer from 1 to 16.",
@@ -856,8 +833,6 @@ export default {
   "editorPanels.curvePreview.equationPath": "Equation curve",
   "editorPanels.curvePreview.equation.tStart": "t start",
   "editorPanels.curvePreview.equation.tEnd": "t end",
-  "editorPanels.curvePreview.equationHint":
-    "x(t) and y(t) are sampled live into the equation path. Invalid expressions keep the last valid path visible but block generation until they are fixed.",
   "editorPanels.curvePreview.equationInvalid":
     "The equation is invalid. The preview keeps the last valid path; fix the expressions before generating.",
   "editorPanels.curvePreview.equationModal.open": "Open this equation editor",
@@ -884,19 +859,6 @@ export default {
   "editorPanels.curvePreview.tool.connect": "Connect",
   "editorPanels.curvePreview.tool.subdivide": "Subdivide",
   "editorPanels.curvePreview.tool.reverse": "Reverse",
-  "editorPanels.curvePreview.hint.pencil":
-    "Draw a stroke; it will be fitted to editable Bezier nodes.",
-  "editorPanels.curvePreview.hint.line":
-    "Drag from the start point to the end point to create a straight line.",
-  "editorPanels.curvePreview.hint.polyline":
-    "Click points in order; double-click to finish the polyline.",
-  "editorPanels.curvePreview.hint.curve":
-    "Click points in order; double-click to finish the smooth curve.",
-  "editorPanels.curvePreview.hint.select":
-    "Drag a shape to move it, the dot above it to rotate it, or a node/handle to reshape it. Ctrl+Z undoes the last edit.",
-  "editorPanels.curvePreview.hint.connect":
-    "Click the first shape, then the second; the tail joins the head.",
-  "editorPanels.curvePreview.hint.subdivide": "Click a path segment to split it between two nodes.",
   "editorPanels.curvePreview.linePath": "Line",
   "editorPanels.curvePreview.polylinePath": "Polyline",
   "editorPanels.curvePreview.curvePath": "Curve",
@@ -954,6 +916,40 @@ export default {
   "editorPanels.curvePreview.authoring.error.layer": "This event layer is not available.",
   "editorPanels.curvePreview.authoring.error.line": "Select a judge line first.",
   "editorPanels.curvePreview.authoring.error.readonly": "This chart is read-only.",
+  "editorPanels.curvePreview.target.label": "Target",
+  "editorPanels.curvePreview.target.noiseSummary": "{count} noise areas · X / Y",
+  "editorPanels.curvePreview.target.noiseSingleSummary": "{label} · X / Y",
+  "editorPanels.curvePreview.target.invalid": "Enter a valid target, e.g. 0, #0, #1-3, #all.",
+  "editorPanels.curvePreview.target.mixed": "Choose either a judge line or noise areas, not both.",
+  "editorPanels.curvePreview.target.noNoise": "This chart has no noise areas yet.",
+  "editorPanels.curvePreview.target.outOfRange": "Target index is out of range.",
+  "editorPanels.curvePreview.target.unselectedNoise":
+    "Select a target in Multi-line, or enter 0, #0, #0-3, or #all.",
+  "editorPanels.curvePreview.target.multiLineUnsupported":
+    "Judge-line curve generation writes one line at a time.",
+  "editorPanels.curvePreview.previewNoiseOnly": "Show target noise areas only",
+  "editorPanels.curvePreview.noise.visibilityOutsideLifetime":
+    "Range extends outside the display lifetime of {count} noise area(s).",
+  "editorPanels.curvePreview.noise.visibilityInactive":
+    "{count} noise area(s) have no active interval in this range.",
+  "editorPanels.curvePreview.noise.softEventWarning":
+    "Will generate {count} events across {areas} noise areas.",
+  "editorPanels.curvePreview.noise.generated":
+    "Generated {count} noise curve events across {areas} area(s).",
+  "editorPanels.curvePreview.noise.commitGenerate": "Generate noise curve events",
+  "editorPanels.curvePreview.authoring.error.noiseMissing": "Target noise area not found.",
+  "editorPanels.curvePreview.authoring.error.noiseTooManyEvents":
+    "Too many events in one batch (maximum 16,000). Lower cut density or target fewer areas.",
+  "editorPanels.curvePreview.authoring.error.locked":
+    "One or more target objects are locked by another collaborator.",
+  "editorPanels.curvePreview.authoring.error.unsplittable":
+    "The range overlaps a Bezier, trajectory, or anchored event that cannot be trimmed. Adjust the range.",
+  "editorPanels.curvePreview.authoring.error.beatPrecision":
+    "The range is too finely subdivided for exact beat precision. Use a coarser cut density.",
+  "editorPanels.curvePreview.authoring.error.valuesInvalid":
+    "Curve coordinates contain non-finite or out-of-range values.",
+  "editorPanels.curvePreview.equationModal.titleNoiseX": "Edit Noise x(t) (px)",
+  "editorPanels.curvePreview.equationModal.titleNoiseY": "Edit Noise y(t) (px)",
   "editorPanels.sampling.title": "Sampling",
   "editorPanels.sampling.empty":
     "Select an event to sample its start and end values from the workspace.",
@@ -1002,8 +998,6 @@ export default {
   "editorPanels.noiseTransform.dockLabel": "Noise Area Transform",
   "editorPanels.noiseTransform.target": "Noise area",
   "editorPanels.noiseTransform.unnamed": "Noise area {index}",
-  "editorPanels.noiseTransform.snap": "Snap",
-  "editorPanels.noiseTransform.snapHint": "Toggle snapping (hold Shift for ratio / 15° / bypass)",
   "editorPanels.noiseTransform.commitMode": "Write mode",
   "editorPanels.noiseTransform.modeCurrent": "Edit segment",
   "editorPanels.noiseTransform.modeKeyframe": "Insert keyframe",
@@ -1011,7 +1005,7 @@ export default {
   "editorPanels.noiseTransform.exit": "Done",
   "editorPanels.noiseTransform.stageLabel": "Noise area stage transform",
   "editorPanels.noiseTransform.hint":
-    "Drag handles · Shift: ratio / 15° · Alt: center · Right-drag: pan · Esc: cancel",
+    "Drag handles · Shift: bypass snap, keep corner ratio · Alt: center · Right-drag: pan · Esc: cancel",
   "editorPanels.noiseTransform.handleRotate": "Rotate",
   "editorPanels.noiseTransform.handleMove": "Move noise area",
   "editorPanels.noiseTransform.handleResize": "Resize handle",

@@ -8,8 +8,11 @@
  * and the shortcut bound to it, while the shared shortcut editor owns bindings.
  */
 import { ApiProtocolError } from "../contracts/result.ts";
+import type { AiTransactionPolicySnapshot } from "../edit/aiEditingPolicy.ts";
 import { chartFingerprint } from "../edit/document/chartRevision.ts";
 import { getSelectionSession } from "../edit/selection/api.ts";
+import { getSelectedBlockArea } from "../edit/noise/blockAreaSelection.ts";
+import type { HistoryEntryOrigin } from "../edit/session/history.ts";
 import { shortcutRegistry } from "../shortcuts/registry.ts";
 import type { Shortcut, ShortcutDisposer, ShortcutScope } from "../shortcuts/types.ts";
 import { getScriptUiHost, getScriptParameterHost, type ParamValue } from "./scriptUi.ts";
@@ -92,13 +95,22 @@ export interface ScriptRunOptions {
   readonly notifyOnError?: boolean;
   /** Test-only override for the script body budget. */
   readonly timeoutMs?: number;
+  /** Optional AI write policy snapshot enforced on script chart transactions (MCP runs). */
+  readonly aiPolicy?: AiTransactionPolicySnapshot;
+  /** Optional history origin attributed to committed edits (MCP runs). */
+  readonly origin?: HistoryEntryOrigin;
 }
 
 /** Execution metrics delivered to internal callers such as quick-run. */
 export interface ScriptRunSummary {
   readonly status: ScriptRunStatus;
   readonly affectedCount: number;
-  readonly counts?: { readonly lines: number; readonly notes: number; readonly events: number };
+  readonly counts?: {
+    readonly lines: number;
+    readonly notes: number;
+    readonly events: number;
+    readonly blockAreas?: number;
+  };
 }
 
 /** Result of one script invocation; failures carry a readable reason. */
@@ -227,6 +239,8 @@ export function parameterType(parameter: ExtensionParameter): Type {
           parameter.count > 1);
       return multiple ? arrayOf(entityId("line")) : entityId("line");
     }
+    case "blockArea":
+      return parameter.multiple === true ? arrayOf(NUMBER) : NUMBER;
     default:
       return { kind: "unknown", reason: "the caller supplies this value" };
   }
@@ -401,17 +415,43 @@ type CollectedParameterValues =
     }
   | { readonly ok: false; readonly issues: readonly ExtensionParameterIssue[] };
 
-/** Validate raw values, then resolve judge-line picks and freeze both maps. */
+/** Current chart noise-area count and active selection indices when a schema has a blockArea parameter. */
+function currentBlockAreaContext(schema: ExtensionParameterSchema): {
+  readonly blockAreaCount: number;
+  readonly selectedBlockAreaIndices: readonly number[];
+} {
+  if (!Object.values(schema.parameters).some((parameter) => parameter.kind === "blockArea")) {
+    return { blockAreaCount: 0, selectedBlockAreaIndices: [] };
+  }
+  const session = getSelectionSession();
+  const blockAreaCount = session?.chart.blockAreaList?.length ?? 0;
+  const active = session ? getSelectedBlockArea(session.chart) : null;
+  const selectedBlockAreaIndices =
+    session && session.multiLineNoiseIndices.length > 0
+      ? session.multiLineNoiseIndices
+      : active
+        ? [active.index]
+        : [];
+  return { blockAreaCount, selectedBlockAreaIndices };
+}
+
+/** Validate raw values, then resolve judge-line/block-area picks and freeze both maps. */
 function collectParameterValues(
   schema: ExtensionParameterSchema,
   raw: Readonly<Record<string, unknown>>,
   lineCount: number,
+  blockAreaCount = 0,
+  selectedBlockAreaIndices: readonly number[] = [],
 ): CollectedParameterValues {
-  const validated = validateParameterValues(schema, raw, { lineCount });
+  const validated = validateParameterValues(schema, raw, { lineCount, blockAreaCount });
   if (!validated.ok) {
     return validated;
   }
-  const resolved = resolveParameterValues(schema, validated.values, { lineCount });
+  const resolved = resolveParameterValues(schema, validated.values, {
+    lineCount,
+    blockAreaCount,
+    selectedBlockAreaIndices,
+  });
   if (!resolved.ok) {
     return resolved;
   }
@@ -468,7 +508,12 @@ interface RunRecordDetails {
   readonly error?: string;
   readonly diagnosticCode?: string;
   readonly durationMs?: number;
-  readonly counts?: { readonly lines: number; readonly notes: number; readonly events: number };
+  readonly counts?: {
+    readonly lines: number;
+    readonly notes: number;
+    readonly events: number;
+    readonly blockAreas?: number;
+  };
 }
 
 /** Persist a run record for every script invocation, including parameterless scripts. */
@@ -626,10 +671,17 @@ async function resolveParameters(
     return { ok: true, values: Object.freeze({}), rawValues: Object.freeze({}) };
   }
   const lineCount = currentJudgeLineCount(schema);
+  const { blockAreaCount, selectedBlockAreaIndices } = currentBlockAreaContext(schema);
 
   if (explicitValues !== undefined) {
     const rawValues = Object.freeze({ ...explicitValues });
-    const collected = collectParameterValues(schema, explicitValues, lineCount);
+    const collected = collectParameterValues(
+      schema,
+      explicitValues,
+      lineCount,
+      blockAreaCount,
+      selectedBlockAreaIndices,
+    );
     if (!collected.ok) {
       return {
         ok: false,
@@ -643,7 +695,13 @@ async function resolveParameters(
 
   const initial = rememberedParameters.get(key) ?? frozenInputs(defaultValues(schema));
   if (!interactive) {
-    const collected = collectParameterValues(schema, initial, lineCount);
+    const collected = collectParameterValues(
+      schema,
+      initial,
+      lineCount,
+      blockAreaCount,
+      selectedBlockAreaIndices,
+    );
     return collected.ok
       ? { ok: true, values: collected.values, rawValues: initial }
       : {
@@ -654,7 +712,13 @@ async function resolveParameters(
   }
   const host = getScriptParameterHost();
   if (!host) {
-    const collected = collectParameterValues(schema, initial, lineCount);
+    const collected = collectParameterValues(
+      schema,
+      initial,
+      lineCount,
+      blockAreaCount,
+      selectedBlockAreaIndices,
+    );
     return collected.ok
       ? { ok: true, values: collected.values, rawValues: initial }
       : {
@@ -673,7 +737,13 @@ async function resolveParameters(
       rawValues: initial,
     };
   }
-  const result = collectParameterValues(schema, collected, lineCount);
+  const result = collectParameterValues(
+    schema,
+    collected,
+    lineCount,
+    blockAreaCount,
+    selectedBlockAreaIndices,
+  );
   if (!result.ok) {
     return {
       ok: false,
@@ -842,7 +912,13 @@ export const scriptRegistry = {
         let status: ScriptRunStatus = "committed";
         let affectedCount = 0;
         let runCounts:
-          { readonly lines: number; readonly notes: number; readonly events: number } | undefined;
+          | {
+              readonly lines: number;
+              readonly notes: number;
+              readonly events: number;
+              readonly blockAreas?: number;
+            }
+          | undefined;
         const timeoutMs = scriptRunTimeoutMs(options);
         const executionController = new AbortController();
         const abortExecution = (): void => executionController.abort();
@@ -861,7 +937,9 @@ export const scriptRegistry = {
                 params: params.values,
                 signal: executionController.signal,
                 timeoutMs,
+                ...(options.aiPolicy ? { aiPolicy: options.aiPolicy } : {}),
                 metadata: {
+                  ...(options.origin ? { origin: options.origin } : {}),
                   recipe: {
                     id,
                     name: record.definition.label,
@@ -905,10 +983,16 @@ export const scriptRegistry = {
               affectedCount = result.plan.affectedObjectIds.length;
               if (beforeChart) {
                 const summary = summarizeRuntimePlan(beforeChart, result.plan);
+                const blockAreasDelta = summary.blockAreas
+                  ? summary.blockAreas.added +
+                    summary.blockAreas.updated +
+                    summary.blockAreas.deleted
+                  : 0;
                 runCounts = {
                   lines: summary.lines.added + summary.lines.updated + summary.lines.deleted,
                   notes: summary.notes.added + summary.notes.updated + summary.notes.deleted,
                   events: summary.events.added + summary.events.updated + summary.events.deleted,
+                  ...(blockAreasDelta > 0 ? { blockAreas: blockAreasDelta } : {}),
                 };
               }
             },

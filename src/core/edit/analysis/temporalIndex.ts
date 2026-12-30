@@ -5,7 +5,7 @@ import type { ChartObjectId } from "../../global/chart/identity.ts";
 import { beatValue, fromNumber, isBeat, normalizeBeat } from "../../global/chart/timing/beat.ts";
 import { EventTrack } from "../../global/chart/timing/events.ts";
 import { TempoMap } from "../../global/chart/timing/tempo.ts";
-import { eventListAt, NOISE_ACTIVE_EVENTS, QUERYABLE_EVENT_TRACKS } from "../events/eventTracks.ts";
+import { eventListAt, QUERYABLE_EVENT_TRACKS } from "../events/eventTracks.ts";
 import type {
   HitTestAtRequest,
   HitTestAtResult,
@@ -248,9 +248,7 @@ function queryLimit(request: HitTestAtRequest): number {
 
 /** Resolve the public layer name for an event track. */
 function eventLayerFor(type: string, layer: number): HitTestEventLayer {
-  return type === NOISE_ACTIVE_EVENTS || (EVENT_TYPES as readonly string[]).includes(type)
-    ? layer
-    : "extended";
+  return (EVENT_TYPES as readonly string[]).includes(type) ? layer : "extended";
 }
 
 /** Copy a beat to a detached public tuple. */

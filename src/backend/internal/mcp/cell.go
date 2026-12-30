@@ -1248,7 +1248,7 @@ func stringField(message map[string]any, key string) string {
 func mcpRequestNeedsConsent(request map[string]any) bool {
 	method, _ := request["method"].(string)
 	switch method {
-	case "mcp.guide", "chart.schema", "proposal.reject":
+	case "mcp.guide", "schema.get", "chart.schema", "proposal.reject":
 		return false
 	default:
 		return true

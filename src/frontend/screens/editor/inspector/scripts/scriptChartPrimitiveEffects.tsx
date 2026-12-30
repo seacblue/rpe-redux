@@ -2,8 +2,7 @@
  * Form editors for root timeline `marker`, `shaderEvent`, and `effect` steps.
  *
  * Uses shared controls from `scriptChartPrimitiveFields.tsx` and guarantees that
- * `create`, `update`, and `delete` mode transitions maintain compiler-valid
- * required fields.
+ * action mode transitions maintain compiler-valid required fields.
  */
 
 import type { MarkerStep, ShaderEffectStep } from "../../../../../core/scripts/steps.ts";

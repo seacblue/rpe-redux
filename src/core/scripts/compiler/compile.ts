@@ -521,6 +521,69 @@ class Lowering {
             ? {}
             : { as: statement.as, frame: this.frameOf(analysis.exit, statement.as) }),
         });
+      case "blockArea":
+        return Object.freeze({
+          op: "blockArea",
+          ...common,
+          action: statement.action,
+          ...(statement.target === undefined
+            ? {}
+            : { target: this.expression(statement.target, analysis.types.get("target")) }),
+          fields: Object.freeze(
+            (statement.fields ?? []).map((entry, index) =>
+              Object.freeze({
+                field: entry.field,
+                hostKey: entry.field,
+                address: undefined,
+                value: this.expression(entry.value, analysis.types.get(`field${index}`)),
+              }),
+            ),
+          ),
+          ...(statement.startTime === undefined
+            ? {}
+            : { startTime: this.expression(statement.startTime, analysis.types.get("startTime")) }),
+          ...(statement.endTime === undefined
+            ? {}
+            : { endTime: this.expression(statement.endTime, analysis.types.get("endTime")) }),
+          ...(statement.readyFlash === undefined
+            ? {}
+            : {
+                readyFlash: this.expression(statement.readyFlash, analysis.types.get("readyFlash")),
+              }),
+          ...(statement.readyFlashBeats === undefined
+            ? {}
+            : {
+                readyFlashBeats: this.expression(
+                  statement.readyFlashBeats,
+                  analysis.types.get("readyFlashBeats"),
+                ),
+              }),
+          ...(statement.replace === undefined
+            ? {}
+            : { replace: this.expression(statement.replace, analysis.types.get("replace")) }),
+          ...(statement.track === undefined
+            ? {}
+            : { track: this.expression(statement.track, analysis.types.get("track")) }),
+          ...(statement.mode === undefined
+            ? {}
+            : { mode: this.expression(statement.mode, analysis.types.get("mode")) }),
+          ...(statement.startValue === undefined
+            ? {}
+            : {
+                startValue: this.expression(statement.startValue, analysis.types.get("startValue")),
+              }),
+          ...(statement.endValue === undefined
+            ? {}
+            : { endValue: this.expression(statement.endValue, analysis.types.get("endValue")) }),
+          ...(statement.easingType === undefined
+            ? {}
+            : {
+                easingType: this.expression(statement.easingType, analysis.types.get("easingType")),
+              }),
+          ...(statement.action !== "create" || statement.as === undefined
+            ? {}
+            : { as: statement.as, frame: this.frameOf(analysis.exit, statement.as) }),
+        });
     }
   }
 
@@ -661,6 +724,12 @@ class Lowering {
         object: undefined,
       };
     }
+    if (schemaReceiver.name === "chart" && name === "blockAreas") {
+      return {
+        target: Object.freeze({ kind: "chartBlockAreas" }),
+        object: undefined,
+      };
+    }
     if (schemaReceiver.name === "chart" && name === "division") {
       return {
         target: Object.freeze({ kind: "chartDivision" }),
@@ -709,6 +778,33 @@ class Lowering {
     ) {
       return {
         target: Object.freeze({ kind: "shaderEffectField", hostKey: name }),
+        object: undefined,
+      };
+    }
+    if (
+      schemaReceiver.name === "blockArea" &&
+      (name === "id" ||
+        name === "index" ||
+        name === "Name" ||
+        name === "name" ||
+        name === "color" ||
+        name === "isInvert" ||
+        name === "appearTime" ||
+        name === "disappearTime" ||
+        name === "left" ||
+        name === "right" ||
+        name === "bottom" ||
+        name === "top" ||
+        name === "centerX" ||
+        name === "centerY" ||
+        name === "width" ||
+        name === "height" ||
+        name === "isUnitSize" ||
+        name === "intervalCount" ||
+        name === "eventCount")
+    ) {
+      return {
+        target: Object.freeze({ kind: "blockAreaField", hostKey: name }),
         object: undefined,
       };
     }

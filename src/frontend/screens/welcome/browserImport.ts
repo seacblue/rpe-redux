@@ -7,6 +7,10 @@
  * document. Each archive candidate becomes its own project project.
  */
 import { openFiles } from "../../../core/global/document/import.ts";
+import {
+  chartHasLegacyNoiseLines,
+  migrateLegacyNoiseLines,
+} from "../../../core/global/chart/noise/legacyNoiseMigration.ts";
 import type { OpenCandidate } from "../../../core/global/document/types.ts";
 import { importChartToDocumentStore } from "../../../core/global/documentStore/import.ts";
 import { localService } from "../../../core/global/documentStore/service.ts";
@@ -100,12 +104,22 @@ export async function importBrowserChartFiles(
           const ids: string[] = [];
           for (const candidate of candidates) {
             throwIfAborted(signal);
+            let chart = candidate.chart;
+            if (
+              candidate.chartDocument?.hasLegacyNoiseLines === true ||
+              (!candidate.chartDocument && chartHasLegacyNoiseLines(chart))
+            ) {
+              const source = candidate.chartDocument
+                ? await candidate.chartDocument.materializeAll()
+                : chart;
+              chart = migrateLegacyNoiseLines(source).chart;
+            }
             const name = chartTitle(candidate);
             const stage = t("workspace.welcome.importing", { name });
             report(stage, 0.2);
             const imported = await importChartToDocumentStore({
               documentStore: found.project,
-              chart: candidate.chart,
+              chart,
               name,
               assets: opened.assets,
               signal,

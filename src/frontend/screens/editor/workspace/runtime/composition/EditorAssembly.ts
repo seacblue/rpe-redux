@@ -32,8 +32,14 @@ import { getLanguage, t } from "../../../../../../i18n/index.ts";
 import { openInspector, closeInspector } from "../../../inspector/controller.ts";
 import { nudgeBeat, type Beat } from "../../../../../../core/global/chart/timing/beat.ts";
 import { createEditorHomeRuntime } from "../../../../welcome/editorHome.ts";
+import { createNewChartFromMedia } from "../../document/lifecycle/service.ts";
 import { CHART_BROWSER_FILE_ACCEPT, CHART_FILE_ACCEPT } from "../../document/open/chartFiles.ts";
 import { pickFiles } from "../../../../../platform/filePicker.ts";
+import {
+  droppedAssetFileToFile,
+  readDroppedAssetFiles,
+} from "../../../../../platform/desktop/droppedAssetFiles.ts";
+import { mediaKindForFileName } from "../../../chartMetadata/mediaFile.ts";
 import { connectPeImport } from "../../../../welcome/peImportService.ts";
 import { connectRpeImport } from "../../../../welcome/rpeImportService.ts";
 import { connectExternalImport } from "../../../../welcome/externalImportService.ts";
@@ -1663,6 +1669,19 @@ export function createEditorAssembly(
       // action, so a drop never silently replaces the current document.
       dropPaths: async (paths) => {
         if (atHome()) {
+          const mediaPath = paths.length === 1 && mediaKindForFileName(paths[0]) ? paths[0] : null;
+          if (mediaPath) {
+            const droppedFiles = await readDroppedAssetFiles([mediaPath]).catch(
+              (error: unknown) => {
+                reportError(error);
+                return [];
+              },
+            );
+            const media = droppedFiles[0];
+            if (media && (await createNewChartFromMedia(droppedAssetFileToFile(media)))) {
+              return;
+            }
+          }
           await home.importPaths(paths);
           return;
         }

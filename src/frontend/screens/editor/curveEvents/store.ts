@@ -54,8 +54,13 @@ export interface CurvePreviewState {
   gridEnabled: boolean;
   /** Distance between grid points, in chart units. Smaller is denser. */
   gridDistance: string;
-  /** Isolate the edited judge line and hide its notes. */
+  /** Isolate the edited judge line or target noise areas in the live preview. */
   previewLineOnly: boolean;
+  /**
+   * Optional explicit target expression (`0`, `#0`, `#1-3`, `#all`).
+   * Empty means auto-follow the editor's current judge line or noise selection.
+   */
+  targetExpression: string;
   /** Whether the shared transport wraps from B back to A. */
   loopEnabled: boolean;
   /** Position inside the A-B range, 0 at start and 1 at end. */
@@ -94,6 +99,7 @@ const defaults: CurvePreviewState = {
   gridEnabled: CURVE_PREVIEW_RESET_DEFAULTS.gridEnabled,
   gridDistance: CURVE_PREVIEW_RESET_DEFAULTS.gridDistance,
   previewLineOnly: CURVE_PREVIEW_RESET_DEFAULTS.previewLineOnly,
+  targetExpression: "",
   loopEnabled: CURVE_PREVIEW_RESET_DEFAULTS.loopEnabled,
   previewProgress: 0,
   equation: {
@@ -131,6 +137,8 @@ interface PersistedCurveDraft {
   gridEnabled: boolean;
   gridDistance: string;
   previewLineOnly: boolean;
+  /** Optional v1 extension storing explicit line/noise target syntax. */
+  targetExpression?: string;
   loopEnabled: boolean;
 }
 
@@ -232,6 +240,7 @@ function isPersistedCurveDraft(value: unknown): value is PersistedCurveDraft {
     typeof value.gridEnabled === "boolean" &&
     typeof value.gridDistance === "string" &&
     typeof value.previewLineOnly === "boolean" &&
+    (value.targetExpression === undefined || typeof value.targetExpression === "string") &&
     typeof value.loopEnabled === "boolean"
   );
 }
@@ -292,6 +301,7 @@ function restoredState(): CurvePreviewState {
       gridEnabled: parsed.gridEnabled,
       gridDistance: parsed.gridDistance,
       previewLineOnly: parsed.previewLineOnly,
+      targetExpression: parsed.targetExpression ?? "",
       loopEnabled: parsed.loopEnabled,
     };
   } catch {
@@ -420,6 +430,7 @@ function persistNow(): void {
       gridEnabled: state.gridEnabled,
       gridDistance: state.gridDistance,
       previewLineOnly: state.previewLineOnly,
+      targetExpression: state.targetExpression,
       loopEnabled: state.loopEnabled,
     };
     draftStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(snapshot));

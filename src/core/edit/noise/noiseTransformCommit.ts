@@ -24,7 +24,8 @@ import {
   type Beat,
 } from "../../global/chart/timing/beat.ts";
 import { EventTrack } from "../../global/chart/timing/events.ts";
-import { TempoMap } from "../../global/chart/timing/tempo.ts";
+import { tryCreateTempoMap } from "../../global/chart/timing/tempo.ts";
+import type { TempoMap } from "../../global/chart/timing/tempo.ts";
 import type { EditorSession } from "../session/session.ts";
 import { resolveBlockAreaIndex } from "./blockAreaSelection.ts";
 import type { NoiseTransformPose } from "./noiseTransformMath.ts";
@@ -77,15 +78,6 @@ function createConstantEvent(startTime: Beat, endTime: Beat, value: number): Blo
     bezierPoints: [0, 0, 1, 1],
     linkgroup: 0,
   };
-}
-
-/** Build a `TempoMap` when the chart carries valid tempo entries, or `null`. */
-function tryCreateTempoMap(session: EditorSession): TempoMap | null {
-  try {
-    return new TempoMap(session.chart.BPMList);
-  } catch {
-    return null;
-  }
 }
 
 /** Evaluate a single numeric event at `beat`, using easing via `EventTrack` when available. */
@@ -340,7 +332,7 @@ export function commitNoiseTransform(
   }
 
   const beat = toBeat(input.beat);
-  const tempo = tryCreateTempoMap(session);
+  const tempo = tryCreateTempoMap(session.chart.BPMList);
 
   const requestedTracks: readonly BlockAreaEventTrackName[] = input.changedTracks
     ? [...new Set(input.changedTracks)].filter((track) => BLOCK_AREA_EVENT_TRACKS.includes(track))

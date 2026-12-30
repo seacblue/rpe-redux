@@ -1,5 +1,5 @@
 /**
- * Noise-line size sampling shared by preview and export.
+ * Legacy noise-line size sampling used by the open-time migration bake.
  *
  * A noise line's scale tracks are its size tracks: a missing track or a time
  * before the first event means zero size. The scene runtime normally falls back

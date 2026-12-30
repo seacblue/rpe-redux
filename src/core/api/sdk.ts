@@ -380,6 +380,7 @@ export type {
 } from "../scripts/parameters.ts";
 export type {
   AssignStep,
+  BlockAreaStep,
   CloneStep,
   CreateObjectStep,
   DefineVariableStep,
@@ -454,6 +455,7 @@ export type {
 export type {
   ScriptDiagnostic,
   ScriptPreviewResult,
+  ScriptPreviewWarningCode,
   ScriptChartDiffSummary,
 } from "../scripts/scriptPreview.ts";
 export type { ScriptUiCapability, ScriptUiRequest } from "../scripts/scriptUi.ts";

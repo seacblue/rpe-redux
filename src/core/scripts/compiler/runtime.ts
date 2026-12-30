@@ -10,27 +10,58 @@
 /* eslint-disable max-lines -- the runtime keeps the execution machine, snapshot runner, and IR adapters together. */
 
 import type { Chart, ControlPoint, JudgeLineEvent } from "../../global/chart/chart.ts";
-import { assertChart, EXTENDED_TYPES, normalizeChartObjectIds } from "../../global/chart/chart.ts";
+import {
+  assertChart,
+  EVENT_TRACKS,
+  EXTENDED_TYPES,
+  normalizeChartObjectIds,
+  type MutableEventLayer,
+} from "../../global/chart/chart.ts";
 import {
   createChartObjectId,
   isChartObjectId,
   type ChartObjectId,
 } from "../../global/chart/identity.ts";
 import {
+  BLOCK_AREA_EVENT_TRACKS,
+  blockAreaBounds,
+  isBlockAreaInverted,
+  isUnitSizeNoiseArea,
+  type BlockArea,
+  type BlockAreaEvent,
+  type BlockAreaEventTrackName,
+  type BlockAreaInterval,
+} from "../../global/chart/noise/blockArea.ts";
+import { blockAreaColor } from "../../global/chart/noise/blockAreaColor.ts";
+import {
+  createDefaultBlockArea,
+  DEFAULT_NOISE_READY_FLASH,
+} from "../../global/chart/noise/blockAreaFactory.ts";
+import {
+  mergeBlockAreaTrackEvents,
+  noiseAreaSwatchHex,
+  type BlockAreaTrackMergeMode,
+} from "../../global/chart/noise/blockAreaTracks.ts";
+import { NOISE_LINE_FIELD } from "../../global/chart/noise/noiseLineSettings.ts";
+import {
+  normalizeReadyFlashSeconds,
+  readyFlashBeatToSeconds,
+} from "../../global/chart/noise/readyFlash.ts";
+import { SceneRuntime } from "../../global/chart/runtime/scene.ts";
+import {
   beatValue,
   compareBeats,
+  fromNumber,
   isBeat,
+  parseBeat,
   toBeat,
   type Beat,
 } from "../../global/chart/timing/beat.ts";
+import { TempoMap } from "../../global/chart/timing/tempo.ts";
 import {
-  addTimelineMarker,
   createTimelineMarkerId,
   normalizeMarkerColor,
   readTimelineMarkers,
-  removeTimelineMarker,
-  updateTimelineMarker,
-  writeTimelineMarkers,
   type TimelineMarkerPatch,
 } from "../../global/chart/timelineMarkers.ts";
 import {
@@ -63,6 +94,7 @@ import {
 } from "../../edit/transaction/contract.ts";
 import { isRecord } from "../../utils/guards.ts";
 import { errorMessage } from "../../utils/errors.ts";
+import { setOwnProperty } from "../../utils/safeProperty.ts";
 import { freshRandomSeed } from "../../utils/random.ts";
 import { parseEventKey } from "../../edit/events/eventTracks.ts";
 import { previewMultiEdit } from "../../edit/multiEdit/plan.ts";
@@ -296,7 +328,16 @@ export function createExecutionSnapshot(
     (sum, line) => sum + (line.notes?.length ?? 0),
     0,
   );
-  const captureIntermediate = options.captureIntermediate ?? noteCount <= 400;
+  const blockAreaObjectCount = (chart.blockAreaList ?? []).reduce((sum, area) => {
+    const intervals = area.activeIntervals?.length ?? 0;
+    const events = BLOCK_AREA_EVENT_TRACKS.reduce(
+      (trackSum, track) => trackSum + (area[track]?.length ?? 0),
+      0,
+    );
+    return sum + 1 + intervals + events;
+  }, 0);
+  const captureIntermediate =
+    options.captureIntermediate ?? noteCount + blockAreaObjectCount <= 400;
   return {
     chart,
     beforeFingerprint,
@@ -579,7 +620,7 @@ function createMachine(
   );
 }
 
-/** Collect all root-level marker and shader/effect ids currently stored on `chart`. */
+/** Collect all root-level marker, shader/effect, and noise block-area ids stored on `chart`. */
 function collectRootSupplementalIds(chart: Chart): Set<string> {
   const ids = new Set<string>();
   for (const marker of readTimelineMarkers(chart)) {
@@ -587,7 +628,7 @@ function collectRootSupplementalIds(chart: Chart): Set<string> {
       ids.add(marker.id);
     }
   }
-  const containers = [chart.shaderEvents, chart.effects, chart.META?.effects];
+  const containers = [chart.shaderEvents, chart.effects, chart.META?.effects, chart.blockAreaList];
   for (const list of containers) {
     if (!Array.isArray(list)) {
       continue;
@@ -614,8 +655,8 @@ function finalizeMachine(machine: Machine, beforeFingerprint: string): RuntimePl
   const survivingChanged = [...machine.state.changedObjectIds].filter(
     (id) => machine.state.index.hasId(id) || supplementalIds.has(id),
   );
-  const survivingCreated = [...machine.state.createdObjectIds].filter((id) =>
-    machine.state.index.hasId(id),
+  const survivingCreated = [...machine.state.createdObjectIds].filter(
+    (id) => machine.state.index.hasId(id) || supplementalIds.has(id),
   );
   const survivingCurrent = [...machine.state.currentObjectIds].filter((id) =>
     machine.state.index.hasId(id),
@@ -809,6 +850,9 @@ class Machine {
       case "effect":
         this.shaderEffect(statement);
         return;
+      case "blockArea":
+        this.blockArea(statement);
+        return;
     }
   }
 
@@ -886,6 +930,9 @@ class Machine {
       case "shaderEvent":
       case "effect":
         this.shaderEffect(statement);
+        return;
+      case "blockArea":
+        this.blockArea(statement);
         return;
     }
   }
@@ -1447,12 +1494,194 @@ class Machine {
     return { ids, kind };
   }
 
+  /** Validate `batchEdit` / `cloneEvents` mutations against `validateTransaction` and hard bounds. */
+  private validateBatchPolicy(beforeChart: Chart, afterChart: Chart): void {
+    const MAX_BATCH_OPERATIONS = 20_000;
+    const noteInserts: TransactionNoteInsert[] = [];
+    const noteUpdates: { readonly id: ChartObjectId; readonly patch: Record<string, unknown> }[] =
+      [];
+    const noteDeletes: ChartObjectId[] = [];
+    const eventInserts: TransactionEventInsert[] = [];
+    const eventUpdates: { readonly id: ChartObjectId; readonly patch: Record<string, unknown> }[] =
+      [];
+    const eventDeletes: ChartObjectId[] = [];
+
+    const diffFields = (
+      before: Record<string, unknown>,
+      after: Record<string, unknown>,
+    ): Record<string, unknown> => {
+      const patch: Record<string, unknown> = {};
+      const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+      for (const key of keys) {
+        if (key === "id") {
+          continue;
+        }
+        if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) {
+          patch[key] = after[key];
+        }
+      }
+      return patch;
+    };
+
+    const beforeLines = beforeChart.judgeLineList ?? [];
+    const afterLines = afterChart.judgeLineList ?? [];
+    const lineCount = Math.max(beforeLines.length, afterLines.length);
+    for (let lineIndex = 0; lineIndex < lineCount; lineIndex += 1) {
+      const beforeLine = beforeLines[lineIndex];
+      const afterLine = afterLines[lineIndex];
+      if (beforeLine === afterLine) {
+        continue;
+      }
+      if (beforeLine?.notes !== afterLine?.notes) {
+        const beforeNotes = new Map<ChartObjectId, Record<string, unknown>>();
+        for (const note of beforeLine?.notes ?? []) {
+          if (isChartObjectId(note.id)) {
+            beforeNotes.set(note.id, note as unknown as Record<string, unknown>);
+          }
+        }
+        const afterNotes = new Map<ChartObjectId, Record<string, unknown>>();
+        for (const note of afterLine?.notes ?? []) {
+          if (isChartObjectId(note.id)) {
+            afterNotes.set(note.id, note as unknown as Record<string, unknown>);
+          }
+        }
+        for (const [id, note] of afterNotes) {
+          const prev = beforeNotes.get(id);
+          if (!prev) {
+            noteInserts.push({ lineIndex, note: note as unknown as TransactionNoteInsert["note"] });
+          } else if (prev !== note) {
+            const patch = diffFields(prev, note);
+            if (Object.keys(patch).length > 0) {
+              noteUpdates.push({ id, patch });
+            }
+          }
+        }
+        for (const id of beforeNotes.keys()) {
+          if (!afterNotes.has(id)) {
+            noteDeletes.push(id);
+          }
+        }
+      }
+
+      const layerCount = Math.max(
+        beforeLine?.eventLayers?.length ?? 0,
+        afterLine?.eventLayers?.length ?? 0,
+      );
+      const layersToDiff: readonly (readonly [
+        number | "extended",
+        MutableEventLayer | null | undefined,
+        MutableEventLayer | null | undefined,
+      ])[] = [
+        ...Array.from(
+          { length: layerCount },
+          (_unused, layerIndex) =>
+            [
+              layerIndex,
+              beforeLine?.eventLayers?.[layerIndex] as MutableEventLayer | null | undefined,
+              afterLine?.eventLayers?.[layerIndex] as MutableEventLayer | null | undefined,
+            ] as const,
+        ),
+        [
+          "extended",
+          beforeLine?.extended as MutableEventLayer | undefined,
+          afterLine?.extended as MutableEventLayer | undefined,
+        ] as const,
+      ];
+      for (const [layer, beforeLayer, afterLayer] of layersToDiff) {
+        if (beforeLayer === afterLayer) {
+          continue;
+        }
+        for (const eventType of EVENT_TRACKS) {
+          const beforeTrack = beforeLayer?.[eventType];
+          const afterTrack = afterLayer?.[eventType];
+          if (beforeTrack === afterTrack) {
+            continue;
+          }
+          const beforeEvents = new Map<ChartObjectId, Record<string, unknown>>();
+          for (const event of beforeTrack ?? []) {
+            if (isChartObjectId(event.id)) {
+              beforeEvents.set(event.id, event as unknown as Record<string, unknown>);
+            }
+          }
+          const afterEvents = new Map<ChartObjectId, Record<string, unknown>>();
+          for (const event of afterTrack ?? []) {
+            if (isChartObjectId(event.id)) {
+              afterEvents.set(event.id, event as unknown as Record<string, unknown>);
+            }
+          }
+          for (const [id, event] of afterEvents) {
+            const prev = beforeEvents.get(id);
+            if (!prev) {
+              eventInserts.push({
+                lineIndex,
+                eventType,
+                layer,
+                event: event as unknown as TransactionEventInsert["event"],
+              });
+            } else if (prev !== event) {
+              const patch = diffFields(prev, event);
+              if (Object.keys(patch).length > 0) {
+                eventUpdates.push({ id, patch });
+              }
+            }
+          }
+          for (const id of beforeEvents.keys()) {
+            if (!afterEvents.has(id)) {
+              eventDeletes.push(id);
+            }
+          }
+        }
+      }
+    }
+
+    const totalOps =
+      noteInserts.length +
+      noteUpdates.length +
+      noteDeletes.length +
+      eventInserts.length +
+      eventUpdates.length +
+      eventDeletes.length;
+    if (totalOps > MAX_BATCH_OPERATIONS) {
+      throw new RuntimeRefusal(
+        `Batch script operation exceeds limit of ${MAX_BATCH_OPERATIONS} items`,
+      );
+    }
+    if (!this.validateTransaction || totalOps === 0) {
+      return;
+    }
+    const policyRequest: ChartTransactionRequest = {
+      ...(noteInserts.length || noteUpdates.length || noteDeletes.length
+        ? {
+            notes: {
+              ...(noteInserts.length ? { insert: noteInserts } : {}),
+              ...(noteUpdates.length ? { update: noteUpdates } : {}),
+              ...(noteDeletes.length ? { delete: noteDeletes } : {}),
+            },
+          }
+        : {}),
+      ...(eventInserts.length || eventUpdates.length || eventDeletes.length
+        ? {
+            events: {
+              ...(eventInserts.length ? { insert: eventInserts } : {}),
+              ...(eventUpdates.length ? { update: eventUpdates } : {}),
+              ...(eventDeletes.length ? { delete: eventDeletes } : {}),
+            },
+          }
+        : {}),
+    };
+    const policyIssues = this.validateTransaction(policyRequest, beforeChart);
+    if (policyIssues.length > 0) {
+      throw new RuntimeRefusal(issueReason(policyIssues[0]), policyIssues);
+    }
+  }
+
   /** Apply a planner result to the detached runtime chart and selection state. */
   private applyBatchResult(result: ReturnType<typeof previewMultiEdit>): void {
     normalizeChartObjectIds(result.chart);
     if (result.changes.length === 0) {
       return;
     }
+    this.validateBatchPolicy(this.state.chart, result.chart);
     const beforeIds = new Set(this.state.index.usedIds);
     this.state.chart = result.chart;
     this.state.index.rebuild(result.chart);
@@ -1761,7 +1990,7 @@ class Machine {
     );
   }
 
-  /** Create, update, or delete timeline markers on the detached chart root. */
+  /** Create, update, or delete timeline markers on the detached chart root via transactions. */
   private marker(statement: Extract<IrStatement, { op: "marker" }>): void {
     if (this.state.readOnly) {
       throw new RuntimeRefusal("Editor is read-only", undefined, "readOnly");
@@ -1783,21 +2012,32 @@ class Machine {
         throw new RuntimeRefusal("Marker color must use #rrggbb");
       }
       const explicitId = statement.id ? String(this.value(statement.id)).trim() : "";
-      const id = explicitId || createTimelineMarkerId();
       const existingIds = new Set(current.map((entry) => entry.id));
-      const next = addTimelineMarker(current, {
-        id,
-        beat,
-        name,
-        ...(color ? { color } : {}),
-      });
-      const assignedId = next.find((entry) => entry.id && !existingIds.has(entry.id))?.id ?? id;
-      this.state.chart = writeTimelineMarkers(this.state.chart, next);
-      this.state.affectedObjectIds.add(assignedId as ChartObjectId);
-      this.state.changedObjectIds.add(assignedId as ChartObjectId);
-      this.state.mutated = true;
+      let id = explicitId || createTimelineMarkerId();
+      while (existingIds.has(id)) {
+        id = createTimelineMarkerId();
+      }
+      this.transaction(
+        {
+          markers: {
+            insert: [
+              {
+                marker: {
+                  id,
+                  beat,
+                  name,
+                  ...(color ? { color } : {}),
+                },
+              },
+            ],
+          },
+        },
+        false,
+      );
+      this.state.affectedObjectIds.add(id as ChartObjectId);
+      this.state.changedObjectIds.add(id as ChartObjectId);
       if (statement.as !== undefined && statement.frame !== undefined) {
-        this.frame(statement.frame).set(statement.as, assignedId);
+        this.frame(statement.frame).set(statement.as, id);
       }
       return;
     }
@@ -1810,10 +2050,9 @@ class Machine {
       );
     }
     if (statement.action === "delete") {
-      this.state.chart = writeTimelineMarkers(this.state.chart, removeTimelineMarker(current, id));
+      this.transaction({ markers: { delete: [id] } }, false);
       this.state.affectedObjectIds.add(id as ChartObjectId);
       this.state.changedObjectIds.delete(id as ChartObjectId);
-      this.state.mutated = true;
       return;
     }
     const patch: TimelineMarkerPatch = {};
@@ -1835,7 +2074,7 @@ class Machine {
     if (statement.color !== undefined) {
       const rawColor = this.value(statement.color);
       if (rawColor === "" || rawColor === null) {
-        patch.color = undefined;
+        patch.color = "";
       } else {
         const color = normalizeMarkerColor(rawColor);
         if (!color) {
@@ -1844,16 +2083,12 @@ class Machine {
         patch.color = color;
       }
     }
-    this.state.chart = writeTimelineMarkers(
-      this.state.chart,
-      updateTimelineMarker(current, id, patch),
-    );
+    this.transaction({ markers: { update: [{ id, patch }] } }, false);
     this.state.affectedObjectIds.add(id as ChartObjectId);
     this.state.changedObjectIds.add(id as ChartObjectId);
-    this.state.mutated = true;
   }
 
-  /** Create, update, or delete root `shaderEvents` or `effects` entries on the detached chart. */
+  /** Create, update, or delete root `shaderEvents` or `effects` entries via transactions. */
   private shaderEffect(statement: Extract<IrStatement, { op: "shaderEvent" | "effect" }>): void {
     if (this.state.readOnly) {
       throw new RuntimeRefusal("Editor is read-only", undefined, "readOnly");
@@ -1921,7 +2156,7 @@ class Machine {
       }
       const vars = evaluateVars();
       const id = createChartObjectId();
-      const entry: Record<string, unknown> = {
+      const entry: Record<string, unknown> & { readonly id: ChartObjectId } = {
         id,
         ...shaderFields,
         line: lineIndex,
@@ -1931,14 +2166,13 @@ class Machine {
         ...(order === undefined ? {} : { order }),
         ...(vars ? { vars } : {}),
       };
-      const existing = Array.isArray(this.state.chart[primaryKey])
-        ? [...(this.state.chart[primaryKey] as unknown[])]
-        : [];
-      existing.push(entry);
-      this.state.chart = { ...this.state.chart, [primaryKey]: existing };
-      this.state.affectedObjectIds.add(id);
-      this.state.changedObjectIds.add(id);
-      this.state.mutated = true;
+      this.transaction(
+        primaryKey === "shaderEvents"
+          ? { shaderEvents: { insert: [{ event: entry }] } }
+          : { effects: { insert: [{ effect: entry }] } },
+        false,
+      );
+      this.state.createdObjectIds.add(id);
       if (statement.as !== undefined && statement.frame !== undefined) {
         this.frame(statement.frame).set(statement.as, id);
       }
@@ -1954,95 +2188,563 @@ class Machine {
         ? ["shaderEvents", "effects", "metaEffects"]
         : ["effects", "shaderEvents", "metaEffects"];
     let foundContainer: "shaderEvents" | "effects" | "metaEffects" | undefined;
-    let foundIndex = -1;
-    let sourceList: unknown[] | undefined;
+    let currentEntry: Record<string, unknown> | undefined;
     for (const container of containerOrder) {
       const candidate =
         container === "metaEffects" ? this.state.chart.META?.effects : this.state.chart[container];
       if (!Array.isArray(candidate)) {
         continue;
       }
-      const idx = candidate.findIndex((item) => isRecord(item) && item.id === id);
-      if (idx >= 0) {
+      const match = candidate.find((item) => isRecord(item) && item.id === id);
+      if (match) {
         foundContainer = container;
-        foundIndex = idx;
-        sourceList = candidate;
+        currentEntry = match as Record<string, unknown>;
         break;
       }
     }
-    if (!foundContainer || foundIndex < 0 || !sourceList) {
+    if (!foundContainer || !currentEntry) {
       throw new RuntimeRefusal(`Shader effect "${id}" was not found`, undefined, "targetNotFound");
     }
-    const nextList = [...sourceList];
+    const txSection = foundContainer === "shaderEvents" ? "shaderEvents" : "effects";
     if (statement.action === "delete") {
-      nextList.splice(foundIndex, 1);
-    } else {
-      const currentEntry = nextList[foundIndex] as Record<string, unknown>;
-      const updated: Record<string, unknown> = { ...currentEntry, id };
-      if (statement.shader !== undefined) {
-        delete updated.clone;
-        Object.assign(updated, resolveShaderFields(this.value(statement.shader)));
-      }
-      if (statement.line !== undefined) {
-        updated.line = this.resolveLineEntry(this.value(statement.line)).index;
-      }
-      if (statement.startTime !== undefined) {
-        const startBeat = this.coerceNonNegativeBeat(this.value(statement.startTime), "startTime");
-        updated.start = startBeat;
-        if ("startTime" in updated) {
-          updated.startTime = startBeat;
-        }
-      }
-      if (statement.endTime !== undefined) {
-        const endBeat = this.coerceNonNegativeBeat(this.value(statement.endTime), "endTime");
-        updated.end = endBeat;
-        if ("endTime" in updated) {
-          updated.endTime = endBeat;
-        }
-      }
-      if (statement.startTime !== undefined || statement.endTime !== undefined) {
-        const rawStart = updated.startTime ?? updated.start;
-        const rawEnd = updated.endTime ?? updated.end;
-        const effectiveStart = this.coerceNonNegativeBeat(rawStart ?? [0, 0, 1], "startTime");
-        const effectiveEnd = this.coerceNonNegativeBeat(rawEnd ?? effectiveStart, "endTime");
-        if (compareBeats(effectiveEnd, effectiveStart) < 0) {
-          throw new RuntimeRefusal("Shader event endTime must not precede startTime");
-        }
-      }
-      if (statement.global !== undefined) {
-        updated.global = Boolean(this.value(statement.global));
-      }
-      if (statement.order !== undefined) {
-        const order = Number(this.value(statement.order));
-        if (!Number.isFinite(order)) {
-          throw new RuntimeRefusal("Shader event order must be a finite number");
-        }
-        updated.order = order;
-      }
-      const vars = evaluateVars();
-      if (vars) {
-        updated.vars = {
-          ...(isRecord(currentEntry.vars) ? currentEntry.vars : {}),
-          ...vars,
-        };
-      }
-      nextList[foundIndex] = updated;
+      this.transaction({ [txSection]: { delete: [id as ChartObjectId] } }, false);
+      this.state.changedObjectIds.delete(id as ChartObjectId);
+      return;
     }
-    if (foundContainer === "metaEffects") {
-      this.state.chart = {
-        ...this.state.chart,
-        META: { ...this.state.chart.META, effects: nextList },
+    const patch: Record<string, unknown> = {};
+    if (statement.shader !== undefined) {
+      const resolved = resolveShaderFields(this.value(statement.shader));
+      Object.assign(patch, resolved);
+      if (!("clone" in resolved) && "clone" in currentEntry) {
+        patch.clone = undefined;
+      }
+    }
+    if (statement.line !== undefined) {
+      patch.line = this.resolveLineEntry(this.value(statement.line)).index;
+    }
+    if (statement.startTime !== undefined) {
+      const startBeat = this.coerceNonNegativeBeat(this.value(statement.startTime), "startTime");
+      patch.start = startBeat;
+      if ("startTime" in currentEntry) {
+        patch.startTime = startBeat;
+      }
+    }
+    if (statement.endTime !== undefined) {
+      const endBeat = this.coerceNonNegativeBeat(this.value(statement.endTime), "endTime");
+      patch.end = endBeat;
+      if ("endTime" in currentEntry) {
+        patch.endTime = endBeat;
+      }
+    }
+    if (statement.startTime !== undefined || statement.endTime !== undefined) {
+      const rawStart =
+        patch.startTime ?? patch.start ?? currentEntry.startTime ?? currentEntry.start;
+      const rawEnd = patch.endTime ?? patch.end ?? currentEntry.endTime ?? currentEntry.end;
+      const effectiveStart = this.coerceNonNegativeBeat(rawStart ?? [0, 0, 1], "startTime");
+      const effectiveEnd = this.coerceNonNegativeBeat(rawEnd ?? effectiveStart, "endTime");
+      if (compareBeats(effectiveEnd, effectiveStart) < 0) {
+        throw new RuntimeRefusal("Shader event endTime must not precede startTime");
+      }
+    }
+    if (statement.global !== undefined) {
+      patch.global = Boolean(this.value(statement.global));
+    }
+    if (statement.order !== undefined) {
+      const order = Number(this.value(statement.order));
+      if (!Number.isFinite(order)) {
+        throw new RuntimeRefusal("Shader event order must be a finite number");
+      }
+      patch.order = order;
+    }
+    const vars = evaluateVars();
+    if (vars) {
+      patch.vars = {
+        ...(isRecord(currentEntry.vars) ? currentEntry.vars : {}),
+        ...vars,
       };
-    } else {
-      this.state.chart = { ...this.state.chart, [foundContainer]: nextList };
     }
-    if (isChartObjectId(id)) {
-      this.state.affectedObjectIds.add(id);
-      if (statement.action === "update") {
-        this.state.changedObjectIds.add(id);
+    this.transaction({ [txSection]: { update: [{ id: id as ChartObjectId, patch }] } }, false);
+  }
+
+  /** Resolve one native noise area by UUID, `#index` shorthand, or 0-based index. */
+  private resolveBlockAreaEntry(raw: unknown): {
+    readonly area: BlockArea;
+    readonly index: number;
+    readonly id?: ChartObjectId;
+  } {
+    const areas = this.state.chart.blockAreaList ?? [];
+    if (typeof raw === "number") {
+      if (!Number.isSafeInteger(raw) || raw < 0 || raw >= areas.length) {
+        throw new RuntimeRefusal(
+          `Noise area index ${raw} was not found`,
+          undefined,
+          "targetNotFound",
+        );
+      }
+      const area = areas[raw];
+      return { area, index: raw, ...(isChartObjectId(area.id) ? { id: area.id } : {}) };
+    }
+    const text = String(raw ?? "").trim();
+    if (!text) {
+      throw new RuntimeRefusal("Noise area target is required", undefined, "targetNotFound");
+    }
+    const byId = areas.findIndex((candidate) => candidate.id === text);
+    if (byId >= 0) {
+      const area = areas[byId];
+      return { area, index: byId, ...(isChartObjectId(area.id) ? { id: area.id } : {}) };
+    }
+    const match = /^#?(\d+)$/.exec(text);
+    if (match) {
+      const index = Number(match[1]);
+      if (index >= 0 && index < areas.length) {
+        const area = areas[index];
+        return { area, index, ...(isChartObjectId(area.id) ? { id: area.id } : {}) };
       }
     }
-    this.state.mutated = true;
+    throw new RuntimeRefusal(`Noise area "${text}" was not found`, undefined, "targetNotFound");
+  }
+
+  /** Build a native `BlockArea` baked from one judge line's world trajectory. */
+  private bakeBlockAreaFromLine(options: {
+    readonly id: ChartObjectId;
+    readonly lineIndex: number;
+    readonly startBeat: Beat;
+    readonly endBeat: Beat;
+    readonly width: number;
+    readonly height: number;
+    readonly name: string;
+    readonly color?: unknown;
+    readonly isInvert: boolean;
+    readonly followRotation: boolean;
+    readonly sampleDivision: number;
+  }): BlockArea {
+    const tempo = new TempoMap(
+      this.state.chart.BPMList?.length
+        ? this.state.chart.BPMList
+        : [{ bpm: 120, startTime: [0, 0, 1] }],
+    );
+    const scene = new SceneRuntime();
+    scene.compile(this.state.chart, tempo);
+    const startVal = beatValue(options.startBeat);
+    const endVal = beatValue(options.endBeat);
+    const span = Math.max(0, endVal - startVal);
+    const div = Math.max(4, Math.min(64, Math.round(options.sampleDivision)));
+    const steps = span <= 0 ? 1 : Math.max(1, Math.min(2048, Math.ceil(span * div)));
+    const moveXEvents: BlockAreaEvent[] = [];
+    const moveYEvents: BlockAreaEvent[] = [];
+    const rotateEvents: BlockAreaEvent[] = [];
+    const makeLinear = (aBeat: Beat, bBeat: Beat, aVal: number, bVal: number): BlockAreaEvent => ({
+      id: createChartObjectId(),
+      startTime: [...aBeat],
+      endTime: [...bBeat],
+      start: aVal,
+      end: bVal,
+      easingType: 1,
+      easingLeft: 0,
+      easingRight: 1,
+      bezier: 0,
+      bezierPoints: [0, 0, 1, 1],
+      linkgroup: 0,
+    });
+    const sampleAt = (stepIndex: number): { beat: Beat; x: number; y: number; rot: number } => {
+      const beat: Beat =
+        stepIndex === 0
+          ? [...options.startBeat]
+          : stepIndex === steps
+            ? [...options.endBeat]
+            : fromNumber(startVal + (span * stepIndex) / steps, 128);
+      const state = scene.sample(tempo.seconds(beat))[options.lineIndex];
+      const x = Number.isFinite(state?.x) ? state.x : 0;
+      const y = Number.isFinite(state?.y) ? state.y : 0;
+      const rot = Number.isFinite(state?.rotation) ? state.rotation : 0;
+      return { beat, x, y, rot };
+    };
+    let previous = sampleAt(0);
+    if (span <= 0) {
+      moveXEvents.push(makeLinear(previous.beat, previous.beat, previous.x, previous.x));
+      moveYEvents.push(makeLinear(previous.beat, previous.beat, previous.y, previous.y));
+      rotateEvents.push(
+        makeLinear(
+          previous.beat,
+          previous.beat,
+          options.followRotation ? previous.rot : 0,
+          options.followRotation ? previous.rot : 0,
+        ),
+      );
+    } else {
+      for (let step = 1; step <= steps; step += 1) {
+        const next = sampleAt(step);
+        moveXEvents.push(makeLinear(previous.beat, next.beat, previous.x, next.x));
+        moveYEvents.push(makeLinear(previous.beat, next.beat, previous.y, next.y));
+        if (options.followRotation) {
+          rotateEvents.push(makeLinear(previous.beat, next.beat, previous.rot, next.rot));
+        }
+        previous = next;
+      }
+      if (!options.followRotation) {
+        rotateEvents.push(makeLinear(options.startBeat, options.endBeat, 0, 0));
+      }
+    }
+    const base = createDefaultBlockArea({
+      id: options.id,
+      name: options.name,
+      color: options.color,
+      isInvert: options.isInvert,
+      width: options.width,
+      height: options.height,
+      appearTime: options.startBeat,
+      disappearTime: options.endBeat,
+      activeIntervals: [
+        {
+          startTime: [...options.startBeat],
+          endTime: [...options.endBeat],
+          readyFlash: DEFAULT_NOISE_READY_FLASH,
+        },
+      ],
+    });
+    return {
+      ...base,
+      moveXEvents,
+      moveYEvents,
+      rotateEvents,
+    };
+  }
+
+  /** Execute `op: "blockArea"` (`create | update | delete | addInterval | setEvents`) strictly via `this.transaction`. */
+  private blockArea(statement: Extract<IrStatement, { op: "blockArea" }>): void {
+    if (this.state.readOnly) {
+      throw new RuntimeRefusal("Editor is read-only", undefined, "readOnly");
+    }
+    const readFields = (): Map<string, unknown> => {
+      const map = new Map<string, unknown>();
+      for (const entry of statement.fields) {
+        if (
+          isUnsafePropertyKey(entry.field) ||
+          entry.field === NOISE_LINE_FIELD ||
+          entry.field === "isSubtract"
+        ) {
+          throw new RuntimeRefusal(`Unsupported blockArea field "${entry.field}"`);
+        }
+        map.set(entry.field, this.value(entry.value));
+      }
+      return map;
+    };
+
+    if (statement.action === "create") {
+      const fields = readFields();
+      const id = createChartObjectId();
+      const name = String(fields.get("Name") ?? fields.get("name") ?? "");
+      const rawColor = fields.get("color");
+      if (rawColor !== undefined && rawColor !== "" && rawColor !== null) {
+        if (blockAreaColor(rawColor) === null) {
+          throw new RuntimeRefusal("Noise area color is invalid");
+        }
+      }
+      const color =
+        rawColor === undefined || rawColor === "" || rawColor === null ? undefined : rawColor;
+      const isInvert = Boolean(fields.get("isInvert") ?? false);
+      const rawWidth = fields.get("width");
+      const rawHeight = fields.get("height");
+      const width =
+        rawWidth !== undefined && Number.isFinite(Number(rawWidth)) ? Number(rawWidth) : 300;
+      const height =
+        rawHeight !== undefined && Number.isFinite(Number(rawHeight)) ? Number(rawHeight) : 300;
+      const rawCenterX = fields.get("centerX");
+      const rawCenterY = fields.get("centerY");
+      const centerX =
+        rawCenterX !== undefined && Number.isFinite(Number(rawCenterX))
+          ? Number(rawCenterX)
+          : undefined;
+      const centerY =
+        rawCenterY !== undefined && Number.isFinite(Number(rawCenterY))
+          ? Number(rawCenterY)
+          : undefined;
+      const appearTime = fields.has("appearTime")
+        ? this.coerceNonNegativeBeat(fields.get("appearTime"), "appearTime")
+        : statement.startTime !== undefined
+          ? this.coerceNonNegativeBeat(this.value(statement.startTime), "startTime")
+          : ([0, 0, 1] as Beat);
+      const disappearTime = fields.has("disappearTime")
+        ? this.coerceNonNegativeBeat(fields.get("disappearTime"), "disappearTime")
+        : statement.endTime !== undefined
+          ? this.coerceNonNegativeBeat(this.value(statement.endTime), "endTime")
+          : undefined;
+      if (disappearTime && compareBeats(disappearTime, appearTime) < 0) {
+        throw new RuntimeRefusal("Noise area disappearTime must not precede appearTime");
+      }
+
+      let area: BlockArea;
+      if (fields.has("fromLine")) {
+        const lineEntry = this.resolveLineEntry(fields.get("fromLine"));
+        const endBeat = disappearTime ?? ([beatValue(appearTime) + 16, 0, 1] as Beat);
+        const followRotation = fields.has("followRotation")
+          ? Boolean(fields.get("followRotation"))
+          : true;
+        const sampleDivision = fields.has("sampleDivision")
+          ? Number(fields.get("sampleDivision"))
+          : 16;
+        area = this.bakeBlockAreaFromLine({
+          id,
+          lineIndex: lineEntry.index,
+          startBeat: appearTime,
+          endBeat,
+          width,
+          height,
+          name: name || (lineEntry.line.Name ? `${lineEntry.line.Name} Noise` : ""),
+          color,
+          isInvert,
+          followRotation,
+          sampleDivision: Number.isFinite(sampleDivision) ? sampleDivision : 16,
+        });
+      } else {
+        const rawBottomLeft = fields.get("bottomLeft");
+        const rawTopRight = fields.get("topRight");
+        area = createDefaultBlockArea({
+          id,
+          name,
+          color,
+          isInvert,
+          width,
+          height,
+          centerX,
+          centerY,
+          appearTime,
+          disappearTime,
+          ...(isRecord(rawBottomLeft) &&
+          typeof rawBottomLeft.x === "number" &&
+          typeof rawBottomLeft.y === "number"
+            ? { bottomLeft: { x: rawBottomLeft.x, y: rawBottomLeft.y } }
+            : {}),
+          ...(isRecord(rawTopRight) &&
+          typeof rawTopRight.x === "number" &&
+          typeof rawTopRight.y === "number"
+            ? { topRight: { x: rawTopRight.x, y: rawTopRight.y } }
+            : {}),
+        });
+      }
+      this.transaction(
+        {
+          blockAreas: {
+            insert: [{ area: area as BlockArea & { readonly id: ChartObjectId } }],
+          },
+        },
+        false,
+      );
+      this.state.createdObjectIds.add(id);
+      if (statement.as !== undefined && statement.frame !== undefined) {
+        this.frame(statement.frame).set(statement.as, id);
+      }
+      return;
+    }
+
+    const located = this.resolveBlockAreaEntry(
+      statement.target ? this.value(statement.target) : undefined,
+    );
+    const selector = located.id ? { id: located.id } : { index: located.index };
+
+    if (statement.action === "delete") {
+      this.transaction({ blockAreas: { delete: [located.id ?? located.index] } }, false);
+      if (located.id) {
+        this.state.changedObjectIds.delete(located.id);
+      }
+      return;
+    }
+
+    if (statement.action === "update") {
+      const fields = readFields();
+      const patch: Record<string, unknown> = {};
+      if (fields.has("Name") || fields.has("name")) {
+        patch.Name = String(fields.get("Name") ?? fields.get("name") ?? "");
+      }
+      if (fields.has("isInvert")) {
+        patch.isInvert = Boolean(fields.get("isInvert"));
+      }
+      if (fields.has("color")) {
+        const rawColor = fields.get("color");
+        if (rawColor === "" || rawColor === null || rawColor === undefined) {
+          patch.color = undefined;
+        } else if (blockAreaColor(rawColor) === null) {
+          throw new RuntimeRefusal("Noise area color is invalid");
+        } else {
+          patch.color = structuredClone(rawColor);
+        }
+      }
+      if (fields.has("appearTime")) {
+        patch.appearTime = this.coerceNonNegativeBeat(fields.get("appearTime"), "appearTime");
+      }
+      if (fields.has("disappearTime")) {
+        patch.disappearTime = this.coerceNonNegativeBeat(
+          fields.get("disappearTime"),
+          "disappearTime",
+        );
+      }
+      if (
+        fields.has("width") ||
+        fields.has("height") ||
+        fields.has("centerX") ||
+        fields.has("centerY")
+      ) {
+        const bounds = blockAreaBounds(located.area);
+        const w = fields.has("width") ? Number(fields.get("width")) : bounds.right - bounds.left;
+        const h = fields.has("height") ? Number(fields.get("height")) : bounds.top - bounds.bottom;
+        const cx = fields.has("centerX") ? Number(fields.get("centerX")) : bounds.centerX;
+        const cy = fields.has("centerY") ? Number(fields.get("centerY")) : bounds.centerY;
+        if (
+          !Number.isFinite(w) ||
+          !Number.isFinite(h) ||
+          !Number.isFinite(cx) ||
+          !Number.isFinite(cy)
+        ) {
+          throw new RuntimeRefusal(
+            "Noise area width, height, centerX, and centerY must be finite numbers",
+          );
+        }
+        patch.bottomLeft = { x: cx - w / 2, y: cy - h / 2 };
+        patch.topRight = { x: cx + w / 2, y: cy + h / 2 };
+      }
+      if (fields.has("bottomLeft")) {
+        patch.bottomLeft = fields.get("bottomLeft");
+      }
+      if (fields.has("topRight")) {
+        patch.topRight = fields.get("topRight");
+      }
+      this.transaction({ blockAreas: { update: [{ ...selector, patch }] } }, false);
+      return;
+    }
+
+    if (statement.action === "addInterval") {
+      const startBeat = this.coerceNonNegativeBeat(
+        statement.startTime ? this.value(statement.startTime) : [0, 0, 1],
+        "startTime",
+      );
+      const endBeat = this.coerceNonNegativeBeat(
+        statement.endTime ? this.value(statement.endTime) : startBeat,
+        "endTime",
+      );
+      if (compareBeats(endBeat, startBeat) < 0) {
+        throw new RuntimeRefusal("Noise active interval endTime must not precede startTime");
+      }
+      let readyFlash: number | boolean | undefined;
+      if (statement.readyFlashBeats !== undefined) {
+        const rawLead = this.value(statement.readyFlashBeats);
+        const leadBeat = isBeat(rawLead)
+          ? (rawLead as Beat)
+          : typeof rawLead === "number" && Number.isFinite(rawLead)
+            ? rawLead <= 0
+              ? ([0, 0, 1] as Beat)
+              : fromNumber(rawLead, 128)
+            : null;
+        if (!leadBeat || compareBeats(leadBeat, [0, 0, 1]) < 0) {
+          throw new RuntimeRefusal("readyFlashBeats must be a non-negative number or beat");
+        }
+        if (compareBeats(leadBeat, [0, 0, 1]) === 0) {
+          readyFlash = false;
+        } else {
+          const tempo = new TempoMap(
+            this.state.chart.BPMList?.length
+              ? this.state.chart.BPMList
+              : [{ bpm: 120, startTime: [0, 0, 1] }],
+          );
+          const seconds = readyFlashBeatToSeconds(tempo, startBeat, leadBeat);
+          readyFlash = seconds > 0 ? seconds : false;
+        }
+      } else if (statement.readyFlash !== undefined) {
+        const rawFlash = this.value(statement.readyFlash);
+        if (typeof rawFlash === "boolean") {
+          readyFlash = rawFlash;
+        } else if (typeof rawFlash === "number" && Number.isFinite(rawFlash) && rawFlash >= 0) {
+          readyFlash = rawFlash === 0 ? false : normalizeReadyFlashSeconds(rawFlash);
+        } else {
+          throw new RuntimeRefusal("readyFlash must be a boolean or non-negative number");
+        }
+      }
+      const interval: BlockAreaInterval = {
+        startTime: [...startBeat],
+        endTime: [...endBeat],
+        ...(readyFlash !== undefined ? { readyFlash } : {}),
+      };
+      const replace = statement.replace ? Boolean(this.value(statement.replace)) : false;
+      const existingIntervals = Array.isArray(located.area.activeIntervals)
+        ? located.area.activeIntervals
+        : [];
+      const nextIntervals = replace ? [interval] : [...existingIntervals, interval];
+      nextIntervals.sort((left, right) => {
+        const startOrder = compareBeats(left.startTime, right.startTime);
+        return startOrder !== 0 ? startOrder : compareBeats(left.endTime, right.endTime);
+      });
+      const patch: Record<string, unknown> = { activeIntervals: nextIntervals };
+      if (isBeat(located.area.appearTime) && compareBeats(startBeat, located.area.appearTime) < 0) {
+        patch.appearTime = [...startBeat];
+      }
+      if (
+        isBeat(located.area.disappearTime) &&
+        beatValue(located.area.disappearTime) < 1_000_000 &&
+        compareBeats(endBeat, located.area.disappearTime) > 0
+      ) {
+        patch.disappearTime = [...endBeat];
+      }
+      this.transaction(
+        { blockAreas: { update: [{ ...selector, patch }] } },
+        false,
+        located.id && this.state.createdObjectIds.has(located.id) ? located.id : undefined,
+      );
+      return;
+    }
+
+    // action === "setEvents"
+    const trackName = String(statement.track ? this.value(statement.track) : "");
+    if (!(BLOCK_AREA_EVENT_TRACKS as readonly string[]).includes(trackName)) {
+      throw new RuntimeRefusal(`Invalid noise-area track "${trackName}"`);
+    }
+    const track = trackName as BlockAreaEventTrackName;
+    const startBeat = this.coerceNonNegativeBeat(
+      statement.startTime ? this.value(statement.startTime) : [0, 0, 1],
+      "startTime",
+    );
+    const endBeat = this.coerceNonNegativeBeat(
+      statement.endTime ? this.value(statement.endTime) : startBeat,
+      "endTime",
+    );
+    if (compareBeats(endBeat, startBeat) < 0) {
+      throw new RuntimeRefusal("Noise event endTime must not precede startTime");
+    }
+    const startVal = Number(statement.startValue ? this.value(statement.startValue) : Number.NaN);
+    const endVal = Number(statement.endValue ? this.value(statement.endValue) : Number.NaN);
+    if (!Number.isFinite(startVal) || !Number.isFinite(endVal)) {
+      throw new RuntimeRefusal("Noise event startValue and endValue must be finite numbers");
+    }
+    const rawEasing = statement.easingType ? Number(this.value(statement.easingType)) : 1;
+    const easingType = Number.isInteger(rawEasing) ? rawEasing : 1;
+    const rawMode = statement.mode ? String(this.value(statement.mode)) : "";
+    const mode: BlockAreaTrackMergeMode =
+      rawMode === "append" || rawMode === "replaceRange" || rawMode === "replaceTrack"
+        ? rawMode
+        : statement.replace && Boolean(this.value(statement.replace))
+          ? "replaceTrack"
+          : "replaceRange";
+    const event: BlockAreaEvent = {
+      id: createChartObjectId(),
+      startTime: [...startBeat],
+      endTime: [...endBeat],
+      start: startVal,
+      end: endVal,
+      easingType,
+      easingLeft: 0,
+      easingRight: 1,
+      bezier: 0,
+      bezierPoints: [0, 0, 1, 1],
+      linkgroup: 0,
+    };
+    const existingTrack = Array.isArray(located.area[track]) ? located.area[track] : [];
+    const merged = mergeBlockAreaTrackEvents(existingTrack, [event], {
+      mode,
+      range: [startBeat, endBeat],
+    });
+    this.transaction(
+      { blockAreas: { update: [{ ...selector, patch: { [track]: merged } }] } },
+      false,
+      located.id && this.state.createdObjectIds.has(located.id) ? located.id : undefined,
+    );
   }
 
   /** Write a judge-line patch key, adapting `parentId`, UUID-valued `father`, and control curves. */
@@ -2242,9 +2944,18 @@ class Machine {
 
   /** Coerce a beat or finite number into a non-negative normalized Beat triple. */
   private coerceNonNegativeBeat(value: unknown, field: string): Beat {
-    const beat = isBeat(value)
-      ? ([value[0], value[1], value[2]] as Beat)
-      : (coerceField("notes", "startTime", undefined, value) as Beat);
+    let beat: Beat;
+    if (isBeat(value)) {
+      beat = [value[0], value[1], value[2]];
+    } else if (typeof value === "string") {
+      try {
+        beat = parseBeat(value);
+      } catch {
+        throw new RuntimeRefusal(`Invalid non-negative beat for ${field}`);
+      }
+    } else {
+      beat = coerceField("notes", "startTime", undefined, value) as Beat;
+    }
     if (!isBeat(beat) || compareBeats(beat, [0, 0, 1]) < 0) {
       throw new RuntimeRefusal(`Invalid non-negative beat for ${field}`);
     }
@@ -2375,8 +3086,11 @@ class Machine {
     return value;
   }
 
-  /** Record the detached chart and ids after one top-level statement completed. */
+  /** Record the detached chart and ids after one top-level statement completed (capped at 32 frames). */
   remember(statement: IrStatement): void {
+    if (this.state.intermediate.length >= 32) {
+      return;
+    }
     this.state.intermediate.push(
       Object.freeze({
         index: this.state.intermediate.length,
@@ -2882,6 +3596,17 @@ class Machine {
       throw new RuntimeRefusal(`Unknown script parameter: ${name}`, undefined, "unknownParameter");
     }
     const raw = this.state.params[name];
+    if (
+      expectedType?.kind === "primitive" &&
+      expectedType.name === "beat" &&
+      typeof raw === "string"
+    ) {
+      try {
+        return parseBeat(raw);
+      } catch {
+        throw new RuntimeRefusal(`Invalid beat parameter "${name}": ${raw}`);
+      }
+    }
     if (expectedType?.kind === "entityId" && expectedType.entity === "line") {
       if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) {
         const line = this.state.index.lineAt(raw);
@@ -2976,12 +3701,42 @@ class Machine {
           });
         });
       }
+      case "chartBlockAreas":
+        return (this.state.chart.blockAreaList ?? []).map((area, index) => {
+          const bounds = blockAreaBounds(area);
+          const eventCount = BLOCK_AREA_EVENT_TRACKS.reduce(
+            (sum, track) => sum + (area[track]?.length ?? 0),
+            0,
+          );
+          return Object.freeze({
+            id: typeof area.id === "string" ? area.id : "",
+            index,
+            Name: typeof area.Name === "string" ? area.Name : "",
+            name: typeof area.Name === "string" ? area.Name : "",
+            color: noiseAreaSwatchHex(area.color),
+            isInvert: isBlockAreaInverted(area),
+            appearTime: [...area.appearTime],
+            disappearTime: [...area.disappearTime],
+            left: bounds.left,
+            right: bounds.right,
+            bottom: bounds.bottom,
+            top: bounds.top,
+            centerX: bounds.centerX,
+            centerY: bounds.centerY,
+            width: bounds.right - bounds.left,
+            height: bounds.top - bounds.bottom,
+            isUnitSize: isUnitSizeNoiseArea(area),
+            intervalCount: area.activeIntervals?.length ?? 0,
+            eventCount,
+          });
+        });
       case "chartDivision":
         return this.state.division;
       case "bpmField":
       case "controlPointField":
       case "markerField":
       case "shaderEffectField":
+      case "blockAreaField":
         return fieldOf(receiver, target.hostKey);
       case "objectField": {
         const object = target.object;
@@ -3385,7 +4140,7 @@ class Machine {
       if (isUnsafePropertyKey(key)) {
         throw new RuntimeRefusal(`Unsafe property key "${key}" is not allowed`);
       }
-      receiver[key] = value;
+      setOwnProperty(receiver, key, value);
       return;
     }
     throw new RuntimeRefusal("Assignment index did not address an array element or record field");
@@ -3481,7 +4236,9 @@ class Machine {
         }
         this.applyLinePatchField(patch, entry.field, itemValue);
         if (entry.id === undefined) {
-          Object.assign(entry.record, patch);
+          for (const [key, patchValue] of Object.entries(patch)) {
+            setOwnProperty(entry.record, key, patchValue);
+          }
           continue;
         }
         updates.lines.push({ id: entry.id, patch });
@@ -3527,7 +4284,7 @@ class Machine {
         entry.eventType,
       );
       if (entry.id === undefined) {
-        entry.record[entry.field] = coerced;
+        setOwnProperty(entry.record, entry.field, coerced);
         continue;
       }
       updates[entry.object].push({ id: entry.id, patch: { [entry.field]: coerced } });
@@ -3565,7 +4322,11 @@ class Machine {
    * Apply one transaction request to the detached chart and update the incremental
    * entity index in O(affected) for pure patches or O(N) on structural edits.
    */
-  private transaction(request: ChartTransactionRequest, structural: boolean): ChartObjectId[] {
+  private transaction(
+    request: ChartTransactionRequest,
+    structural: boolean,
+    newlyCreatedBlockAreaId?: ChartObjectId,
+  ): ChartObjectId[] {
     if (this.state.readOnly) {
       throw new RuntimeRefusal("Editor is read-only", undefined, "readOnly");
     }
@@ -3573,7 +4334,28 @@ class Machine {
       throw new RuntimeRefusal("Script write is not a valid chart transaction");
     }
     if (this.validateTransaction) {
-      const policyIssues = this.validateTransaction(request, this.state.chart);
+      let policyChart = this.state.chart;
+      if (newlyCreatedBlockAreaId && Array.isArray(policyChart.blockAreaList)) {
+        // Updating a noise area created earlier in this same run replaces only
+        // its freshly minted scaffold, not pre-existing user chart content.
+        policyChart = {
+          ...policyChart,
+          blockAreaList: policyChart.blockAreaList.map((area) =>
+            area.id === newlyCreatedBlockAreaId
+              ? {
+                  ...area,
+                  activeIntervals: [],
+                  moveXEvents: [],
+                  moveYEvents: [],
+                  rotateEvents: [],
+                  scaleXEvents: [],
+                  scaleYEvents: [],
+                }
+              : area,
+          ),
+        };
+      }
+      const policyIssues = this.validateTransaction(request, policyChart);
       if (policyIssues.length > 0) {
         throw new RuntimeRefusal(issueReason(policyIssues[0]), policyIssues);
       }

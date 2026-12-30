@@ -13,7 +13,6 @@ import { compileExpression } from "../../utils/batchScript.ts";
 import { lineSelectionGroups, parseLineSelectionInput } from "../state/lineSelectionInput.ts";
 import { resolveLineSequence } from "../state/lineSelectionTokens.ts";
 import type { SelectionSnapshot } from "../selection/snapshot.ts";
-import { NOISE_ACTIVE_EVENTS } from "../events/eventTracks.ts";
 import { freshRandomSeed } from "../../utils/random.ts";
 import { deriveRandomSeed, distribution, randomSource, type Distribution } from "./distribution.ts";
 import { assemble, validateChange } from "./plan.ts";
@@ -76,9 +75,6 @@ export function previewEventClone(
   const sourceCount = snapshot.events.length;
   if (!sourceCount) {
     throw new Error(t("editor.commands.multiEdit.clone.error.noSelection"));
-  }
-  if (snapshot.events.some((entry) => entry.type === NOISE_ACTIVE_EVENTS)) {
-    throw new Error(t("editor.commands.multiEdit.clone.error.noise"));
   }
   const targets = cloneTargets(snapshot.chart, options.targets);
   if (!targets.length) {

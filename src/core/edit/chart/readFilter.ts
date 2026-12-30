@@ -16,10 +16,7 @@ import { MAX_BASE_EVENT_LAYERS } from "../../global/chart/chartVocabulary.ts";
 import type { ChartObjectId } from "../../global/chart/identity.ts";
 import { registeredChartDocument } from "../../global/chart/streaming/chartDocumentRegistry.ts";
 import { summarizeChartLine } from "../../global/chart/streaming/chartLineSummary.ts";
-import {
-  LINE_FLAG_NOISE,
-  LINE_FLAG_SHADER,
-} from "../../global/chart/streaming/chartStreamTypes.ts";
+import { LINE_FLAG_SHADER } from "../../global/chart/streaming/chartStreamTypes.ts";
 import { beatValue, isBeat } from "../../global/chart/timing/beat.ts";
 import { TempoMap } from "../../global/chart/timing/tempo.ts";
 
@@ -48,7 +45,6 @@ export interface ChartReadLineSummary {
   readonly startBeat: number | null;
   readonly endBeat: number | null;
   readonly hasShader: boolean;
-  readonly isNoise: boolean;
 }
 
 /** Optional filter predicates shared by `chart.read`. */
@@ -433,7 +429,6 @@ export function readLineSummaries(
       startBeat: raw?.startBeat ?? null,
       endBeat: raw?.endBeat ?? null,
       hasShader: Boolean((raw?.flags ?? 0) & LINE_FLAG_SHADER),
-      isNoise: Boolean((raw?.flags ?? 0) & LINE_FLAG_NOISE),
     });
   });
   const frozen = Object.freeze(summaries);

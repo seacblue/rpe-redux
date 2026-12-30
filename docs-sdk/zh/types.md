@@ -100,7 +100,7 @@ interface ChartTransactionRequest {
 - 反相字段统一使用 `isInvert`，禁止使用 `isSubtract`。
 - `activeIntervals[].readyFlash` 单位为秒（非负数字）或布尔值（省略或 `true` 默认 `0.5s`，`false` 关闭预闪）。
 - `chart.read("blockAreas", options)` 的拍/秒时间窗按 `appearTime..disappearTime` 重叠匹配；默认开放哨兵 `[1000000, 0, 1]` 会命中任意窗口。
-- AI 写入旧 `_reduxNoiseLine` 字段会被硬拒绝，请统一改用原生 `blockAreas`。
+- 旧 `_reduxNoiseLine` 判定线在打开时自动迁移为原生 `blockAreas`；AI 写入旧字段会被拒绝，请统一使用 `blockAreas`。
 
 ## ChartReadItem
 

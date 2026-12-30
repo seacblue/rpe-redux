@@ -1462,7 +1462,7 @@ func (s *Server) handleMCPResourceRead(ctx context.Context, rawParams json.RawMe
 			}
 		}
 		response, err := s.forward(ctx, "", map[string]any{
-			"method": "chart.schema",
+			"method": "schema.get",
 			"params": map[string]any{"kind": kind},
 		})
 		if err != nil {

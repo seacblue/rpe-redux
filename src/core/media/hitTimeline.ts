@@ -6,7 +6,6 @@
  */
 import { isPlayableNoteRange, type Chart, type JudgeLine } from "../global/chart/chart.ts";
 import type { TempoGrid } from "../global/chart/editing/editGrid.ts";
-import { isNoiseLine } from "../global/chart/noise/noiseLineSettings.ts";
 import { noteIsFake } from "../global/chart/optionalFeatures.ts";
 import { tempoForBpmFactor } from "../global/chart/timing/tempo.ts";
 
@@ -53,8 +52,7 @@ function offsetFor(offsets: number[] | HitSoundOffsetMap, noteType: number, soun
  *
  * Pass a `lineIndex` to include only that judge line. Offsets are added after the
  * chart's audio offset; each line maps its authored beats through its BPM factor. Fake notes
- * (`noteIsFake`), unplayable note ranges (`!isPlayableNoteRange`), and valid
- * version-2 noise lines (`isNoiseLine`) are skipped.
+ * (`noteIsFake`) and unplayable note ranges (`!isPlayableNoteRange`) are skipped.
  */
 export function hitTimeline(
   chart: Chart,
@@ -80,7 +78,7 @@ export function hitTimeline(
       continue;
     }
     const line = lines[lineSlot];
-    if (!line || typeof line !== "object" || isNoiseLine(line)) {
+    if (!line || typeof line !== "object") {
       continue;
     }
     const notes = Array.isArray(line.notes) ? line.notes : null;

@@ -164,6 +164,7 @@ export default {
   "workspace.welcome.drop.openSettings": "打开设置",
   "workspace.welcome.drop.invalidPackage": "无法验证包 {name}。",
   "workspace.welcome.drop.unsupported": "拖入的内容不是谱面、扩展或皮肤：{name}",
+  "workspace.welcome.mediaDrop.confirmTitle": "是否使用 {name} 创建新谱面？",
   "workspace.welcome.import.title": "导入谱面",
   "workspace.welcome.import.chartTask": "导入谱面 {name}",
   "workspace.welcome.importing": "正在导入 {name}…",

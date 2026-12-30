@@ -238,6 +238,10 @@ export function stepToSource(step: ExtensionScriptStep, indent = 0): string {
   if (step.op === "shaderEvent" || step.op === "effect") {
     return `${padding}${step.op}.${step.action}(...);`;
   }
+  if (step.op === "blockArea") {
+    const targetText = step.target === undefined ? "" : expressionToSource(step.target);
+    return `${padding}blockArea.${step.action}(${targetText}${step.as ? ` as ${step.as}` : ""});`;
+  }
   const fallback = step as { readonly op: string };
   return `${fallback.op}(...)`;
 }

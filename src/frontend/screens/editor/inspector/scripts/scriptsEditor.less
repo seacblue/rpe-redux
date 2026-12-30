@@ -525,6 +525,16 @@
   font: inherit;
 }
 
+// Keep trailing room for `.redux-select-chevron` so compact script selects do
+// not crowd their dropdown glyph under the shared field padding above.
+.redux-script-node-field select,
+.redux-script-condition-editor select,
+.redux-script-object-operation-editor select,
+select.redux-script-expression-input,
+select.redux-script-operator {
+  padding-inline-end: var(--space-6);
+}
+
 .redux-script-node-field input:focus-visible,
 .redux-script-node-field select:focus-visible,
 .redux-script-condition-editor select:focus-visible,

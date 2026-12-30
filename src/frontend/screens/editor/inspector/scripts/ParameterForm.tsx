@@ -1,8 +1,13 @@
 /** Script parameter dialog and its global host: schema, remembered values, and pending requests. */
 /* eslint-disable max-lines -- parameter form controls, validation, memory persistence, and modal host live together. */
 import { createElement, useState, type FormEvent } from "react";
+import { getSelectedBlockArea } from "../../../../../core/edit/noise/blockAreaSelection.ts";
 import { getSelectionSession } from "../../../../../core/edit/selection/api.ts";
 import { lineSelectionGroups } from "../../../../../core/edit/state/lineSelectionInput.ts";
+import {
+  formatNoiseAreaLabel,
+  noiseAreaSwatchHex,
+} from "../../../../../core/global/chart/noise/blockAreaTracks.ts";
 import {
   effectiveScriptTranslations,
   resolveExtensionText,
@@ -12,6 +17,7 @@ import {
 import {
   defaultValues,
   expressionLegend,
+  formatBlockAreaList,
   formatJudgeLineList,
   isExtensionParameterInput,
   judgeLineCount,
@@ -20,8 +26,10 @@ import {
   judgeLineValueLines,
   judgeLineValueMode,
   parameterKeys,
+  parseBlockAreaList,
   parseJudgeLineList,
   validateParameterValues,
+  type ExtensionBlockAreaParameter,
   type ExtensionJudgeLineMode,
   type ExtensionNumberParameter,
   type ExtensionParameter,
@@ -32,7 +40,7 @@ import {
   type ParameterValidationResult,
 } from "../../../../../core/scripts/parameters.ts";
 import { connectScriptParameterHost } from "../../../../../core/scripts/scriptUi.ts";
-import { scriptRegistry } from "../../../../../core/scripts/scriptRegistry.ts";
+import { scriptRegistry, type ScriptSnapshot } from "../../../../../core/scripts/scriptRegistry.ts";
 import {
   formatBeat,
   normalizeBeat,
@@ -52,7 +60,7 @@ import {
   reportValidationIssues,
   type ValidationIssue,
 } from "../../../../../design/patterns/validationFeedback.ts";
-import { tRaw } from "../../../../../i18n/index.ts";
+import { t as translate, tRaw, type MessageKey } from "../../../../../i18n/index.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import {
   dismissModal,
@@ -65,6 +73,8 @@ import {
   planScriptJudgeLineAllocation,
   type PendingJudgeLineAllocation,
 } from "./judgeLineAllocation.ts";
+import { resolveScriptUiText } from "./scriptFallbackText.ts";
+import { ScriptPreviewSummary } from "./ScriptPreviewSummary.tsx";
 
 export interface ParameterFormProps {
   readonly owner: string;
@@ -72,6 +82,12 @@ export interface ParameterFormProps {
   readonly schema: ExtensionParameterSchema;
   readonly translations?: ExtensionTranslations;
   readonly initialValues?: Readonly<Record<string, unknown>>;
+  /** Optional detached-preview snapshot when running an unregistered template. */
+  readonly previewScript?: ScriptSnapshot;
+  /** Override the submit button label (defaults to "Run"). */
+  readonly submitLabel?: string;
+  /** Render the live 4-number preview strip above the footer (defaults to true). */
+  readonly showPreview?: boolean;
   onSubmit(values: Readonly<Record<string, ExtensionParameterInput>>): void;
   onCancel(): void;
 }
@@ -82,6 +98,8 @@ export interface ParameterFormRequest {
   readonly schema: ExtensionParameterSchema;
   readonly translations?: ExtensionTranslations;
   readonly initialValues?: Readonly<Record<string, unknown>>;
+  readonly previewScript?: ScriptSnapshot;
+  readonly submitLabel?: string;
   readonly title: string;
 }
 
@@ -309,6 +327,9 @@ function seedValues(
       valuesToEdit[key] = "0:0/1";
     } else if (parameter.kind === "color") {
       valuesToEdit[key] = "#000000";
+    } else if (parameter.kind === "blockArea") {
+      valuesToEdit[key] =
+        parameter.allowAuto !== false ? "auto" : parameter.multiple === true ? [] : "";
     } else {
       valuesToEdit[key] = "";
     }
@@ -406,6 +427,18 @@ function judgeLineIndex(value: unknown): number | null {
 
 type JudgeLineControlMode = ExtensionJudgeLineMode | "idle";
 
+const JUDGE_LINE_MODE_LABELS: Readonly<Record<ExtensionJudgeLineMode, MessageKey>> = {
+  exact: "workspace.scripts.parameters.judgeLine.mode.exact",
+  range: "workspace.scripts.parameters.judgeLine.mode.range",
+  global: "workspace.scripts.parameters.judgeLine.mode.global",
+};
+
+const JUDGE_LINE_MODE_HINTS: Readonly<Record<ExtensionJudgeLineMode, MessageKey>> = {
+  exact: "workspace.scripts.parameters.judgeLine.mode.exactHint",
+  range: "workspace.scripts.parameters.judgeLine.mode.rangeHint",
+  global: "workspace.scripts.parameters.judgeLine.mode.globalHint",
+};
+
 interface JudgeLineDraft {
   readonly mode: JudgeLineControlMode;
   readonly text: string;
@@ -438,25 +471,82 @@ function judgeLineDrafts(
   return drafts;
 }
 
-/** Apply mode and text drafts to validation values and track multi-line syntax errors. */
+interface NoiseAreaOption {
+  readonly index: number;
+  readonly label: string;
+  readonly swatchHex: string;
+}
+
+/** Build initial raw `#`-syntax text drafts for multi-select noise-area parameters. */
+function seedBlockAreaDrafts(
+  schema: ExtensionParameterSchema,
+  valuesToEdit: Readonly<Record<string, unknown>>,
+): Record<string, string> {
+  const drafts: Record<string, string> = {};
+  for (const key of parameterKeys(schema)) {
+    const parameter = schema.parameters[key];
+    if (parameter.kind !== "blockArea" || parameter.multiple !== true) {
+      continue;
+    }
+    const raw = valuesToEdit[key];
+    if (Array.isArray(raw)) {
+      drafts[key] = formatBlockAreaList(
+        raw.filter((item): item is number => typeof item === "number"),
+      );
+    } else if (typeof raw === "number") {
+      drafts[key] = formatBlockAreaList([raw]);
+    } else if (typeof raw === "string" && raw.trim().toLocaleLowerCase() !== "auto") {
+      drafts[key] = raw;
+    } else {
+      drafts[key] = "";
+    }
+  }
+  return drafts;
+}
+
+/** Apply mode and text drafts to validation values and track multi-line/noise-area syntax errors. */
 function applyDrafts(
   schema: ExtensionParameterSchema,
   valuesToEdit: Readonly<Record<string, unknown>>,
   numberDrafts: Readonly<Record<string, string>>,
   drafts: Readonly<Record<string, JudgeLineDraft>>,
+  blockAreaDrafts: Readonly<Record<string, string>>,
   judgeLineGroups: readonly { name: string; indices: readonly number[] }[],
+  blockAreaCount: number,
 ): {
   readonly values: Record<string, unknown>;
   readonly judgeLineSyntaxErrors: ReadonlySet<string>;
+  readonly blockAreaErrors: ReadonlyMap<string, "invalid" | "outOfRange">;
 } {
   const result: Record<string, unknown> = { ...valuesToEdit };
   const judgeLineSyntaxErrors = new Set<string>();
+  const blockAreaErrors = new Map<string, "invalid" | "outOfRange">();
   for (const key of parameterKeys(schema)) {
     const parameter = schema.parameters[key];
     if (parameter.kind === "number" && Object.hasOwn(numberDrafts, key)) {
       const raw = numberDrafts[key].trim();
       const parsed = Number(raw);
       result[key] = raw !== "" && Number.isFinite(parsed) ? parsed : numberDrafts[key];
+      continue;
+    }
+    if (parameter.kind === "blockArea" && parameter.multiple === true) {
+      const rawText = blockAreaDrafts[key] ?? "";
+      const trimmed = rawText.trim();
+      if (trimmed === "") {
+        result[key] = parameter.allowAuto !== false ? "auto" : [];
+        continue;
+      }
+      if (trimmed.toLocaleLowerCase() === "auto") {
+        result[key] = "auto";
+        continue;
+      }
+      const parsed = parseBlockAreaList(trimmed, blockAreaCount);
+      if (parsed === null) {
+        result[key] = trimmed;
+        blockAreaErrors.set(key, parseBlockAreaList(trimmed) !== null ? "outOfRange" : "invalid");
+      } else {
+        result[key] = parsed;
+      }
       continue;
     }
     const draft = drafts[key];
@@ -483,7 +573,7 @@ function applyDrafts(
       result[key] = lines;
     }
   }
-  return { values: result, judgeLineSyntaxErrors };
+  return { values: result, judgeLineSyntaxErrors, blockAreaErrors };
 }
 
 /** Remap staged virtual judge-line indices to committed chart indices after submit. */
@@ -524,6 +614,10 @@ function ParameterControl({
   parameter,
   value,
   numberDraft,
+  blockAreaDraft,
+  blockAreaOptions,
+  selectedBlockAreaIndices,
+  blockAreaError,
   hasError,
   id,
   describedBy,
@@ -534,6 +628,7 @@ function ParameterControl({
   onJudgeLineModeChange,
   onJudgeLineTextChange,
   onNumberTextChange,
+  onBlockAreaTextChange,
   onChange,
 }: {
   owner: string;
@@ -541,6 +636,10 @@ function ParameterControl({
   parameter: ExtensionParameter;
   value: unknown;
   numberDraft?: string;
+  blockAreaDraft?: string;
+  blockAreaOptions: readonly NoiseAreaOption[];
+  selectedBlockAreaIndices: readonly number[];
+  blockAreaError?: string;
   hasError: boolean;
   id: string;
   describedBy?: string;
@@ -551,8 +650,10 @@ function ParameterControl({
   onJudgeLineModeChange(mode: JudgeLineControlMode): void;
   onJudgeLineTextChange(text: string): void;
   onNumberTextChange(text: string): void;
+  onBlockAreaTextChange(text: string): void;
   onChange(value: unknown): void;
 }) {
+  const { t, tRaw: tRawFn, language } = useTranslation();
   switch (parameter.kind) {
     case "number": {
       const unitText = parameter.unit
@@ -635,7 +736,7 @@ function ParameterControl({
           id={id}
           kind="select"
           value={selected}
-          emptyOption={selected ? undefined : tRaw("extensions.parameters.required")}
+          emptyOption={selected ? undefined : t("extensions.parameters.required")}
           options={parameter.options.map((option) => ({
             value: option.value,
             label: resolveExtensionText(owner, translations, option.label),
@@ -657,14 +758,14 @@ function ParameterControl({
         readonly title: string;
       }[] = modes.map((mode) => ({
         value: mode,
-        label: tRaw(`workspace.scripts.parameters.judgeLine.mode.${mode}`),
-        title: tRaw(`workspace.scripts.parameters.judgeLine.mode.${mode}Hint`),
+        label: t(JUDGE_LINE_MODE_LABELS[mode]),
+        title: t(JUDGE_LINE_MODE_HINTS[mode]),
       }));
       if (canAllocateLine) {
         modeOptions.push({
           value: "idle",
-          label: tRaw("workspace.scripts.parameters.judgeLine.mode.idle"),
-          title: tRaw("workspace.scripts.parameters.judgeLine.mode.idleHint"),
+          label: t("workspace.scripts.parameters.judgeLine.mode.idle"),
+          title: t("workspace.scripts.parameters.judgeLine.mode.idleHint"),
         });
       }
       const idle = draft.mode === "idle";
@@ -673,7 +774,7 @@ function ParameterControl({
           id={id}
           kind="text"
           value={draft.text}
-          placeholder={tRaw("workspace.scripts.parameters.judgeLine.placeholder")}
+          placeholder={t("workspace.scripts.parameters.judgeLine.placeholder")}
           onChange={(next) => onJudgeLineTextChange(String(next))}
           describedBy={describedBy}
           suggestions={judgeLineSuggestions}
@@ -687,16 +788,16 @@ function ParameterControl({
           id={id}
           kind="select"
           value={selected ? String(index) : ""}
-          emptyOption={tRaw(
+          emptyOption={t(
             value === "" || value === undefined
               ? "workspace.scripts.parameters.judgeLine.emptyOption"
               : "extensions.parameters.judgeLine.invalid",
           )}
           options={lineOptions.map((option) => ({
             value: String(option.index),
-            label: tRaw("workspace.scripts.parameters.judgeLine.option", {
+            label: t("workspace.scripts.parameters.judgeLine.option", {
               index: option.index,
-              name: `${option.group ? `${option.group} / ` : ""}${option.name || tRaw("model.line.untitled")}`,
+              name: `${option.group ? `${option.group} / ` : ""}${option.name || t("model.line.untitled")}`,
             }),
           }))}
           onChange={(next) => {
@@ -711,7 +812,7 @@ function ParameterControl({
         <span className="redux-parameter-line-control">
           {modeOptions.length > 1 && (
             <Segmented
-              ariaLabel={tRaw("workspace.scripts.parameters.judgeLine.modeLabel")}
+              ariaLabel={t("workspace.scripts.parameters.judgeLine.modeLabel")}
               value={draft.mode}
               options={modeOptions}
               onChange={(mode) => onJudgeLineModeChange(mode)}
@@ -720,7 +821,7 @@ function ParameterControl({
           <span className="redux-parameter-line-row">
             {draft.mode === "global" ? (
               <span className="redux-parameter-line-hint" role="status">
-                {tRaw("workspace.scripts.parameters.judgeLine.globalHint", {
+                {t("workspace.scripts.parameters.judgeLine.globalHint", {
                   count,
                 })}
               </span>
@@ -731,6 +832,180 @@ function ParameterControl({
             )}
           </span>
         </span>
+      );
+    }
+    case "blockArea": {
+      const areaParam = parameter as ExtensionBlockAreaParameter;
+      const allowAuto = areaParam.allowAuto !== false;
+      const activeOption =
+        selectedBlockAreaIndices.length > 0
+          ? blockAreaOptions.find((option) => option.index === selectedBlockAreaIndices[0])
+          : undefined;
+      if (areaParam.multiple === true) {
+        const text = blockAreaDraft ?? "";
+        const trimmed = text.trim();
+        const parsed =
+          trimmed !== "" && trimmed.toLocaleLowerCase() !== "auto"
+            ? parseBlockAreaList(trimmed, blockAreaOptions.length)
+            : null;
+        return (
+          <div className="redux-parameter-noise-control">
+            <div className="redux-parameter-noise-row">
+              <Input
+                id={id}
+                type="text"
+                value={text}
+                placeholder={resolveScriptUiText(
+                  tRawFn,
+                  "workspace.scripts.studio.parameters.blockArea.multiPlaceholder",
+                  allowAuto ? "e.g. #0, #1-3 (empty = selected)" : "e.g. #0, #1-3",
+                  allowAuto ? "如 #0, #1-3（留空取当前选中）" : "如 #0, #1-3",
+                  undefined,
+                  language,
+                )}
+                aria-invalid={hasError}
+                aria-describedby={describedBy}
+                onChange={(event) => onBlockAreaTextChange(event.currentTarget.value)}
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outlined"
+                disabled={selectedBlockAreaIndices.length === 0}
+                onClick={() => onBlockAreaTextChange(formatBlockAreaList(selectedBlockAreaIndices))}
+              >
+                {resolveScriptUiText(
+                  tRawFn,
+                  "workspace.scripts.studio.parameters.blockArea.useSelected",
+                  "Use selected",
+                  "填入当前选中",
+                  undefined,
+                  language,
+                )}
+              </Button>
+            </div>
+            {blockAreaError ? (
+              <small className="redux-parameter-noise-error" role="alert">
+                {blockAreaError}
+              </small>
+            ) : parsed ? (
+              <small className="redux-parameter-noise-hint">
+                {resolveScriptUiText(
+                  tRawFn,
+                  "workspace.scripts.studio.parameters.blockArea.selectedCount",
+                  "{count} area(s): {preview}",
+                  "已选 {count} 个噪域：{preview}",
+                  {
+                    count: parsed.length,
+                    preview:
+                      parsed
+                        .slice(0, 4)
+                        .map((index) => `#${index}`)
+                        .join(", ") + (parsed.length > 4 ? "…" : ""),
+                  },
+                  language,
+                )}
+              </small>
+            ) : allowAuto ? (
+              <small className="redux-parameter-noise-hint">
+                {activeOption
+                  ? resolveScriptUiText(
+                      tRawFn,
+                      "workspace.scripts.studio.parameters.blockArea.autoCurrent",
+                      "Auto: {label}",
+                      "自动：{label}",
+                      { label: activeOption.label },
+                      language,
+                    )
+                  : resolveScriptUiText(
+                      tRawFn,
+                      "workspace.scripts.studio.parameters.blockArea.autoEmpty",
+                      "Auto: current selected noise area",
+                      "自动：当前选中的噪域",
+                      undefined,
+                      language,
+                    )}
+              </small>
+            ) : null}
+          </div>
+        );
+      }
+      const selectedValue =
+        value === "auto" || ((value === "" || value === undefined) && allowAuto)
+          ? "auto"
+          : typeof value === "number" || (typeof value === "string" && /^\d+$/.test(value.trim()))
+            ? String(Number(value))
+            : "";
+      const selectedOption =
+        selectedValue !== "auto" && selectedValue !== ""
+          ? blockAreaOptions.find((option) => String(option.index) === selectedValue)
+          : activeOption;
+      return (
+        <div className="redux-parameter-noise-row">
+          {selectedOption ? (
+            <span
+              className="redux-parameter-noise-swatch"
+              style={{ backgroundColor: selectedOption.swatchHex }}
+              aria-hidden="true"
+            />
+          ) : null}
+          <SchemaControl
+            id={id}
+            kind="select"
+            value={selectedValue}
+            emptyOption={
+              allowAuto
+                ? undefined
+                : resolveScriptUiText(
+                    tRawFn,
+                    "workspace.scripts.studio.parameters.blockArea.emptyOption",
+                    "Select a noise area",
+                    "请选择噪域",
+                    undefined,
+                    language,
+                  )
+            }
+            options={[
+              ...(allowAuto
+                ? [
+                    {
+                      value: "auto",
+                      label: activeOption
+                        ? resolveScriptUiText(
+                            tRawFn,
+                            "workspace.scripts.studio.parameters.blockArea.autoOptionWithName",
+                            "Current selected ({label})",
+                            "当前选中（自动：{label}）",
+                            { label: activeOption.label },
+                            language,
+                          )
+                        : resolveScriptUiText(
+                            tRawFn,
+                            "workspace.scripts.studio.parameters.blockArea.autoOption",
+                            "Current selected (auto)",
+                            "当前选中（自动）",
+                            undefined,
+                            language,
+                          ),
+                    },
+                  ]
+                : []),
+              ...blockAreaOptions.map((option) => ({
+                value: String(option.index),
+                label: option.label,
+              })),
+            ]}
+            onChange={(next) => {
+              const raw = String(next).trim();
+              if (raw === "auto") {
+                onChange("auto");
+              } else {
+                onChange(raw === "" ? "" : Number(raw));
+              }
+            }}
+            describedBy={describedBy}
+          />
+        </div>
       );
     }
     case "color":
@@ -806,10 +1081,13 @@ export function ParameterForm({
   schema,
   translations,
   initialValues,
+  previewScript: previewScriptProp,
+  submitLabel,
+  showPreview = true,
   onSubmit,
   onCancel,
 }: ParameterFormProps) {
-  const { t } = useTranslation();
+  const { t, tRaw: tRawFn, language } = useTranslation();
   const [initial] = useState(() => seedValues(schema, initialValues));
   const [valuesToEdit, setValuesToEdit] = useState<Record<string, unknown>>(initial);
   const [numberDrafts, setNumberDrafts] = useState<Record<string, string>>(() =>
@@ -817,6 +1095,9 @@ export function ParameterForm({
   );
   const [lineDrafts, setLineDrafts] = useState<Record<string, JudgeLineDraft>>(() =>
     judgeLineDrafts(schema, initial),
+  );
+  const [blockAreaDrafts, setBlockAreaDrafts] = useState<Record<string, string>>(() =>
+    seedBlockAreaDrafts(schema, initial),
   );
   const [pendingLines, setPendingLines] = useState<readonly PendingJudgeLineAllocation[]>([]);
   const session = getSelectionSession();
@@ -840,16 +1121,45 @@ export function ParameterForm({
       group: "",
     })),
   ];
-  const { values: currentValues, judgeLineSyntaxErrors } = applyDrafts(
+  const fallbackNoiseName = resolveScriptUiText(
+    tRawFn,
+    "editorPanels.inspector.noise.untitled",
+    "Noise",
+    "噪域",
+    undefined,
+    language,
+  );
+  const blockAreaOptions: readonly NoiseAreaOption[] = (session?.chart.blockAreaList ?? []).map(
+    (area, index) => ({
+      index,
+      label: formatNoiseAreaLabel(area, index, { fallbackName: fallbackNoiseName }),
+      swatchHex: noiseAreaSwatchHex(area.color),
+    }),
+  );
+  const activeNoiseArea = session ? getSelectedBlockArea(session.chart) : null;
+  const selectedBlockAreaIndices: readonly number[] =
+    session && session.multiLineNoiseIndices.length > 0
+      ? session.multiLineNoiseIndices
+      : activeNoiseArea
+        ? [activeNoiseArea.index]
+        : [];
+  const {
+    values: currentValues,
+    judgeLineSyntaxErrors,
+    blockAreaErrors,
+  } = applyDrafts(
     schema,
     valuesToEdit,
     numberDrafts,
     lineDrafts,
+    blockAreaDrafts,
     judgeLineGroups,
+    blockAreaOptions.length,
   );
   const validation = validateFormParameterValues(schema, currentValues, {
     lineCount: lineOptions.length,
     judgeLineGroups,
+    blockAreaCount: blockAreaOptions.length,
   });
   const schemaIssues = new Map(
     validation.ok ? [] : validation.issues.map((entry) => [entry.key, entry]),
@@ -864,6 +1174,28 @@ export function ParameterForm({
       }
     } else if (parameter.kind === "judgeLine" && judgeLineSyntaxErrors.has(key)) {
       localErrors.set(key, t("workspace.scripts.parameters.judgeLine.syntaxError"));
+    } else if (parameter.kind === "blockArea" && blockAreaErrors.has(key)) {
+      const kind = blockAreaErrors.get(key);
+      localErrors.set(
+        key,
+        kind === "outOfRange"
+          ? resolveScriptUiText(
+              tRawFn,
+              "extensions.parameters.blockArea.outOfRange",
+              "Index out of range (total {count}).",
+              "噪域索引越界（当前共 {count} 个）。",
+              { count: blockAreaOptions.length },
+              language,
+            )
+          : resolveScriptUiText(
+              tRawFn,
+              "extensions.parameters.blockArea.invalid",
+              "Enter #index values like #0 or #0-3.",
+              "请输入 #编号 格式，例如 #0 或 #0-3。",
+              undefined,
+              language,
+            ),
+      );
     }
   }
   const validationMessages = new Map<string, string>();
@@ -875,6 +1207,9 @@ export function ParameterForm({
   }
   const submitIncomplete = !validation.ok || localErrors.size > 0;
   const canAllocateLine = Boolean(session?.editable);
+  const resolvedPreviewScript = showPreview
+    ? (previewScriptProp ?? scriptRegistry.list().find((entry) => entry.id === scriptId) ?? null)
+    : null;
 
   const update = (key: string, value: unknown) => {
     setValuesToEdit((current) => ({ ...current, [key]: value }));
@@ -889,6 +1224,9 @@ export function ParameterForm({
   };
   const updateLineDraft = (key: string, draft: JudgeLineDraft) => {
     setLineDrafts((current) => ({ ...current, [key]: draft }));
+  };
+  const updateBlockAreaDraft = (key: string, text: string) => {
+    setBlockAreaDrafts((current) => ({ ...current, [key]: text }));
   };
   const allocateIdleLines = (key: string): readonly number[] | null => {
     const parameter = schema.parameters[key];
@@ -962,6 +1300,7 @@ export function ParameterForm({
     setValuesToEdit(nextSeed);
     setNumberDrafts(seedNumberDrafts(schema, nextSeed));
     setLineDrafts(judgeLineDrafts(schema, nextSeed));
+    setBlockAreaDrafts(seedBlockAreaDrafts(schema, nextSeed));
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1026,6 +1365,12 @@ export function ParameterForm({
                   parameter={parameter}
                   value={currentValues[key]}
                   numberDraft={parameter.kind === "number" ? numberDrafts[key] : undefined}
+                  blockAreaDraft={parameter.kind === "blockArea" ? blockAreaDrafts[key] : undefined}
+                  blockAreaOptions={blockAreaOptions}
+                  selectedBlockAreaIndices={selectedBlockAreaIndices}
+                  blockAreaError={
+                    parameter.kind === "blockArea" ? validationMessages.get(key) : undefined
+                  }
                   hasError={Boolean(error)}
                   id={id}
                   describedBy={describedBy}
@@ -1036,6 +1381,7 @@ export function ParameterForm({
                   onJudgeLineModeChange={(mode) => changeLineMode(key, mode)}
                   onJudgeLineTextChange={(text) => changeLineText(key, text)}
                   onNumberTextChange={(text) => updateNumberDraft(key, text)}
+                  onBlockAreaTextChange={(text) => updateBlockAreaDraft(key, text)}
                   onChange={(value) => update(key, value)}
                 />
               )}
@@ -1043,6 +1389,13 @@ export function ParameterForm({
           );
         })}
       </fieldset>
+      {resolvedPreviewScript && (
+        <ScriptPreviewSummary
+          script={resolvedPreviewScript}
+          values={currentValues}
+          enabled={!submitIncomplete}
+        />
+      )}
       <footer className="redux-parameter-actions">
         <Button variant="plain" type="button" onClick={resetDefaults}>
           {t("workspace.scripts.parameters.resetDefaults")}
@@ -1056,7 +1409,7 @@ export function ParameterForm({
           type="submit"
           data-validation-state={submitIncomplete ? "incomplete" : undefined}
         >
-          {t("workspace.scripts.run")}
+          {submitLabel ?? t("workspace.scripts.run")}
         </Button>
       </footer>
     </form>
@@ -1095,6 +1448,8 @@ export function requestParameterValues(
       schema: options.schema,
       translations: options.translations,
       initialValues: options.initialValues,
+      previewScript: options.previewScript,
+      submitLabel: options.submitLabel,
       onSubmit: (submitted: Readonly<Record<string, ExtensionParameterInput>>) =>
         finishRequest(id, submitted),
       onCancel: () => finishRequest(id, null),
@@ -1127,7 +1482,7 @@ export function installParameterFormHost(): () => void {
         schema,
         ...(translations === undefined ? {} : { translations }),
         initialValues: remembered ?? initial,
-        title: tRaw("workspace.scripts.parameters.title", {
+        title: translate("workspace.scripts.parameters.title", {
           script: label === undefined ? key : tRaw(label),
         }),
       });

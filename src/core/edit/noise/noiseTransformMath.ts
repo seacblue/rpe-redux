@@ -302,8 +302,7 @@ export function computeNoiseTransformHandlePoints(
  *
  * Edge/corner drags anchor the opposite edge or corner by default (`alt: false`)
  * and scale symmetrically around the centre when `alt` is held. Holding `Shift`
- * toggles proportional scaling on corners, 15° snapping on rotate, and disables
- * grid snapping on move/edge resize.
+ * temporarily bypasses grid/angle snapping and keeps corner resizing proportional.
  */
 export function applyNoiseTransformDrag(
   origin: NoiseTransformPose,
@@ -357,7 +356,7 @@ export function applyNoiseTransformDrag(
     const startAngle = bearingDegrees(input.startPoint, cx0, cy0, aspect);
     const currentAngle = bearingDegrees(input.currentPoint, cx0, cy0, aspect);
     let rotation = origin.rotation + shortestAngleDeltaDegrees(currentAngle - startAngle);
-    if (shift || (snap && input.rotationSnapDegrees !== undefined)) {
+    if (snap && !shift && input.rotationSnapDegrees !== undefined) {
       rotation = snapToStep(rotation, rotationSnap);
     }
     return {

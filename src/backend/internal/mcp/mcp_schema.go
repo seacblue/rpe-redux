@@ -357,6 +357,143 @@ func mcpChartTransactionDefinitions() map[string]any {
 			node["description"] = "Patch one judge line by id. Structural fields (id, notes, eventLayers, extended, numOfNotes) stay owned by the editor."
 			return node
 		}(),
+		"blockAreaPoint": func() map[string]any {
+			node := mcpSchemaObject(map[string]any{
+				"x": mcpSchemaNumber("Horizontal coordinate in RPE pixels."),
+				"y": mcpSchemaNumber("Vertical coordinate in RPE pixels."),
+			}, "x", "y")
+			node["description"] = "2D coordinate point in RPE pixels."
+			return node
+		}(),
+		"blockAreaInterval": func() map[string]any {
+			node := mcpSchemaPatchObject(map[string]any{
+				"startTime": mcpSchemaBeatRef(),
+				"endTime":   mcpSchemaBeatRef(),
+				"readyFlash": map[string]any{
+					"anyOf": []any{
+						map[string]any{"type": "number", "minimum": 0},
+						map[string]any{"type": "boolean"},
+					},
+					"description": "Lead-in flash before startTime in seconds, or a boolean (default 0.5s when omitted or true; false disables).",
+				},
+			})
+			node["required"] = []string{"startTime", "endTime"}
+			node["description"] = "One activation window during which a noise block area is active."
+			return node
+		}(),
+		"blockAreaEvent": func() map[string]any {
+			node := mcpSchemaPatchObject(map[string]any{
+				"id":          mcpSchemaString("Optional; the editor assigns an id when omitted."),
+				"startTime":   mcpSchemaBeatRef(),
+				"endTime":     mcpSchemaBeatRef(),
+				"start":       mcpSchemaNumber("Numeric value at startTime. On scaleXEvents/scaleYEvents this is a multiplier relative to the base box width/height (default 1), not pixels unless using a 1x1 unit box."),
+				"end":         mcpSchemaNumber("Numeric value at endTime. On scaleXEvents/scaleYEvents this is a multiplier relative to the base box width/height (default 1), not pixels unless using a 1x1 unit box."),
+				"easingType":  mcpSchemaInteger("RPE easing id (1-29); 1 is linear."),
+				"easingLeft":  mcpSchemaNumber("Easing range start in 0-1."),
+				"easingRight": mcpSchemaNumber("Easing range end in 0-1."),
+				"bezier":      map[string]any{"type": []string{"boolean", "number"}, "description": "Use bezierPoints instead of easingType."},
+				"bezierPoints": map[string]any{
+					"type":     "array",
+					"items":    map[string]any{"type": "number"},
+					"minItems": 4,
+					"maxItems": 4,
+				},
+				"anchor":         map[string]any{"$ref": "#/$defs/blockAreaPoint"},
+				"transformStart": mcpSchemaNumber("Optional transform start parameter."),
+				"transformEnd":   mcpSchemaNumber("Optional transform end parameter."),
+				"transformStep":  map[string]any{"type": "boolean", "description": "Step transform interpolation."},
+			})
+			node["required"] = []string{"startTime", "endTime", "start", "end"}
+			node["description"] = "One numeric transform event on a native noise block area."
+			return node
+		}(),
+		"blockArea": func() map[string]any {
+			eventTrack := func(description string) map[string]any {
+				return map[string]any{
+					"type":        "array",
+					"description": description,
+					"items":       map[string]any{"$ref": "#/$defs/blockAreaEvent"},
+				}
+			}
+			node := mcpSchemaPatchObject(map[string]any{
+				"id":   mcpSchemaString("Optional; the editor assigns an id when omitted."),
+				"Name": mcpSchemaString("Display name of the noise block area."),
+				"color": map[string]any{
+					"description": "Optional #RRGGBB hex string, RGB numeric array (0..1 or 0..255), { r, g, b } object, or null.",
+					"anyOf": []any{
+						map[string]any{"type": "string"},
+						map[string]any{"type": "array", "items": map[string]any{"type": "number"}, "minItems": 3},
+						map[string]any{"type": "object", "additionalProperties": true},
+						map[string]any{"type": "null"},
+					},
+				},
+				"bottomLeft": map[string]any{"$ref": "#/$defs/blockAreaPoint"},
+				"topRight":   map[string]any{"$ref": "#/$defs/blockAreaPoint"},
+				"appearTime": mcpSchemaBeatRef(),
+				"disappearTime": map[string]any{
+					"$ref":        "#/$defs/beat",
+					"description": "Disappear beat. The default open-ended sentinel [1000000,0,1] matches any beat window on chart.read(\"blockAreas\").",
+				},
+				"activeIntervals": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"$ref": "#/$defs/blockAreaInterval"},
+					"description": "Activation windows; readyFlash is in seconds or boolean (default 0.5s).",
+				},
+				"isInvert": map[string]any{
+					"type":        "boolean",
+					"description": "Invert the noise mask inside this area. Always use isInvert, never isSubtract.",
+				},
+				"moveXEvents":  eventTrack("Horizontal offset events in RPE pixels."),
+				"moveYEvents":  eventTrack("Vertical offset events in RPE pixels."),
+				"rotateEvents": eventTrack("Rotation events in degrees."),
+				"scaleXEvents": eventTrack("Horizontal scale multiplier relative to the base box width (default 1), not pixels unless using a 1x1 unit box."),
+				"scaleYEvents": eventTrack("Vertical scale multiplier relative to the base box height (default 1), not pixels unless using a 1x1 unit box."),
+			})
+			node["required"] = []string{"bottomLeft", "topRight", "appearTime", "disappearTime"}
+			node["description"] = "Native noise block area in chart.blockAreaList. Legacy noise lines migrate here on open and are rejected in AI writes."
+			return node
+		}(),
+		"blockAreaPatch": func() map[string]any {
+			node := mcpSchemaPatchObject(map[string]any{
+				"Name": mcpSchemaString("Display name of the noise block area."),
+				"color": map[string]any{
+					"description": "Optional #RRGGBB hex string, RGB numeric array (0..1 or 0..255), { r, g, b } object, or null.",
+					"anyOf": []any{
+						map[string]any{"type": "string"},
+						map[string]any{"type": "array", "items": map[string]any{"type": "number"}, "minItems": 3},
+						map[string]any{"type": "object", "additionalProperties": true},
+						map[string]any{"type": "null"},
+					},
+				},
+				"bottomLeft":    map[string]any{"$ref": "#/$defs/blockAreaPoint"},
+				"topRight":      map[string]any{"$ref": "#/$defs/blockAreaPoint"},
+				"appearTime":    mcpSchemaBeatRef(),
+				"disappearTime": mcpSchemaBeatRef(),
+				"activeIntervals": map[string]any{
+					"type":        "array",
+					"items":       map[string]any{"$ref": "#/$defs/blockAreaInterval"},
+					"description": "Activation windows; readyFlash is in seconds or boolean (default 0.5s).",
+				},
+				"isInvert": map[string]any{
+					"type":        "boolean",
+					"description": "Invert the noise mask inside this area. Always use isInvert, never isSubtract.",
+				},
+				"moveXEvents":  map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/blockAreaEvent"}},
+				"moveYEvents":  map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/blockAreaEvent"}},
+				"rotateEvents": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/blockAreaEvent"}},
+				"scaleXEvents": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/blockAreaEvent"}, "description": "Horizontal scale multiplier relative to the base box width (default 1), not pixels unless using a 1x1 unit box."},
+				"scaleYEvents": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/$defs/blockAreaEvent"}, "description": "Vertical scale multiplier relative to the base box height (default 1), not pixels unless using a 1x1 unit box."},
+			})
+			node["description"] = "Partial patch for one native noise block area; id stays immutable and unknown fields are kept."
+			return node
+		}(),
+		"blockAreaInsert": func() map[string]any {
+			node := mcpSchemaObject(map[string]any{
+				"area": map[string]any{"$ref": "#/$defs/blockArea"},
+			}, "area")
+			node["description"] = "Insert one native noise block area into chart.blockAreaList."
+			return node
+		}(),
 	}
 }
 
@@ -410,8 +547,39 @@ func mcpChartTransactionNode() map[string]any {
 			"update": updateNode("eventPatch"),
 			"delete": deleteNode(),
 		}),
+		"blockAreas": mcpSchemaObject(map[string]any{
+			"insert": map[string]any{
+				"type":  "array",
+				"items": map[string]any{"$ref": "#/$defs/blockAreaInsert"},
+			},
+			"update": map[string]any{
+				"type": "array",
+				"items": func() map[string]any {
+					node := mcpSchemaObject(map[string]any{
+						"id":    mcpSchemaObjectIdRef(),
+						"index": map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based index in chart.blockAreaList."},
+						"patch": map[string]any{"$ref": "#/$defs/blockAreaPatch"},
+					}, "patch")
+					node["anyOf"] = []any{
+						map[string]any{"required": []string{"id"}},
+						map[string]any{"required": []string{"index"}},
+					}
+					return node
+				}(),
+			},
+			"delete": map[string]any{
+				"type":        "array",
+				"description": "Block area ids or zero-based indices to delete.",
+				"items": map[string]any{
+					"anyOf": []any{
+						mcpSchemaObjectIdRef(),
+						map[string]any{"type": "integer", "minimum": 0},
+					},
+				},
+			},
+		}),
 	})
-	schema["description"] = "One atomic chart edit; omitted sections leave the chart unchanged. Metadata and patches accept extra format fields, while ids, notes, event layers and counts stay owned by the editor. timing.bpmList replaces the complete tempo map. lines.insert appends a judge line; lines.delete is not available. numOfNotes is derived from the note list and excludes Holds (type 2)."
+	schema["description"] = "One atomic chart edit; omitted sections leave the chart unchanged. Metadata and patches accept extra format fields, while ids, notes, event layers and counts stay owned by the editor. timing.bpmList replaces the complete tempo map. lines.insert appends a judge line; lines.delete is not available. blockAreas mutates native chart.blockAreaList entries (use isInvert, never isSubtract; scaleXEvents/scaleYEvents multiply box width/height with default 1; readyFlash is seconds or boolean, default 0.5s). numOfNotes is derived from the note list and excludes Holds (type 2)."
 	return schema
 }
 
@@ -530,12 +698,14 @@ func mcpChartReadInputSchema() map[string]any {
 	return mcpSchemaObject(map[string]any{
 		"collection": map[string]any{
 			"type": "string",
-			"enum": []string{"metadata", "timing", "lines", "notes", "events"},
+			"enum": []string{"metadata", "timing", "lines", "notes", "events", "blockAreas"},
 			"description": "metadata returns a one-item items array holding META, with name, song, background, " +
 				"offset and the other chart header fields; lines returns each judge line in full (including " +
 				"eventLayers and notes), and each line's numOfNotes is a derived scoring count that excludes " +
 				"Holds (type 2); notes returns {id, lineId, lineIndex, index, note}; events returns " +
-				"{id, lineId, lineIndex, eventType, layer, index, event}.",
+				"{id, lineId, lineIndex, eventType, layer, index, event}; blockAreas returns native noise " +
+				"block areas from chart.blockAreaList (beat/seconds windows overlap appearTime..disappearTime, " +
+				"so the default open-ended sentinel [1000000,0,1] matches every window).",
 		},
 		"chartFingerprint": map[string]any{
 			"type":        []string{"string", "null"},

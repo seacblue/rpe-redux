@@ -5,11 +5,22 @@
  * without mutating the open chart, returning structured impact statistics,
  * compiled diagnostics, and parameter validation issues for Agent / MCP callers.
  */
-import { captureAiTransactionPolicySnapshot } from "../edit/aiEditingPolicy.ts";
+import {
+  captureAiTransactionPolicySnapshot,
+  type AiTransactionPolicySnapshot,
+} from "../edit/aiEditingPolicy.ts";
 import { getSelectionSession } from "../edit/selection/api.ts";
+import { getSelectedBlockArea } from "../edit/noise/blockAreaSelection.ts";
 import type { Chart, JudgeLine, JudgeLineNote } from "../global/chart/chart.ts";
 import { EVENT_TRACKS } from "../global/chart/chart.ts";
-import { beatValue } from "../global/chart/timing/beat.ts";
+import {
+  BLOCK_AREA_EVENT_TRACKS,
+  isUnitSizeNoiseArea,
+  type BlockArea,
+  type BlockAreaEventTrackName,
+} from "../global/chart/noise/blockArea.ts";
+import { resolveReadyFlashSeconds } from "../global/chart/noise/readyFlash.ts";
+import { beatValue, compareBeats, isBeat, type Beat } from "../global/chart/timing/beat.ts";
 import { isRecord } from "../utils/guards.ts";
 import {
   compileProgram,
@@ -44,6 +55,9 @@ export interface ScriptDiagnostic {
   readonly params?: Readonly<Record<string, unknown>>;
 }
 
+/** Condition warning codes emitted for noise-area script previews. */
+export type ScriptPreviewWarningCode = "no_active_intervals" | "extreme_scale" | "high_event_count";
+
 /** Structured chart mutation summary derived from a detached script plan. */
 export interface ScriptChartDiffSummary {
   readonly changed: boolean;
@@ -61,6 +75,20 @@ export interface ScriptChartDiffSummary {
   readonly eventsAdded: number;
   readonly eventsRemoved: number;
   readonly changedLineIndexes: readonly number[];
+  readonly blockAreasBefore?: number;
+  readonly blockAreasAfter?: number;
+  readonly blockAreasAdded?: number;
+  readonly blockAreasRemoved?: number;
+  readonly blockAreasModified?: number;
+  readonly blockAreaIntervalsAdded?: number;
+  readonly blockAreaIntervalsRemoved?: number;
+  readonly blockAreaEventsAdded?: number;
+  readonly blockAreaEventsRemoved?: number;
+  readonly changedBlockAreaIndices?: readonly number[];
+  readonly blockAreaTracksTouched?: readonly BlockAreaEventTrackName[];
+  readonly affectedBeatRange?: { readonly start: Beat; readonly end: Beat } | null;
+  readonly readyFlashSummarySeconds?: number | null;
+  readonly warnings?: readonly ScriptPreviewWarningCode[];
 }
 
 /** Result envelope produced by a detached script preview. */
@@ -130,7 +158,10 @@ function noteSignature(note: JudgeLineNote): string {
 }
 
 /** Compute a deterministic structural diff between `before` and `after` charts. */
-function computeExtensionScriptChartDiff(before: Chart, after: Chart): ScriptChartDiffSummary {
+export function computeExtensionScriptChartDiff(
+  before: Chart,
+  after: Chart,
+): ScriptChartDiffSummary {
   const beforeLines = before.judgeLineList ?? [];
   const afterLines = after.judgeLineList ?? [];
   const beforeLineIds = new Set(beforeLines.map((line, index) => line.id ?? `idx:${index}`));
@@ -322,6 +353,148 @@ function computeExtensionScriptChartDiff(before: Chart, after: Chart): ScriptCha
     }
   }
 
+  const SENTINEL_INFINITE_BEAT = 1_000_000;
+  const beforeAreas = before.blockAreaList ?? [];
+  const afterAreas = after.blockAreaList ?? [];
+  const beforeAreasById = new Map<string, { area: BlockArea; index: number }>();
+  beforeAreas.forEach((area, index) => {
+    beforeAreasById.set(area.id ?? `idx:${index}`, { area, index });
+  });
+  const afterAreasById = new Map<string, { area: BlockArea; index: number }>();
+  afterAreas.forEach((area, index) => {
+    afterAreasById.set(area.id ?? `idx:${index}`, { area, index });
+  });
+
+  let blockAreasAdded = 0;
+  let blockAreasRemoved = 0;
+  let blockAreasModified = 0;
+  let blockAreaIntervalsAdded = 0;
+  let blockAreaIntervalsRemoved = 0;
+  let blockAreaEventsAdded = 0;
+  let blockAreaEventsRemoved = 0;
+  const changedBlockAreaIndices = new Set<number>();
+  const touchedTracks = new Set<BlockAreaEventTrackName>();
+  const readyFlashSecondsValues = new Set<number>();
+  let minBeat: Beat | null = null;
+  let maxBeat: Beat | null = null;
+  let hasEmptyIntervalWarning = false;
+  let hasExtremeScaleWarning = false;
+
+  const trackBeat = (beat: unknown): void => {
+    if (!isBeat(beat) || beatValue(beat) >= SENTINEL_INFINITE_BEAT) {
+      return;
+    }
+    if (!minBeat || compareBeats(beat, minBeat) < 0) {
+      minBeat = [...beat] as Beat;
+    }
+    if (!maxBeat || compareBeats(beat, maxBeat) > 0) {
+      maxBeat = [...beat] as Beat;
+    }
+  };
+
+  const countAreaEvents = (area: BlockArea): number =>
+    BLOCK_AREA_EVENT_TRACKS.reduce((sum, track) => sum + (area[track]?.length ?? 0), 0);
+
+  const inspectTouchedArea = (area: BlockArea, prev?: BlockArea): void => {
+    const intervals = area.activeIntervals ?? [];
+    if (intervals.length === 0) {
+      hasEmptyIntervalWarning = true;
+    }
+    for (const interval of intervals) {
+      trackBeat(interval?.startTime);
+      trackBeat(interval?.endTime);
+      readyFlashSecondsValues.add(resolveReadyFlashSeconds(interval?.readyFlash));
+    }
+    const unitBox = isUnitSizeNoiseArea(area);
+    for (const track of BLOCK_AREA_EVENT_TRACKS) {
+      const nextTrack = area[track] ?? [];
+      const prevTrack = prev?.[track] ?? [];
+      if (!prev || JSON.stringify(prevTrack) !== JSON.stringify(nextTrack)) {
+        if (nextTrack.length > 0 || prevTrack.length > 0) {
+          touchedTracks.add(track);
+        }
+        const delta = nextTrack.length - prevTrack.length;
+        if (delta > 0) {
+          blockAreaEventsAdded += delta;
+        } else if (delta < 0) {
+          blockAreaEventsRemoved += -delta;
+        }
+        for (const event of nextTrack) {
+          trackBeat(event?.startTime);
+          trackBeat(event?.endTime);
+          if (!unitBox && (track === "scaleXEvents" || track === "scaleYEvents")) {
+            const s = Number(event?.start);
+            const e = Number(event?.end);
+            if (
+              (Number.isFinite(s) && (s <= 0 || s > 10)) ||
+              (Number.isFinite(e) && (e <= 0 || e > 10))
+            ) {
+              hasExtremeScaleWarning = true;
+            }
+          }
+        }
+      }
+    }
+    if (!minBeat && !maxBeat) {
+      trackBeat(area.appearTime);
+      trackBeat(area.disappearTime);
+    }
+  };
+
+  for (const [id, entry] of afterAreasById) {
+    const previous = beforeAreasById.get(id);
+    if (!previous) {
+      blockAreasAdded += 1;
+      changedBlockAreaIndices.add(entry.index);
+      blockAreaIntervalsAdded += entry.area.activeIntervals?.length ?? 0;
+      inspectTouchedArea(entry.area);
+    } else if (
+      previous.area !== entry.area &&
+      JSON.stringify(previous.area) !== JSON.stringify(entry.area)
+    ) {
+      blockAreasModified += 1;
+      changedBlockAreaIndices.add(entry.index);
+      const prevIntervals = previous.area.activeIntervals?.length ?? 0;
+      const nextIntervals = entry.area.activeIntervals?.length ?? 0;
+      if (nextIntervals > prevIntervals) {
+        blockAreaIntervalsAdded += nextIntervals - prevIntervals;
+      } else if (nextIntervals < prevIntervals) {
+        blockAreaIntervalsRemoved += prevIntervals - nextIntervals;
+      }
+      inspectTouchedArea(entry.area, previous.area);
+    }
+  }
+  for (const [id, entry] of beforeAreasById) {
+    if (!afterAreasById.has(id)) {
+      blockAreasRemoved += 1;
+      changedBlockAreaIndices.add(entry.index);
+      blockAreaIntervalsRemoved += entry.area.activeIntervals?.length ?? 0;
+      blockAreaEventsRemoved += countAreaEvents(entry.area);
+    }
+  }
+
+  const blockAreaChanged =
+    blockAreasAdded > 0 ||
+    blockAreasRemoved > 0 ||
+    blockAreasModified > 0 ||
+    blockAreaIntervalsAdded > 0 ||
+    blockAreaIntervalsRemoved > 0 ||
+    blockAreaEventsAdded > 0 ||
+    blockAreaEventsRemoved > 0;
+
+  const warnings: ScriptPreviewWarningCode[] = [];
+  if (blockAreaChanged) {
+    if (hasEmptyIntervalWarning) {
+      warnings.push("no_active_intervals");
+    }
+    if (hasExtremeScaleWarning) {
+      warnings.push("extreme_scale");
+    }
+    if (blockAreaEventsAdded > 500) {
+      warnings.push("high_event_count");
+    }
+  }
+
   const changed =
     linesAdded > 0 ||
     linesRemoved > 0 ||
@@ -330,7 +503,8 @@ function computeExtensionScriptChartDiff(before: Chart, after: Chart): ScriptCha
     notesModified > 0 ||
     eventsAdded > 0 ||
     eventsRemoved > 0 ||
-    eventsModified > 0;
+    eventsModified > 0 ||
+    blockAreaChanged;
 
   return {
     changed,
@@ -348,6 +522,25 @@ function computeExtensionScriptChartDiff(before: Chart, after: Chart): ScriptCha
     eventsAdded,
     eventsRemoved,
     changedLineIndexes: [...changedLines].sort((left, right) => left - right),
+    ...(blockAreaChanged || beforeAreas.length > 0 || afterAreas.length > 0
+      ? {
+          blockAreasBefore: beforeAreas.length,
+          blockAreasAfter: afterAreas.length,
+          blockAreasAdded,
+          blockAreasRemoved,
+          blockAreasModified,
+          blockAreaIntervalsAdded,
+          blockAreaIntervalsRemoved,
+          blockAreaEventsAdded,
+          blockAreaEventsRemoved,
+          changedBlockAreaIndices: [...changedBlockAreaIndices].sort((left, right) => left - right),
+          blockAreaTracksTouched: [...touchedTracks],
+          affectedBeatRange: minBeat && maxBeat ? { start: minBeat, end: maxBeat } : null,
+          readyFlashSummarySeconds:
+            readyFlashSecondsValues.size === 1 ? [...readyFlashSecondsValues][0] : null,
+          warnings,
+        }
+      : {}),
   };
 }
 
@@ -421,6 +614,11 @@ function compileEnvironmentFor(schema: ExtensionParameterSchema | undefined): {
   };
 }
 
+/** Optional policy overrides for `previewScript`. Pass `{ aiPolicy: null }` for human UI previews. */
+export interface ScriptPreviewOptions {
+  readonly aiPolicy?: AiTransactionPolicySnapshot | null;
+}
+
 /**
  * Execute one registered script against a detached chart plan without
  * mutating the open chart, returning structured impact statistics for callers
@@ -429,6 +627,7 @@ function compileEnvironmentFor(schema: ExtensionParameterSchema | undefined): {
 export async function previewScript(
   script: ScriptSnapshot,
   values?: Readonly<Record<string, unknown>>,
+  options?: ScriptPreviewOptions,
 ): Promise<ScriptPreviewResult> {
   if (script.steps === undefined) {
     return previewFailure("unavailable", "Script has no declarative steps");
@@ -495,6 +694,14 @@ export async function previewScript(
   let resolvedParams: Readonly<Record<string, ParamValue>> = {};
   if (schema) {
     const lineCount = session.chart.judgeLineList?.length ?? 0;
+    const blockAreaCount = session.chart.blockAreaList?.length ?? 0;
+    const activeNoise = getSelectedBlockArea(session.chart);
+    const selectedBlockAreaIndices =
+      session.multiLineNoiseIndices.length > 0
+        ? session.multiLineNoiseIndices
+        : activeNoise
+          ? [activeNoise.index]
+          : [];
     const rawInputs = {
       ...defaultValues(schema),
       ...(values ?? {}),
@@ -505,13 +712,17 @@ export async function previewScript(
       message: `${issue.key}: ${parameterIssueMessage(issue)}`,
       path: ["values", issue.key],
     });
-    const validated = validateParameterValues(schema, rawInputs, { lineCount });
+    const validated = validateParameterValues(schema, rawInputs, { lineCount, blockAreaCount });
     if (!validated.ok) {
       const paramDiagnostics = validated.issues.map(formatIssue);
       const reason = paramDiagnostics[0]?.message ?? "Invalid script parameter values";
       return previewFailure("invalid_parameters", reason, [...diagnostics, ...paramDiagnostics]);
     }
-    const resolvedValues = resolveParameterValues(schema, validated.values, { lineCount });
+    const resolvedValues = resolveParameterValues(schema, validated.values, {
+      lineCount,
+      blockAreaCount,
+      selectedBlockAreaIndices,
+    });
     if (!resolvedValues.ok) {
       const paramDiagnostics = resolvedValues.issues.map(formatIssue);
       const reason = paramDiagnostics[0]?.message ?? "Invalid script parameter values";
@@ -520,9 +731,15 @@ export async function previewScript(
     resolvedParams = resolvedValues.values;
   }
 
+  const resolvedAiPolicy =
+    options?.aiPolicy === undefined
+      ? captureAiTransactionPolicySnapshot()
+      : options.aiPolicy === null
+        ? undefined
+        : options.aiPolicy;
   const planResult = await runTypedProgramAsync(session, compiled.typedProgram, {
     params: resolvedParams,
-    aiPolicy: captureAiTransactionPolicySnapshot(),
+    ...(resolvedAiPolicy ? { aiPolicy: resolvedAiPolicy } : {}),
   });
   if (!planResult.ok) {
     return previewFailure("runtime_error", planResult.reason, diagnostics);
@@ -533,8 +750,14 @@ export async function previewScript(
   const diff = computeExtensionScriptChartDiff(session.chart, plan.chart);
   const changed = planSummary.changed || diff.changed;
   const notices = plan.notices.map((entry) => (typeof entry === "string" ? entry : entry.key));
+  const blockAreaPart =
+    (diff.blockAreasAdded ?? 0) > 0 ||
+    (diff.blockAreasModified ?? 0) > 0 ||
+    (diff.blockAreasRemoved ?? 0) > 0
+      ? `, blockAreas +${diff.blockAreasAdded ?? 0}/-${diff.blockAreasRemoved ?? 0}/~${diff.blockAreasModified ?? 0}`
+      : "";
   const summary = changed
-    ? `Preview affects ${plan.affectedObjectIds.length} object(s) (notes +${diff.notesAdded}/-${diff.notesRemoved}/~${diff.notesModified}, events +${diff.eventsAdded}/-${diff.eventsRemoved}, lines +${diff.linesAdded}/-${diff.linesRemoved}).`
+    ? `Preview affects ${plan.affectedObjectIds.length} object(s) (notes +${diff.notesAdded}/-${diff.notesRemoved}/~${diff.notesModified}, events +${diff.eventsAdded}/-${diff.eventsRemoved}, lines +${diff.linesAdded}/-${diff.linesRemoved}${blockAreaPart}).`
     : "Preview produced no chart changes.";
 
   return {

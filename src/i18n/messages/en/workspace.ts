@@ -176,6 +176,7 @@ export default {
   "workspace.welcome.drop.openSettings": "Open settings",
   "workspace.welcome.drop.invalidPackage": "The package {name} could not be validated.",
   "workspace.welcome.drop.unsupported": "This drop is not a chart, Extension, or note skin: {name}",
+  "workspace.welcome.mediaDrop.confirmTitle": "Use {name} to create a new chart?",
   "workspace.welcome.import.title": "Import chart",
   "workspace.welcome.import.chartTask": "Import chart {name}",
   "workspace.welcome.importing": "Importing {name}…",

@@ -20,7 +20,6 @@ const (
 	LineFlagUnbounded = 1 << 1
 	LineFlagStatic    = 1 << 2
 	LineFlagShader    = 1 << 3
-	LineFlagNoise     = 1 << 4
 	LineFlagConvert   = 1 << 5
 )
 
@@ -55,6 +54,8 @@ type LineSummary struct {
 	Group     float64      `json:"group"`
 	Father    float64      `json:"father"`
 	ID        string       `json:"id,omitempty"`
+	// LegacyNoise marks a source line that needs the open-time noise migration.
+	LegacyNoise bool `json:"legacyNoise,omitempty"`
 }
 
 // Index is the complete line index for one chart source.
@@ -487,9 +488,7 @@ func SummarizeLine(line any, index int, tempo *TempoMap, byteOffset, byteLength 
 	if hasShader {
 		flags |= LineFlagShader
 	}
-	if _, present := record["_reduxNoiseLine"]; present {
-		flags |= LineFlagNoise
-	}
+	_, legacyNoise := record["_reduxNoiseLine"]
 
 	var startSeconds *float64
 	if lineBounds.timed {
@@ -543,6 +542,7 @@ func SummarizeLine(line any, index int, tempo *TempoMap, byteOffset, byteLength 
 		Flags:           flags,
 		Group:           group,
 		Father:          father,
+		LegacyNoise:     legacyNoise,
 	}
 	if id, ok := record["id"].(string); ok {
 		summary.ID = id

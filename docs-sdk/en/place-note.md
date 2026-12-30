@@ -187,7 +187,7 @@ Limits that matter:
 - `lines` has no delete operation.
 - A new line inserted in the same request is addressed by `lineIndex` equal to the old line count plus its insert position.
 - Events support the base tracks (`moveXEvents`, `moveYEvents`, `rotateEvents`, `alphaEvents`, `speedEvents`) and the extended tracks (`scaleXEvents`, `scaleYEvents`, `colorEvents`, `paintEvents`, `textEvents`, `inclineEvents`, `gifEvents`).
-- For native `blockAreas`, `scaleXEvents` / `scaleYEvents` are multipliers relative to the base box width/height (default `1`), not pixels unless using a `1×1` unit box; always use `isInvert` (never `isSubtract`); `readyFlash` is seconds or boolean (default `0.5s`); `chart.read("blockAreas")` windows overlap `appearTime..disappearTime`, so the default open-ended sentinel `[1000000, 0, 1]` hits every window. AI writes to legacy `_reduxNoiseLine` are hard-rejected.
+- For native `blockAreas`, `scaleXEvents` / `scaleYEvents` are multipliers relative to the base box width/height (default `1`), not pixels unless using a `1×1` unit box; always use `isInvert` (never `isSubtract`); `readyFlash` is seconds or boolean (default `0.5s`); `chart.read("blockAreas")` windows overlap `appearTime..disappearTime`, so the default open-ended sentinel `[1000000, 0, 1]` hits every window. Legacy `_reduxNoiseLine` lines migrate to native `blockAreas` on open; AI writes to `_reduxNoiseLine` are rejected.
 
 ## Update selected notes
 

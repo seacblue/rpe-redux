@@ -10,7 +10,7 @@ export type HitTestCoordinateSpace = "chart-time";
 export type HitTestEventLayer = number | "extended";
 export type HitTestValue = number | readonly number[] | string | null;
 /** Event tracks accepted by a temporal query, including the synthetic noise track. */
-export type HitTestEventType = EventTrackName | "noiseActiveEvents";
+export type HitTestEventType = EventTrackName;
 /** Stable ordering applied to every temporal query response. */
 export type HitTestAtOrdering = "lineIndex,notes,judgeLine,eventTrack,eventIndex";
 

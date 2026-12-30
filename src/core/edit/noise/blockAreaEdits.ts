@@ -6,11 +6,7 @@
  * and transform metadata (`anchor`, `transform*`, `color`, `isInvert`,
  * `readyFlash`, and interval extras), and never mutates the previous chart.
  */
-import type { Chart, JudgeLine } from "../../global/chart/chart.ts";
-import { createChartObjectId, isChartObjectId } from "../../global/chart/identity.ts";
-import { bakeNoiseLine } from "../../global/chart/noise/bakeNoiseLine.ts";
 import {
-  BLOCK_AREA_EVENT_TRACKS,
   type BlockArea,
   type BlockAreaEvent,
   type BlockAreaInterval,
@@ -21,17 +17,7 @@ import {
   createDefaultBlockArea,
   duplicateBlockArea as duplicateBlockAreaValue,
 } from "../../global/chart/noise/blockAreaFactory.ts";
-import { lineNoiseConflicts } from "../../global/chart/noise/lineNoiseConflicts.ts";
-import {
-  NOISE_LINE_FIELD,
-  noiseAreaForLine,
-  noiseLineSettings,
-  validNoiseLineSettings,
-} from "../../global/chart/noise/noiseLine.ts";
-import { noiseParentIndex } from "../../global/chart/noise/noiseParent.ts";
-import { remapShaderLines, rootShaderEventCounts } from "../../global/chart/shader/shaderEvents.ts";
 import { compareBeats, isDenseBeat, type Beat } from "../../global/chart/timing/beat.ts";
-import { TempoMap } from "../../global/chart/timing/tempo.ts";
 import { isRecord } from "../../utils/guards.ts";
 import type { EditorSession } from "../session/session.ts";
 import {
@@ -92,15 +78,10 @@ export interface BlockAreaPropsPatch {
   readonly topRight?: BlockAreaPoint;
 }
 
-/** Options accepted by {@link duplicateBlockArea} and {@link convertNoiseLineToBlockArea}. */
+/** Options accepted by {@link duplicateBlockArea}. */
 export interface DuplicateBlockAreaOptions {
   readonly label?: string;
   readonly select?: boolean;
-}
-
-/** Options accepted by {@link convertNoiseLineToBlockArea}. */
-export interface ConvertNoiseLineOptions extends DuplicateBlockAreaOptions {
-  readonly removeSourceLine?: boolean;
 }
 
 /** True when `value` is a finite 2D point object. */
@@ -117,30 +98,6 @@ function isValidPoint(value: unknown): value is BlockAreaPoint {
 /** True when `value` represents an explicit request to clear custom area colour. */
 function isColorClearValue(value: unknown): boolean {
   return value === null || value === undefined || value === "";
-}
-
-/** Assign a fresh unique ID to a converted area and any missing/colliding track events. */
-function ensureConvertedAreaIds(area: BlockArea): BlockArea {
-  const usedIds = new Set<string>();
-  const areaId = createChartObjectId();
-  area.id = areaId;
-  usedIds.add(areaId);
-  for (const trackName of BLOCK_AREA_EVENT_TRACKS) {
-    const track = area[trackName];
-    if (!Array.isArray(track)) {
-      continue;
-    }
-    for (const event of track) {
-      if (!isRecord(event)) {
-        continue;
-      }
-      if (!isChartObjectId(event.id) || usedIds.has(event.id)) {
-        event.id = createChartObjectId();
-      }
-      usedIds.add(event.id as string);
-    }
-  }
-  return area;
 }
 
 /**
@@ -486,145 +443,4 @@ export function translateBlockArea(
     }
   }
   return commitAreaReplacement(session, located, next, options.label ?? "Move noise area");
-}
-
-/**
- * Convert a legacy `_reduxNoiseLine` judge line into a native `BlockArea` in one undo step.
- *
- * Uses exact projection via `noiseAreaForLine` and falls back to `bakeNoiseLine`
- * when complex ancestor chains or trajectories cannot be projected directly.
- * By default (or when the line still has child lines, shader references, or is
- * the sole remaining line), strips `_reduxNoiseLine` and zeros
- * `eventLayers[0].alphaEvents` to preserve indices without double rendering.
- */
-export function convertNoiseLineToBlockArea(
-  session: EditorSession,
-  lineIndex: number,
-  options: ConvertNoiseLineOptions = {},
-): BlockAreaMutationResult {
-  const chart = session.chart;
-  const lines = chart.judgeLineList;
-  if (
-    !Array.isArray(lines) ||
-    !Number.isSafeInteger(lineIndex) ||
-    lineIndex < 0 ||
-    lineIndex >= lines.length
-  ) {
-    return failBlockAreaMutation("invalid_line_index");
-  }
-  const line = lines[lineIndex];
-  if (!noiseLineSettings(line) || !validNoiseLineSettings(line)) {
-    return failBlockAreaMutation("not_noise_line");
-  }
-  const conflicts = lineNoiseConflicts(line);
-  if (conflicts.notes > 0 || conflicts.alphaEvents > 0 || conflicts.speedEvents > 0) {
-    return failBlockAreaMutation("incompatible_noise_line");
-  }
-
-  let tempo: TempoMap;
-  try {
-    tempo = new TempoMap(chart.BPMList);
-  } catch {
-    return failBlockAreaMutation("invalid_bpm_list");
-  }
-
-  let area: BlockArea | null;
-  try {
-    area = noiseAreaForLine(line, tempo, chart);
-  } catch {
-    const template = noiseAreaForLine(
-      { ...line, father: -1, eventLayers: [], extended: {} },
-      tempo,
-    );
-    if (!template) {
-      return failBlockAreaMutation("conversion_failed");
-    }
-    try {
-      area = bakeNoiseLine(chart, lineIndex, tempo, template);
-    } catch {
-      return failBlockAreaMutation("conversion_failed");
-    }
-  }
-  if (!area) {
-    return failBlockAreaMutation("conversion_failed");
-  }
-
-  ensureConvertedAreaIds(area);
-  const existingAreas = chart.blockAreaList ?? [];
-  const nextAreaIndex = existingAreas.length;
-  const nextAreas = [...existingAreas, area];
-
-  const hasChildLine = lines.some(
-    (candidate, index) => index !== lineIndex && noiseParentIndex(candidate.father) === lineIndex,
-  );
-  const shaderCounts = rootShaderEventCounts(chart);
-  const hasShaderReference =
-    (shaderCounts.get(lineIndex) ?? 0) > 0 || Boolean(line.extended?.paintEvents?.length);
-  const canRemove =
-    options.removeSourceLine === true && lines.length > 1 && !hasChildLine && !hasShaderReference;
-
-  const label = options.label ?? "Convert noise line to block area";
-  let committed: boolean;
-  if (canRemove) {
-    const destinations = new Map<number, number>();
-    let destination = 0;
-    for (let index = 0; index < lines.length; index += 1) {
-      if (index !== lineIndex) {
-        destinations.set(index, destination);
-        destination += 1;
-      }
-    }
-    const nextLines = lines.flatMap((entry, index) => {
-      if (index === lineIndex) {
-        return [];
-      }
-      const father = noiseParentIndex(entry.father);
-      if (father < 0) {
-        return [entry];
-      }
-      const nextFather = destinations.get(father) ?? -1;
-      return nextFather === father ? [entry] : [{ ...entry, father: nextFather }];
-    });
-    const nextChart: Chart = remapShaderLines(
-      chart,
-      { ...chart, judgeLineList: nextLines, blockAreaList: nextAreas },
-      destinations,
-    );
-    const nextLineIndex =
-      destinations.get(session.lineIndex) ?? Math.min(session.lineIndex, nextLines.length - 1);
-    committed = session.commitLineChart(label, nextChart, nextLineIndex);
-  } else {
-    const external: JudgeLine = { ...line };
-    delete external[NOISE_LINE_FIELD];
-    const layers = [...(external.eventLayers ?? [])];
-    layers[0] = {
-      ...layers[0],
-      alphaEvents: [
-        {
-          id: createChartObjectId(),
-          startTime: [0, 0, 1],
-          endTime: [1, 0, 1],
-          start: 0,
-          end: 0,
-        },
-      ],
-    };
-    external.eventLayers = layers;
-    const nextLines = [...lines];
-    nextLines[lineIndex] = external;
-    committed = session.commitChart(
-      label,
-      { ...chart, judgeLineList: nextLines, blockAreaList: nextAreas },
-      session.selectionState(),
-      areaHistoryMetadata(area),
-    );
-  }
-
-  if (!committed) {
-    return failBlockAreaMutation("commit_rejected");
-  }
-  if (options.select !== false) {
-    selectBlockArea(blockAreaSelectionKey(area, nextAreaIndex));
-  }
-  return { ok: true, index: nextAreaIndex, id: area.id ?? null, area };
 }

@@ -334,11 +334,6 @@ export interface TransactionCommitOptions {
   /** Current host generation captured immediately before planning/commit. */
   readonly currentGeneration?: number;
   readonly origin?: HistoryEntryOrigin;
-  /**
-   * Internal: the transaction planner already validated noise-line
-   * compatibility for this chart. Only the transaction kernel sets it.
-   */
-  readonly validatedNoise?: boolean;
   /** Internal precomputed revision for a streamed line-local transaction. */
   readonly afterFingerprint?: string;
   /** Internal COW estimate; avoids recursively sizing shared chart subtrees. */

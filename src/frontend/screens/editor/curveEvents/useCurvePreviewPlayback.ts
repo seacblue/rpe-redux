@@ -4,13 +4,24 @@
  * The curve draft is not a separate renderer: the chart underlay is always
  * visible, and the A-B marker is the current transport position mapped into the
  * generation range. The hook publishes progress and loop seeks to the shared
- * transport; it never paints a separate preview. While the transport plays it
- * hands progress straight to the marker canvas instead of updating the shared
- * store, so playback does not re-render the overlay or its inspector.
+ * transport and applies either judge-line or native noise-area preview
+ * isolation depending on the resolved curve target.
  */
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { beatValue } from "../../../../core/global/chart/timing/beat.ts";
-import { editorLine, editorLoopRange } from "../../../../core/edit/state/publishedValues.ts";
+import {
+  resolveBlockAreaIndex,
+  selectedBlockAreaId,
+} from "../../../../core/edit/noise/blockAreaSelection.ts";
+import {
+  editorLine,
+  editorLoopRange,
+  editorMultiLineActive,
+  editorMultiLineMode,
+  editorMultiLineNoiseIndices,
+  editorNoiseOptions,
+} from "../../../../core/edit/state/publishedValues.ts";
+import { resolveCurveTarget } from "../../../../core/edit/events/curveTarget.ts";
 import type { EditorRuntime } from "../workspace/runtime/composition/EditorRuntime.tsx";
 import { applyCurvePreviewLine, curvePreviewLineTargets } from "./previewIsolation.ts";
 import { curvePreviewState, updateCurvePreview } from "./store.ts";
@@ -40,34 +51,103 @@ export function useCurvePreviewPlayback(options: {
 }): void {
   const { active, previewLineOnly, runtime } = options;
   const publishedLine = useSyncExternalStore(editorLine.subscribe, editorLine.get, editorLine.get);
+  useSyncExternalStore(
+    editorMultiLineActive.subscribe,
+    editorMultiLineActive.get,
+    editorMultiLineActive.get,
+  );
+  useSyncExternalStore(
+    editorMultiLineMode.subscribe,
+    editorMultiLineMode.get,
+    editorMultiLineMode.get,
+  );
+  const multiLineNoiseIndices = useSyncExternalStore(
+    editorMultiLineNoiseIndices.subscribe,
+    editorMultiLineNoiseIndices.get,
+    editorMultiLineNoiseIndices.get,
+  );
+  // Noise options republish on every chart content revision, so using the
+  // snapshot in this effect refreshes isolation after edits and undo/redo.
+  const noiseOptions = useSyncExternalStore(
+    editorNoiseOptions.subscribe,
+    editorNoiseOptions.get,
+    editorNoiseOptions.get,
+  );
+  const activeNoiseKey = useSyncExternalStore(
+    selectedBlockAreaId.subscribe,
+    selectedBlockAreaId.get,
+    selectedBlockAreaId.get,
+  );
+  const targetExpression = useSyncExternalStore(
+    curvePreviewState.subscribe,
+    () => curvePreviewState.get().targetExpression,
+    () => curvePreviewState.get().targetExpression,
+  );
   const onProgressRef = useRef(options.onProgress);
   onProgressRef.current = options.onProgress;
 
-  // The edited line is highlighted for the whole curve session, not only while
-  // the transport runs; the checkbox decides whether the rest of the chart is
-  // hidden as well. `editorLine` is the published selection cell, so switching
-  // lines while the pane is open re-applies the filter instead of leaving it on
-  // the previous line.
+  const effectiveNoiseMode = runtime?.session.noiseMode ?? "none";
+
+  // Apply preview isolation for the resolved target: judge lines keep their red
+  // focus highlight and optional soloLine, while native noise targets never
+  // tint an unrelated judge line and isolate only the selected noise areas.
   useEffect(() => {
     const preview = runtime?.preview;
-    if (!preview) {
+    const session = runtime?.session;
+    if (!preview || !session) {
       return;
     }
     const parsed = Number(publishedLine);
-    const line =
-      Number.isInteger(parsed) && parsed >= 0 ? parsed : (runtime?.session.lineIndex ?? 0);
-    applyCurvePreviewLine(
-      preview,
-      curvePreviewLineTargets({ active, previewLineOnly, lineIndex: line }),
-    );
-    return () => applyCurvePreviewLine(preview, { soloLine: null, focusLine: null });
-  }, [active, previewLineOnly, runtime, publishedLine]);
+    const activeLineIndex =
+      Number.isInteger(parsed) && parsed >= 0 ? parsed : (session.lineIndex ?? 0);
+    const resolvedNoiseIndex = resolveBlockAreaIndex(session.chart, activeNoiseKey);
+    const target = resolveCurveTarget({
+      chart: session.chart,
+      expression: targetExpression,
+      activeLineIndex,
+      noiseMode: effectiveNoiseMode,
+      selectedNoiseIndex: resolvedNoiseIndex >= 0 ? resolvedNoiseIndex : null,
+      multiLineNoiseIndices,
+    });
+    if (target.kind === "noise") {
+      applyCurvePreviewLine(
+        preview,
+        curvePreviewLineTargets({
+          active,
+          previewLineOnly,
+          lineIndex: activeLineIndex,
+          noiseIndices: target.areaIndices,
+        }),
+      );
+    } else if (target.kind === "line") {
+      applyCurvePreviewLine(
+        preview,
+        curvePreviewLineTargets({
+          active,
+          previewLineOnly,
+          lineIndex: target.lineIndex,
+        }),
+      );
+    } else {
+      applyCurvePreviewLine(preview, { soloLine: null, focusLine: null, soloNoiseIndices: null });
+    }
+    return () =>
+      applyCurvePreviewLine(preview, { soloLine: null, focusLine: null, soloNoiseIndices: null });
+  }, [
+    active,
+    activeNoiseKey,
+    effectiveNoiseMode,
+    multiLineNoiseIndices,
+    noiseOptions,
+    previewLineOnly,
+    publishedLine,
+    runtime,
+    targetExpression,
+  ]);
 
   // Publish the active A-B range for the shared transport's visual marker. The
   // range is in audio seconds because the progress card reads the audio clock;
   // chart beats are converted through the live tempo map and chart offset.
-  // Playback still loops over this range, but the transport remains full-track
-  // so its spectrum never needs to be re-analysed or stretched.
   useEffect(() => {
     if (!active || !runtime) {
       editorLoopRange.set(null);

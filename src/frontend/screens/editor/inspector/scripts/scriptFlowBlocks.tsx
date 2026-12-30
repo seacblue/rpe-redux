@@ -67,6 +67,7 @@ function visualCategoryForStep(step: NonProcedureStep): ScriptVisualCategory {
     case "marker":
     case "shaderEvent":
     case "effect":
+    case "blockArea":
     case "batchEdit":
     case "cloneEvents":
       return "objects";

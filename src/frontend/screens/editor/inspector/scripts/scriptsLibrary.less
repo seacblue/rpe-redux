@@ -367,71 +367,6 @@
   gap: var(--space-3);
 }
 
-.redux-script-action-host,
-.redux-script-action-library {
-  min-width: 0;
-  min-height: 0;
-}
-
-.redux-script-action-host {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.redux-script-action-library {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: var(--space-2-5);
-  overflow: hidden;
-}
-
-.redux-script-action-library .redux-script-library-scroll {
-  flex: 1 1 0;
-  min-height: 0;
-  align-content: start;
-  padding-inline-end: var(--space-1);
-}
-
-.redux-script-action-library .redux-script-node-palette-group h3 {
-  .redux-compact-section-heading();
-}
-
-.redux-script-action-library .redux-script-node-palette-group h3::after {
-  .redux-compact-section-heading-rule();
-  left: var(--space-3);
-}
-
-.redux-script-action-library .redux-script-node-palette-group {
-  gap: var(--space-1);
-  padding-block-start: var(--space-3);
-}
-
-.redux-script-action-library .redux-script-node-palette-group:first-child {
-  padding-block-start: 0;
-}
-
-.redux-script-action-library .redux-script-node-palette-item {
-  display: flex;
-  width: 100%;
-  min-height: var(--control-height);
-  align-items: center;
-  justify-content: flex-start;
-  padding: var(--space-1) var(--space-2-5);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--foreground);
-  text-align: start;
-}
-
-.redux-script-action-library .redux-script-node-palette-item:hover:not(:disabled),
-.redux-script-action-library .redux-script-node-palette-item:focus-visible {
-  background: var(--surface-hover);
-}
-
 .redux-script-package-tree {
   display: flex;
   flex-direction: column;
@@ -465,7 +400,7 @@
 }
 
 .redux-script-package-row .redux-script-package-run,
-.redux-script-row .redux-script-run {
+.redux-script-row .redux-script-row-menu {
   flex: none;
   opacity: 0.78;
   pointer-events: auto;
@@ -474,8 +409,8 @@
 
 .redux-script-package-row:hover .redux-script-package-run,
 .redux-script-package-row:focus-within .redux-script-package-run,
-.redux-script-row:hover .redux-script-run,
-.redux-script-row:focus-within .redux-script-run {
+.redux-script-row:hover .redux-script-row-menu,
+.redux-script-row:focus-within .redux-script-row-menu {
   opacity: 1;
 }
 

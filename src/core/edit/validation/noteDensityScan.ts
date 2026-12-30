@@ -13,7 +13,6 @@
  * it on a plain chart snapshot.
  */
 import { isPlayableNoteRange, type Chart, type JudgeLine } from "../../global/chart/chart.ts";
-import { isNoiseLine } from "../../global/chart/noise/noiseLineSettings.ts";
 import { noteIsFake } from "../../global/chart/optionalFeatures.ts";
 import { fromNumber, type Beat } from "../../global/chart/timing/beat.ts";
 import { SpeedIntegral } from "../../global/chart/timing/events.ts";
@@ -100,7 +99,7 @@ export function scanNoteDensity(chart: Chart, options: NoteDensityOptions): Note
       continue;
     }
     const line = lines[lineIndex];
-    if (!line || typeof line !== "object" || isNoiseLine(line)) {
+    if (!line || typeof line !== "object") {
       continue;
     }
     const rateAt = lineRateSampler(line, tempo);

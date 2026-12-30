@@ -20,7 +20,6 @@ import { drawLine, drawLineLyrics } from "./previewGuides.ts";
 import { preparedLineCache, type PreparedPreviewLine } from "./preparedLineCache.ts";
 import { passesForSampling } from "./previewPassOrder.ts";
 import type { JudgeLine, JudgeLineNote } from "../../../../../../core/global/chart/chart.ts";
-import { noiseLineSettings } from "../../../../../../core/global/chart/noise/noiseLine.ts";
 import type {
   NoteEntry,
   NoteState,
@@ -888,7 +887,6 @@ export function drawLinePasses(
       holdCapScale: 1,
       lineScaleX: 1,
       lineScaleY: 1,
-      isNoiseLine: false,
     };
     prepared.frame = preparedGeneration;
     prepared.state = state;
@@ -908,7 +906,6 @@ export function drawLinePasses(
     prepared.holdCapScale = localXScale > 0 ? localYScale / localXScale : 1;
     prepared.lineScaleX = state.scaleX;
     prepared.lineScaleY = state.scaleY;
-    prepared.isNoiseLine = noiseLineSettings(runtime.line) !== null;
     preparedLines[index] = prepared;
     return prepared;
   };
@@ -976,9 +973,6 @@ export function drawLinePasses(
         pass.kind === "line" &&
         !isPreviewLineInteractable(chart.judgeLineList?.[index], paintedState)
       ) {
-        continue;
-      }
-      if (prepared.isNoiseLine) {
         continue;
       }
       if (

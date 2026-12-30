@@ -64,7 +64,8 @@ import { registerDeferredCatalogs } from "../../i18n/deferred.ts";
 import type { Theme } from "../../core/theme/themes.ts";
 
 // Register the product-page text with the shell's chunk and install the
-// note-skin bridge/loading paint with the surfaces they serve.
+// note-skin bridge/loading paint with the surfaces they serve. Bundled UI and
+// canvas faces are warmed by App before this lazy shell is mounted.
 registerDeferredCatalogs();
 installNoteSkinBridge();
 installLoadingPaint();

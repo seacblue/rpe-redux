@@ -14,32 +14,46 @@ import { scriptRegistry } from "../../../../../core/scripts/scriptRegistry.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
 import type { Language } from "../../../../../i18n/index.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
+import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
 import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
+import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
+import { Input } from "../../../../../design/components/input/Input.tsx";
+import { Popconfirm } from "../../../../../design/components/popconfirm/Popconfirm.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
+import { reportValidationIssues } from "../../../../../design/patterns/validationFeedback.ts";
 import { useActiveWorkspaceModeId } from "../../workspace/container/workspaceModes.ts";
 import { useEditorRuntime } from "../../workspace/runtime/composition/EditorRuntime.tsx";
 import { ExtensionScriptList } from "./ExtensionScriptList.tsx";
-import { MacroRecorderPanel } from "../../../global/sections/macroRecorder/MacroRecorderPanel.tsx";
+import { requestParameterValues } from "./ParameterForm.tsx";
+import { resolveScriptUiText } from "./scriptFallbackText.ts";
+import { ScriptPreviewSummary } from "./ScriptPreviewSummary.tsx";
 import { ScriptBlockEditor } from "./ScriptBlockEditor.tsx";
 import { ScriptI18nEditor } from "./ScriptI18nEditor.tsx";
 import { ScriptI18nEditorProvider } from "./scriptI18nContext.ts";
 import { displayScriptText, rawScriptText, setScriptCatalogText } from "./scriptI18nModel.ts";
 import {
+  deleteScriptLibraryScript,
   getScriptLibraryTree,
+  renameScriptLibraryScript,
+  scriptLibraryNameIssue,
   subscribeScriptLibraryTree,
   updateScriptLibraryScriptProgram,
+  type ScriptLibraryTree,
 } from "./scriptLibraryTree.ts";
 import {
   closeScriptWorkbench,
-  MACRO_RECORDER_WORKBENCH_ID,
   openScriptWorkbench,
   subscribeWorkbenchScript,
   workbenchScriptId,
 } from "./scriptWorkbenchSelection.ts";
 import {
+  appendTemplateWorkbenchItems,
+  cloneTemplateToLibrary,
   listScriptWorkbenchItems,
+  localLibraryScript,
   localScriptRecordId,
+  workbenchItemToSnapshot,
   type ScriptWorkbenchItem,
 } from "./scriptWorkbenchItems.ts";
 import { renameScriptParameterReferences } from "./scriptParameterModel.ts";
@@ -49,8 +63,16 @@ import {
   registerMacroScriptInsertionHandler,
 } from "./macroScriptBridge.ts";
 
-/** Expanded read-only detail page matching the historical workbench shell. */
+interface SecondaryRenamePromptState {
+  readonly anchor: HTMLElement;
+  readonly value: string;
+  readonly error?: string;
+}
+
+/** Expanded script workbench detail page supporting local management and read-only inspection. */
 function ScriptSecondaryPage({
+  localId,
+  localTree,
   script,
   steps,
   onChange,
@@ -59,7 +81,11 @@ function ScriptSecondaryPage({
   editableI18n,
   onChangeTranslations,
   onSetSourceLanguage,
+  onRename,
+  onDelete,
 }: {
+  localId: string | null;
+  localTree: ScriptLibraryTree;
   script: ScriptWorkbenchItem;
   steps: readonly ExtensionScriptStep[];
   onChange(steps: readonly ExtensionScriptStep[]): void;
@@ -72,13 +98,209 @@ function ScriptSecondaryPage({
   editableI18n: boolean;
   onChangeTranslations?: (next: ExtensionTranslations) => void;
   onSetSourceLanguage?: (language: Language) => void;
+  onRename?: (name: string) => void;
+  onDelete?: () => void;
 }) {
-  const { t, language } = useTranslation();
+  const { t, tRaw, language } = useTranslation();
   const runtime = useEditorRuntime();
   const [detailView, setDetailView] = useState<"flow" | "i18n">("flow");
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [addedLanguages, setAddedLanguages] = useState<readonly Language[]>([]);
+  const [renamePrompt, setRenamePrompt] = useState<SecondaryRenamePromptState | null>(null);
+  const [deleteAnchor, setDeleteAnchor] = useState<HTMLElement | null>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const renameConfirmRef = useRef<HTMLButtonElement>(null);
+  const localRecord = localId ? localLibraryScript(localId, localTree) : undefined;
   const sourceLanguage = script.sourceLanguage;
   const translations = useMemo(() => script.translations ?? {}, [script.translations]);
   const editingLanguage: Language = language === "zh" ? "zh" : "en";
+  const handleAddLanguage = useCallback((nextLanguage: Language) => {
+    setAddedLanguages((current) =>
+      current.includes(nextLanguage) ? current : [...current, nextLanguage],
+    );
+  }, []);
+  const renamePromptIncomplete =
+    localId !== null &&
+    renamePrompt !== null &&
+    scriptLibraryNameIssue(
+      "script",
+      renamePrompt.value,
+      localRecord?.folderId ?? script.folderId ?? "",
+      localTree,
+      localId,
+    ) !== null;
+
+  const renameOpen = renamePrompt !== null;
+  useEffect(() => {
+    if (!renameOpen) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      renameInputRef.current?.focus({ preventScroll: true });
+      if (typeof renameInputRef.current?.select === "function") {
+        renameInputRef.current.select();
+      }
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [renameOpen]);
+
+  useEffect(() => {
+    if (!renamePrompt?.error) {
+      return;
+    }
+    reportValidationIssues(renameConfirmRef.current, [
+      {
+        control: renameInputRef.current,
+        message: renamePrompt.error,
+      },
+    ]);
+  }, [renamePrompt]);
+
+  const beginRename = (anchor: HTMLElement): void => {
+    if (localId === null || !onRename) {
+      return;
+    }
+    setDeleteAnchor(null);
+    setRenamePrompt({
+      anchor,
+      value: localRecord?.name ?? script.label,
+    });
+  };
+
+  const confirmRename = (): void => {
+    if (localId === null || !renamePrompt || !onRename) {
+      setRenamePrompt(null);
+      return;
+    }
+    const issue = scriptLibraryNameIssue(
+      "script",
+      renamePrompt.value,
+      localRecord?.folderId ?? script.folderId ?? "",
+      localTree,
+      localId,
+    );
+    if (issue) {
+      setRenamePrompt({
+        ...renamePrompt,
+        error: t(
+          issue === "empty"
+            ? "editorPanels.scripts.scriptNameRequired"
+            : "editorPanels.scripts.duplicateScriptName",
+        ),
+      });
+      return;
+    }
+    onRename(renamePrompt.value.trim());
+    setRenamePrompt(null);
+  };
+
+  const beginDelete = (anchor: HTMLElement): void => {
+    if (localId === null || !onDelete) {
+      return;
+    }
+    setRenamePrompt(null);
+    setDeleteAnchor(anchor);
+  };
+
+  const confirmDelete = (): void => {
+    setDeleteAnchor(null);
+    onDelete?.();
+  };
+
+  const hasParameters = Boolean(
+    script.parameters && Object.keys(script.parameters.parameters).length > 0,
+  );
+  const previewSnapshot = useMemo(
+    () =>
+      workbenchItemToSnapshot({
+        ...script,
+        steps,
+      }),
+    [script, steps],
+  );
+
+  const executeScript = useCallback(
+    async (explicitValues?: Readonly<Record<string, unknown>>) => {
+      if (applying) {
+        return;
+      }
+      setApplying(true);
+      try {
+        if (scriptRegistry.hasScript(script.id)) {
+          await scriptRegistry.run(script.id, explicitValues);
+        } else {
+          const tempDispose = scriptRegistry.register(
+            {
+              id: script.id,
+              label: script.label,
+              ...(script.description === undefined ? {} : { description: script.description }),
+              ...(script.parameters === undefined ? {} : { parameters: script.parameters }),
+              steps,
+              builtin: true,
+            },
+            { shortcut: false },
+          );
+          try {
+            await scriptRegistry.run(script.id, explicitValues);
+          } finally {
+            tempDispose();
+          }
+        }
+        setPreviewOpen(false);
+      } finally {
+        setApplying(false);
+      }
+    },
+    [applying, script, steps],
+  );
+
+  const openParameterizedPreview = useCallback(async () => {
+    if (!script.parameters) {
+      return;
+    }
+    const collected = await requestParameterValues({
+      owner: "scripts",
+      scriptId: script.id,
+      schema: script.parameters,
+      ...(script.translations === undefined ? {} : { translations: script.translations }),
+      previewScript: previewSnapshot,
+      submitLabel: resolveScriptUiText(
+        tRaw,
+        "workspace.scripts.studio.action.apply",
+        "Apply",
+        "应用",
+        undefined,
+        language,
+      ),
+      title: script.label,
+    });
+    if (collected !== null) {
+      await executeScript(collected);
+    }
+  }, [executeScript, language, previewSnapshot, script, tRaw]);
+
+  const handleDryRunClick = (): void => {
+    if (hasParameters) {
+      void openParameterizedPreview();
+      return;
+    }
+    setPreviewOpen((open) => !open);
+  };
+
+  const handleApplyClick = (): void => {
+    if (hasParameters) {
+      void openParameterizedPreview();
+      return;
+    }
+    void executeScript();
+  };
+
+  const handleForkTemplate = (): void => {
+    const forked = cloneTemplateToLibrary(script, "", localTree);
+    openScriptWorkbench({ id: forked.id }, runtime);
+  };
+
   const resolveText = useCallback(
     (value: ExtensionText, targetLanguage = editingLanguage): string =>
       displayScriptText(translations, sourceLanguage, value, targetLanguage),
@@ -128,9 +350,91 @@ function ScriptSecondaryPage({
           </Button>
           <span className="redux-script-library-name-group">
             <strong className="redux-script-library-name">{script.label}</strong>
+            {localId !== null && onRename ? (
+              <IconButton
+                icon="pencil"
+                size="small"
+                className="redux-script-library-edit"
+                data-script-action="rename-script"
+                label={t("workspace.scripts.studio.library.rename")}
+                onClick={(event) => beginRename(event.currentTarget)}
+              />
+            ) : null}
           </span>
         </div>
         <div className="redux-script-secondary-header-actions">
+          {script.template ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outlined"
+              data-script-action="fork-template"
+              onClick={handleForkTemplate}
+            >
+              <Icon name="plus" size={14} />
+              <span>
+                {resolveScriptUiText(
+                  tRaw,
+                  "workspace.scripts.studio.builtin.fork",
+                  "Duplicate as my script",
+                  "复制为我的脚本",
+                  undefined,
+                  language,
+                )}
+              </span>
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="outlined"
+            data-script-action="dry-run-script"
+            disabled={applying}
+            onClick={handleDryRunClick}
+          >
+            <span>
+              {resolveScriptUiText(
+                tRaw,
+                "workspace.scripts.studio.action.dryRun",
+                "Dry run",
+                "试运行",
+                undefined,
+                language,
+              )}
+            </span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="solid"
+            data-script-action="apply-script"
+            disabled={applying}
+            onClick={handleApplyClick}
+          >
+            <span>
+              {resolveScriptUiText(
+                tRaw,
+                "workspace.scripts.studio.action.apply",
+                "Apply",
+                "应用",
+                undefined,
+                language,
+              )}
+            </span>
+          </Button>
+          {localId !== null && onDelete ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              iconText
+              data-script-action="delete-script"
+              onClick={(event) => beginDelete(event.currentTarget)}
+            >
+              <Icon name="trash" size={14} />
+              <span>{t("workspace.scripts.studio.library.delete")}</span>
+            </Button>
+          ) : null}
           <Segmented
             className="redux-script-detail-view-switch"
             ariaLabel={t("workspace.scripts.i18n.tabs" as never)}
@@ -143,6 +447,17 @@ function ScriptSecondaryPage({
           />
         </div>
       </header>
+      {previewOpen && !hasParameters && (
+        <div className="redux-script-workbench-readonly-bar">
+          <ScriptPreviewSummary
+            script={previewSnapshot}
+            enabled
+            applying={applying}
+            onApply={() => void executeScript()}
+            onClose={() => setPreviewOpen(false)}
+          />
+        </div>
+      )}
       {detailView === "i18n" ? (
         <ScriptI18nEditor
           scriptId={script.id}
@@ -152,6 +467,8 @@ function ScriptSecondaryPage({
           translations={translations}
           steps={steps}
           editable={editableI18n}
+          addedLanguages={addedLanguages}
+          onAddLanguage={handleAddLanguage}
           onChangeTranslations={(next) => onChangeTranslations?.(next)}
           onSetSourceLanguage={onSetSourceLanguage}
         />
@@ -175,6 +492,7 @@ function ScriptSecondaryPage({
                           scriptId={script.id}
                           steps={steps}
                           language={language}
+                          readOnly={localId === null}
                           parameters={script.parameters}
                           onChangeParameters={onChangeParameters}
                           onRenameParameter={onRenameParameter}
@@ -189,40 +507,58 @@ function ScriptSecondaryPage({
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-/** Render the restored recorder inside the same secondary page as scripts. */
-function MacroRecorderSecondaryPage() {
-  const { t } = useTranslation();
-  const runtime = useEditorRuntime();
-  return (
-    <div className="redux-script-secondary-page" data-redux-local-shortcuts="true" tabIndex={-1}>
-      <header className="redux-script-secondary-header redux-script-library-detail-heading">
-        <div className="redux-script-secondary-header-main">
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="redux-script-library-back"
-            onClick={() => closeScriptWorkbench(runtime)}
-          >
-            <Icon name="chevronLeft" size={14} />
-            <span>{t("workspace.scripts.studio.library.back")}</span>
-          </Button>
-          <span className="redux-script-library-name-group">
-            <strong className="redux-script-library-name">
-              {t("editorPanels.macroRecorder.title")}
-            </strong>
-          </span>
-        </div>
-      </header>
-      <div className="redux-script-secondary-body">
-        <div className="redux-script-secondary-stage">
-          <MacroRecorderPanel />
-        </div>
-      </div>
+      <Popconfirm
+        open={renamePrompt !== null}
+        anchor={renamePrompt?.anchor ?? null}
+        title={t("workspace.scripts.studio.library.rename")}
+        confirmLabel={t("common.action.confirm")}
+        confirmRef={renameConfirmRef}
+        confirmIncomplete={Boolean(renamePrompt && (renamePromptIncomplete || renamePrompt.error))}
+        onCancel={() => setRenamePrompt(null)}
+        onConfirm={confirmRename}
+      >
+        <FieldRow
+          density="compact"
+          label={t("editorPanels.scripts.scriptName")}
+          control={(id) => (
+            <Input
+              id={id}
+              ref={renameInputRef}
+              type="text"
+              aria-invalid={Boolean(renamePrompt?.error) || undefined}
+              data-autofocus="true"
+              data-script-rename-input="true"
+              value={renamePrompt?.value ?? ""}
+              onChange={(event) =>
+                setRenamePrompt((current) =>
+                  current
+                    ? { ...current, value: event.currentTarget.value, error: undefined }
+                    : current,
+                )
+              }
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  confirmRename();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setRenamePrompt(null);
+                }
+              }}
+            />
+          )}
+        />
+      </Popconfirm>
+      <Popconfirm
+        open={deleteAnchor !== null}
+        anchor={deleteAnchor}
+        title={t("workspace.scripts.studio.library.delete")}
+        description={t("workspace.scripts.studio.library.confirmDelete", { name: script.label })}
+        confirmLabel={t("common.action.delete")}
+        destructive
+        onCancel={() => setDeleteAnchor(null)}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }
@@ -247,23 +583,38 @@ export function ScriptWorkbenchPanel() {
     workbenchScriptId,
     workbenchScriptId,
   );
-  const [draftSteps, setDraftSteps] = useState<ReadonlyMap<string, readonly ExtensionScriptStep[]>>(
-    () => new Map(),
-  );
-  const draftStepsRef = useRef(draftSteps);
   const itemsRef = useRef<readonly ScriptWorkbenchItem[]>([]);
-  const macroRecorderSelected = selectedId === MACRO_RECORDER_WORKBENCH_ID;
+
+  const handleDeleteLocalScript = useCallback(
+    (scriptId: string): void => {
+      if (getMacroScriptInsertionContext()?.scriptId === scriptId) {
+        clearMacroScriptInsertionContext();
+      }
+      if (workbenchScriptId() === scriptId) {
+        closeScriptWorkbench(runtime);
+      }
+      deleteScriptLibraryScript(scriptId);
+    },
+    [runtime],
+  );
+
   useEffect(() => {
     return registerMacroScriptInsertionHandler(({ steps: recorded }) => {
       const context = getMacroScriptInsertionContext();
       if (!context) {
         return { ok: false, insertedCount: 0, reason: "No script insertion cursor is active" };
       }
-      const liveSteps = (() => {
-        const item = itemsRef.current.find((candidate) => candidate.id === context.scriptId);
-        return draftStepsRef.current.get(context.scriptId) ?? item?.steps ?? [];
-      })();
-      const inserted = context.insert(recorded, liveSteps);
+      const localId = localScriptRecordId(context.scriptId, getScriptLibraryTree());
+      const item = itemsRef.current.find((candidate) => candidate.id === context.scriptId);
+      if (!localId || !item || item.builtin || !item.local) {
+        clearMacroScriptInsertionContext();
+        return {
+          ok: false,
+          insertedCount: 0,
+          reason: "The target script is no longer editable",
+        };
+      }
+      const inserted = context.insert(recorded, item.steps);
       clearMacroScriptInsertionContext();
       if (inserted.insertedCount === 0) {
         openScriptWorkbench({ id: context.scriptId }, runtime);
@@ -274,16 +625,7 @@ export function ScriptWorkbenchPanel() {
           reason: "The recording has no declarative script nodes",
         };
       }
-      const localId = localScriptRecordId(context.scriptId, getScriptLibraryTree());
-      if (localId) {
-        updateScriptLibraryScriptProgram(localId, { steps: inserted.steps });
-      } else {
-        setDraftSteps((current) => {
-          const next = new Map(current);
-          next.set(context.scriptId, inserted.steps);
-          return next;
-        });
-      }
+      updateScriptLibraryScriptProgram(localId, { steps: inserted.steps });
       openScriptWorkbench({ id: context.scriptId }, runtime);
       return {
         ok: true,
@@ -294,66 +636,69 @@ export function ScriptWorkbenchPanel() {
   }, [runtime]);
   const items = useMemo(() => {
     void language;
-    return listScriptWorkbenchItems(
+    const registered = listScriptWorkbenchItems(
       scripts,
       tRaw,
       t("workspace.scripts.studio.library.myScripts"),
       t("workspace.scripts.studio.library.builtin"),
+      localTree,
     );
-  }, [language, scripts, t, tRaw]);
+    const templateGroupLabel = resolveScriptUiText(
+      tRaw,
+      "workspace.scripts.studio.template.group",
+      "Reference templates",
+      "范例模板",
+      undefined,
+      language,
+    );
+    return appendTemplateWorkbenchItems(registered, tRaw, templateGroupLabel, language);
+  }, [language, localTree, scripts, t, tRaw]);
   useEffect(() => {
-    draftStepsRef.current = draftSteps;
     itemsRef.current = items;
-  }, [draftSteps, items]);
+  }, [items]);
   const selected = items.find((script) => script.id === selectedId) ?? null;
-  if (expanded && macroRecorderSelected) {
-    return (
-      <div className="redux-script-workbench is-secondary-page" data-script-workbench-view="macro">
-        <MacroRecorderSecondaryPage />
-      </div>
-    );
-  }
   if (expanded && selected) {
-    const localId = localScriptRecordId(selected.id, localTree);
-    const steps = localId ? selected.steps : (draftSteps.get(selected.id) ?? selected.steps);
+    const localId = selected.local ? localScriptRecordId(selected.id, localTree) : null;
+    const isLiveLocal = (id: string): boolean =>
+      localScriptRecordId(id, getScriptLibraryTree()) !== null;
     return (
       <div className="redux-script-workbench is-secondary-page" data-script-workbench-view="editor">
         <ScriptSecondaryPage
           key={selected.id}
+          localId={localId}
+          localTree={localTree}
           script={selected}
-          steps={steps}
+          steps={selected.steps}
           onChange={(nextSteps) => {
-            if (localId) {
+            if (localId && isLiveLocal(localId)) {
               updateScriptLibraryScriptProgram(localId, { steps: nextSteps });
-            } else {
-              setDraftSteps((current) => {
-                const next = new Map(current);
-                next.set(selected.id, nextSteps);
-                return next;
-              });
             }
           }}
           onChangeParameters={
             localId
               ? (nextSchema) => {
-                  updateScriptLibraryScriptProgram(localId, {
-                    parameters: nextSchema ?? null,
-                  });
+                  if (isLiveLocal(localId)) {
+                    updateScriptLibraryScriptProgram(localId, {
+                      parameters: nextSchema ?? null,
+                    });
+                  }
                 }
               : undefined
           }
           onRenameParameter={
             localId
               ? (oldName, newName, nextSchema) => {
-                  const renamedSteps = renameScriptParameterReferences(
-                    selected.steps,
-                    oldName,
-                    newName,
-                  );
-                  updateScriptLibraryScriptProgram(localId, {
-                    parameters: nextSchema,
-                    steps: renamedSteps,
-                  });
+                  if (isLiveLocal(localId)) {
+                    const renamedSteps = renameScriptParameterReferences(
+                      selected.steps,
+                      oldName,
+                      newName,
+                    );
+                    updateScriptLibraryScriptProgram(localId, {
+                      parameters: nextSchema,
+                      steps: renamedSteps,
+                    });
+                  }
                 }
               : undefined
           }
@@ -361,17 +706,31 @@ export function ScriptWorkbenchPanel() {
           onChangeTranslations={
             localId
               ? (next) => {
-                  updateScriptLibraryScriptProgram(localId, { translations: next });
+                  if (isLiveLocal(localId)) {
+                    updateScriptLibraryScriptProgram(localId, { translations: next });
+                  }
                 }
               : undefined
           }
           onSetSourceLanguage={
             localId
-              ? (language) => {
-                  updateScriptLibraryScriptProgram(localId, { sourceLanguage: language });
+              ? (nextLanguage) => {
+                  if (isLiveLocal(localId)) {
+                    updateScriptLibraryScriptProgram(localId, { sourceLanguage: nextLanguage });
+                  }
                 }
               : undefined
           }
+          onRename={
+            localId
+              ? (name) => {
+                  if (isLiveLocal(localId)) {
+                    renameScriptLibraryScript(localId, name);
+                  }
+                }
+              : undefined
+          }
+          onDelete={localId ? () => handleDeleteLocalScript(localId) : undefined}
         />
       </div>
     );
@@ -384,6 +743,7 @@ export function ScriptWorkbenchPanel() {
             <ExtensionScriptList
               selectedId={null}
               onOpen={(script) => openScriptWorkbench(script, runtime)}
+              onDeleteScript={handleDeleteLocalScript}
             />
           </div>
           <div className="redux-script-workbench-browser-empty">
@@ -403,6 +763,7 @@ export function ScriptWorkbenchPanel() {
         <ExtensionScriptList
           selectedId={selectedId}
           onOpen={(script) => openScriptWorkbench(script, runtime)}
+          onDeleteScript={handleDeleteLocalScript}
         />
       </div>
     </div>

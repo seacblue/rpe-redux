@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- declarative parameter schema types, validation, formatting, and judge-line/block-area selectors live together. */
 /** Core declarative parameter vocabulary shared by script adapters.
  * The declarative parameter vocabulary extensions expose in their UI.
  *
@@ -6,6 +7,7 @@
  * validates values but creates no host UI.
  */
 import { parseBeat, formatBeat } from "../global/chart/timing/beat.ts";
+import { parseLineSelectionInput } from "../edit/state/lineSelectionInput.ts";
 import { BATCH_EXPRESSION_FUNCTION_NAMES, compileExpression } from "../utils/batchScript.ts";
 import { expressionScopeFields, expressionScopeFor } from "../edit/multiEdit/plan.ts";
 import { isRecord } from "../utils/guards.ts";
@@ -136,6 +138,21 @@ export interface ExtensionBeatParameter extends ExtensionParameterBase {
   readonly default?: string;
 }
 
+/**
+ * Lightweight native noise-area (`blockAreaList`) target selector.
+ *
+ * Accepts a single 0-based index (or `"auto"` for the active noise area) when
+ * `multiple` is omitted/false, or a `#`-prefixed index expression (`#0-30`,
+ * `#1,3,5`, `#all`) / index array when `multiple` is true. No random modes.
+ */
+export interface ExtensionBlockAreaParameter extends ExtensionParameterBase {
+  readonly kind: "blockArea";
+  readonly multiple?: boolean;
+  /** Allow `"auto"` to resolve to the active noise area (or `-1` when none exist). */
+  readonly allowAuto?: boolean;
+  readonly default?: number | readonly number[] | string;
+}
+
 export type ExtensionExpressionVocabulary = "notes" | "events";
 
 export interface ExtensionExpressionParameter extends ExtensionParameterBase {
@@ -176,6 +193,7 @@ export type ExtensionParameter =
   | ExtensionTextParameter
   | ExtensionSelectParameter
   | ExtensionJudgeLineParameter
+  | ExtensionBlockAreaParameter
   | ExtensionColorParameter
   | ExtensionBeatParameter
   | ExtensionExpressionParameter;
@@ -327,6 +345,114 @@ export function parseJudgeLineList(
 /** Write ordered indices back into the line-list syntax. */
 export function formatJudgeLineList(lines: readonly number[]): string {
   return lines.join(",");
+}
+
+const BLOCK_AREA_TOKEN_SPLIT = /[,，\s]+/u;
+const BLOCK_AREA_SINGLE = /^#?(\d+)$/;
+const BLOCK_AREA_RANGE = /^#?(\d+)\s*[:：-]\s*(\d+)(?:\s*\/\s*(\d+))?$/;
+
+/**
+ * Parse a compact `#`-prefixed noise-area list (`#0`, `#0-30`, `#1,3,5`, `#all`)
+ * into ordered, duplicate-free indices using `parseLineSelectionInput` as the
+ * shared `#` grammar while strictly rejecting out-of-range indices when
+ * `blockAreaCount` is known.
+ */
+export function parseBlockAreaList(raw: string, blockAreaCount?: number): number[] | null {
+  const text = raw.trim();
+  if (!text) {
+    return null;
+  }
+  const parts = text.split(BLOCK_AREA_TOKEN_SPLIT).filter(Boolean);
+  if (parts.length === 0) {
+    return null;
+  }
+  const normalizedParts: string[] = [];
+  let maxIndex = -1;
+  for (const part of parts) {
+    const lower = part.toLocaleLowerCase();
+    if (lower === "#all" || lower === "all") {
+      if (blockAreaCount === undefined || blockAreaCount <= 0) {
+        return null;
+      }
+      normalizedParts.push("#all");
+      maxIndex = Math.max(maxIndex, blockAreaCount - 1);
+      continue;
+    }
+    const range = BLOCK_AREA_RANGE.exec(part);
+    if (range) {
+      const start = Number(range[1]);
+      const end = Number(range[2]);
+      const step = range[3] === undefined ? 1 : Number(range[3]);
+      if (
+        !Number.isSafeInteger(start) ||
+        !Number.isSafeInteger(end) ||
+        !Number.isSafeInteger(step) ||
+        step <= 0 ||
+        Math.abs(end - start) > MAX_JUDGE_LINE_SPAN
+      ) {
+        return null;
+      }
+      if (blockAreaCount !== undefined && (start >= blockAreaCount || end >= blockAreaCount)) {
+        return null;
+      }
+      maxIndex = Math.max(maxIndex, start, end);
+      normalizedParts.push(part.startsWith("#") ? part : `#${part}`);
+      continue;
+    }
+    const single = BLOCK_AREA_SINGLE.exec(part);
+    if (!single) {
+      return null;
+    }
+    const index = Number(single[1]);
+    if (!Number.isSafeInteger(index) || index < 0) {
+      return null;
+    }
+    if (blockAreaCount !== undefined && index >= blockAreaCount) {
+      return null;
+    }
+    maxIndex = Math.max(maxIndex, index);
+    normalizedParts.push(`#${index}`);
+  }
+  const count = blockAreaCount !== undefined ? blockAreaCount : maxIndex + 1;
+  if (count <= 0) {
+    return null;
+  }
+  const availableNoise = Array.from({ length: count }, (_unused, index) => index);
+  const parsed = parseLineSelectionInput(normalizedParts.join(" "), [], [], availableNoise);
+  if (!parsed || parsed.noiseIndices.length === 0) {
+    return null;
+  }
+  return [...parsed.noiseIndices];
+}
+
+/** Format ordered noise-area indices into compact `#`-prefixed shorthand (`#0-2, #5`). */
+export function formatBlockAreaList(indices: readonly number[]): string {
+  const unique: number[] = [];
+  const seen = new Set<number>();
+  for (const index of indices) {
+    if (Number.isInteger(index) && index >= 0 && !seen.has(index)) {
+      seen.add(index);
+      unique.push(index);
+    }
+  }
+  if (unique.length === 0) {
+    return "";
+  }
+  const tokens: string[] = [];
+  let runStart = unique[0];
+  let runEnd = unique[0];
+  for (let i = 1; i < unique.length; i += 1) {
+    const next = unique[i];
+    if (next === runEnd + 1) {
+      runEnd = next;
+      continue;
+    }
+    tokens.push(runStart === runEnd ? `#${runStart}` : `#${runStart}-${runEnd}`);
+    runStart = next;
+    runEnd = next;
+  }
+  tokens.push(runStart === runEnd ? `#${runStart}` : `#${runStart}-${runEnd}`);
+  return tokens.join(",");
 }
 
 /** The mode carried by a raw judge-line value. */
@@ -547,6 +673,68 @@ function validateNumber(
   return { value };
 }
 
+/** Validate one lightweight noise-area (`blockArea`) parameter value. */
+function validateBlockArea(
+  key: string,
+  parameter: ExtensionBlockAreaParameter,
+  raw: unknown,
+  blockAreaCount: number | undefined,
+): { value?: ExtensionParameterInput; issue?: ExtensionParameterIssue } {
+  const multiple = parameter.multiple === true;
+  if (raw === "" || raw === undefined || (Array.isArray(raw) && raw.length === 0)) {
+    if (parameter.allowAuto === true) {
+      return { value: "auto" };
+    }
+    return { issue: issue(key, "extensions.parameters.required") };
+  }
+  if (typeof raw === "string" && raw.trim().toLocaleLowerCase() === "auto") {
+    return { value: "auto" };
+  }
+  if (typeof raw === "number") {
+    if (!Number.isInteger(raw) || raw < 0) {
+      return { issue: issue(key, "extensions.parameters.blockArea.invalid") };
+    }
+    if (blockAreaCount !== undefined && raw >= blockAreaCount) {
+      return {
+        issue: issue(key, "extensions.parameters.blockArea.outOfRange", {
+          count: blockAreaCount,
+        }),
+      };
+    }
+    return { value: multiple ? Object.freeze([raw]) : raw };
+  }
+  if (Array.isArray(raw)) {
+    const indices = readJudgeLineIndices(raw);
+    if (!indices || (!multiple && indices.length !== 1)) {
+      return { issue: issue(key, "extensions.parameters.blockArea.invalid") };
+    }
+    if (blockAreaCount !== undefined && indices.some((index) => index >= blockAreaCount)) {
+      return {
+        issue: issue(key, "extensions.parameters.blockArea.outOfRange", {
+          count: blockAreaCount,
+        }),
+      };
+    }
+    return { value: multiple ? Object.freeze([...indices]) : indices[0] };
+  }
+  if (typeof raw === "string") {
+    const indices = parseBlockAreaList(raw, blockAreaCount);
+    if (!indices || (!multiple && indices.length !== 1)) {
+      return {
+        issue: issue(
+          key,
+          blockAreaCount !== undefined && parseBlockAreaList(raw) !== null
+            ? "extensions.parameters.blockArea.outOfRange"
+            : "extensions.parameters.blockArea.invalid",
+          blockAreaCount !== undefined ? { count: blockAreaCount } : undefined,
+        ),
+      };
+    }
+    return { value: multiple ? Object.freeze([...indices]) : indices[0] };
+  }
+  return { issue: issue(key, "extensions.parameters.blockArea.invalid") };
+}
+
 /** Dispatch one raw value to the validator for its declared kind. */
 function validateParameter(
   key: string,
@@ -554,6 +742,7 @@ function validateParameter(
   raw: unknown,
   lineCount: number | undefined,
   groups: readonly ExtensionJudgeLineGroup[],
+  blockAreaCount: number | undefined,
 ): { value?: ExtensionParameterInput; issue?: ExtensionParameterIssue } {
   switch (parameter.kind) {
     case "number":
@@ -584,6 +773,8 @@ function validateParameter(
       return { value: raw };
     case "judgeLine":
       return validateJudgeLine(key, parameter, raw, lineCount, groups);
+    case "blockArea":
+      return validateBlockArea(key, parameter, raw, blockAreaCount);
     case "color":
       return typeof raw === "string" && /^#[0-9a-f]{6}$/i.test(raw)
         ? { value: raw }
@@ -639,6 +830,8 @@ export function defaultValues(
 export interface ParameterValidationContext {
   /** Current chart line count; lets validation reject indices that no longer exist. */
   readonly lineCount?: number;
+  /** Current chart noise-area count; lets `blockArea` validation reject out-of-range indices. */
+  readonly blockAreaCount?: number;
   /** Current folders; their names are accepted anywhere a line-list is accepted. */
   readonly judgeLineGroups?: readonly ExtensionJudgeLineGroup[];
 }
@@ -667,6 +860,7 @@ export function validateParameterValues(
       candidate,
       context.lineCount,
       context.judgeLineGroups ?? [],
+      context.blockAreaCount,
     );
     if (result.issue) {
       issues.push(result.issue);
@@ -681,6 +875,10 @@ export function validateParameterValues(
 export interface ParameterResolutionContext {
   /** Judge lines currently in the chart. */
   readonly lineCount: number;
+  /** Native noise areas currently in the chart. */
+  readonly blockAreaCount?: number;
+  /** Active/selected noise-area indices used to resolve `"auto"` defaults. */
+  readonly selectedBlockAreaIndices?: readonly number[];
   /** Injectable RNG in [0, 1); defaults to Math.random. */
   readonly random?: () => number;
 }
@@ -724,6 +922,44 @@ export function resolveParameterValues(
   for (const key of parameterKeys(schema)) {
     const parameter = schema.parameters[key];
     const value = values[key];
+    if (parameter.kind === "blockArea" && value !== undefined) {
+      const multiple = parameter.multiple === true;
+      const areaCount = context.blockAreaCount ?? 0;
+      const selected = (context.selectedBlockAreaIndices ?? []).filter(
+        (index) => Number.isInteger(index) && index >= 0 && index < areaCount,
+      );
+      if (typeof value === "string" && value.trim().toLocaleLowerCase() === "auto") {
+        if (multiple) {
+          resolved[key] = Object.freeze(
+            selected.length > 0
+              ? [...selected]
+              : Array.from({ length: areaCount }, (_unused, index) => index),
+          );
+        } else {
+          resolved[key] = selected[0] ?? (areaCount > 0 ? 0 : -1);
+        }
+        continue;
+      }
+      if (typeof value === "number") {
+        resolved[key] = multiple ? Object.freeze([value]) : value;
+        continue;
+      }
+      if (Array.isArray(value)) {
+        resolved[key] = multiple ? Object.freeze([...value]) : (value[0] ?? -1);
+        continue;
+      }
+      if (typeof value === "string") {
+        const parsedAreas = parseBlockAreaList(value, context.blockAreaCount);
+        if (!parsedAreas) {
+          issues.push(issue(key, "extensions.parameters.blockArea.invalid"));
+          continue;
+        }
+        resolved[key] = multiple ? Object.freeze(parsedAreas) : parsedAreas[0];
+        continue;
+      }
+      issues.push(issue(key, "extensions.parameters.blockArea.invalid"));
+      continue;
+    }
     if (parameter.kind !== "judgeLine" || value === undefined) {
       if (value !== undefined && !isRecord(value)) {
         resolved[key] = value as ExtensionParameterValue;

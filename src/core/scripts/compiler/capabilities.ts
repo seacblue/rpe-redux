@@ -209,6 +209,46 @@ export function requiredProgramCapabilities(
             visitExpression(entry.value, `script.${statement.op}`);
           }
           break;
+        case "blockArea":
+          add("chart.read", "script.blockArea");
+          add("chart.write", "script.blockArea");
+          if (statement.target) {
+            visitExpression(statement.target, "script.blockArea");
+          }
+          for (const entry of statement.fields) {
+            visitExpression(entry.value, "script.blockArea");
+          }
+          if (statement.startTime) {
+            visitExpression(statement.startTime, "script.blockArea");
+          }
+          if (statement.endTime) {
+            visitExpression(statement.endTime, "script.blockArea");
+          }
+          if (statement.readyFlash) {
+            visitExpression(statement.readyFlash, "script.blockArea");
+          }
+          if (statement.readyFlashBeats) {
+            visitExpression(statement.readyFlashBeats, "script.blockArea");
+          }
+          if (statement.replace) {
+            visitExpression(statement.replace, "script.blockArea");
+          }
+          if (statement.track) {
+            visitExpression(statement.track, "script.blockArea");
+          }
+          if (statement.mode) {
+            visitExpression(statement.mode, "script.blockArea");
+          }
+          if (statement.startValue) {
+            visitExpression(statement.startValue, "script.blockArea");
+          }
+          if (statement.endValue) {
+            visitExpression(statement.endValue, "script.blockArea");
+          }
+          if (statement.easingType) {
+            visitExpression(statement.easingType, "script.blockArea");
+          }
+          break;
       }
     }
   };
@@ -239,6 +279,7 @@ export function programMutatesChart(typedProgram: TypedProgram): boolean {
         case "marker":
         case "shaderEvent":
         case "effect":
+        case "blockArea":
         case "batchEdit":
         case "cloneEvents":
           return true;
@@ -290,6 +331,7 @@ function readsChart(expression: IrExpression): boolean {
         expression.target.kind === "chartLineGroups" ||
         expression.target.kind === "chartMarkers" ||
         expression.target.kind === "chartEffects" ||
+        expression.target.kind === "chartBlockAreas" ||
         expression.target.kind === "chartDivision" ||
         expression.target.kind === "objectField" ||
         expression.target.kind === "metadataField" ||

@@ -513,6 +513,37 @@ export function statementOf(step: ExtensionScriptStep, resolveText: StepTextReso
         ...(step.as === undefined ? {} : { as: step.as }),
         range: SYNTHETIC_RANGE,
       };
+    case "blockArea":
+      return {
+        op: "blockArea",
+        action: step.action,
+        ...(step.target === undefined ? {} : { target: expressionOf(step.target, resolveText) }),
+        ...(step.fields === undefined ? {} : { fields: fieldsOf(step.fields, resolveText) }),
+        ...(step.startTime === undefined
+          ? {}
+          : { startTime: expressionOf(step.startTime, resolveText) }),
+        ...(step.endTime === undefined ? {} : { endTime: expressionOf(step.endTime, resolveText) }),
+        ...(step.readyFlash === undefined
+          ? {}
+          : { readyFlash: expressionOf(step.readyFlash, resolveText) }),
+        ...(step.readyFlashBeats === undefined
+          ? {}
+          : { readyFlashBeats: expressionOf(step.readyFlashBeats, resolveText) }),
+        ...(step.replace === undefined ? {} : { replace: expressionOf(step.replace, resolveText) }),
+        ...(step.track === undefined ? {} : { track: expressionOf(step.track, resolveText) }),
+        ...(step.mode === undefined ? {} : { mode: expressionOf(step.mode, resolveText) }),
+        ...(step.startValue === undefined
+          ? {}
+          : { startValue: expressionOf(step.startValue, resolveText) }),
+        ...(step.endValue === undefined
+          ? {}
+          : { endValue: expressionOf(step.endValue, resolveText) }),
+        ...(step.easingType === undefined
+          ? {}
+          : { easingType: expressionOf(step.easingType, resolveText) }),
+        ...(step.as === undefined ? {} : { as: step.as }),
+        range: SYNTHETIC_RANGE,
+      };
     default:
       throw new StepProgramRefused("step", "unknown step operation");
   }
@@ -724,6 +755,32 @@ function stepOf(statement: Statement): ExtensionScriptStep {
         ...(statement.global === undefined ? {} : { global: valueOf(statement.global) }),
         ...(statement.order === undefined ? {} : { order: valueOf(statement.order) }),
         ...(statement.vars === undefined ? {} : { vars: statement.vars.map(stepFieldOf) }),
+        ...(statement.as === undefined ? {} : { as: statement.as }),
+      };
+    case "blockArea":
+      return {
+        op: "blockArea",
+        action: statement.action,
+        ...(statement.target === undefined ? {} : { target: valueOf(statement.target) }),
+        ...(statement.fields === undefined ? {} : { fields: statement.fields.map(stepFieldOf) }),
+        ...(statement.startTime === undefined ? {} : { startTime: valueOf(statement.startTime) }),
+        ...(statement.endTime === undefined ? {} : { endTime: valueOf(statement.endTime) }),
+        ...(statement.readyFlash === undefined
+          ? {}
+          : { readyFlash: valueOf(statement.readyFlash) }),
+        ...(statement.readyFlashBeats === undefined
+          ? {}
+          : { readyFlashBeats: valueOf(statement.readyFlashBeats) }),
+        ...(statement.replace === undefined ? {} : { replace: valueOf(statement.replace) }),
+        ...(statement.track === undefined ? {} : { track: valueOf(statement.track) }),
+        ...(statement.mode === undefined ? {} : { mode: valueOf(statement.mode) }),
+        ...(statement.startValue === undefined
+          ? {}
+          : { startValue: valueOf(statement.startValue) }),
+        ...(statement.endValue === undefined ? {} : { endValue: valueOf(statement.endValue) }),
+        ...(statement.easingType === undefined
+          ? {}
+          : { easingType: valueOf(statement.easingType) }),
         ...(statement.as === undefined ? {} : { as: statement.as }),
       };
   }

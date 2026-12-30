@@ -347,6 +347,11 @@ export class Preview {
    * filter that never touches the chart or its selection.
    */
   declare soloLine: number | null;
+  /**
+   * Draw only these native `blockAreaList` indices; bypasses the `soloLine`
+   * noise suppression so curve authoring can isolate target noise areas.
+   */
+  declare soloNoiseIndices: ReadonlySet<number> | null;
   /** Draw this line in `focusLineColor`; the curve preview paints the edited line red. */
   declare focusLine: number | null;
   declare focusLineColor: readonly number[];
@@ -892,6 +897,7 @@ export class Preview {
     this.noteHitAreas = [];
     this.selectedNotes = new Map();
     this.soloLine = null;
+    this.soloNoiseIndices = null;
     this.focusLine = null;
     this.focusLineColor = [255, 64, 64];
     this.samplingFocus = null;
@@ -1236,6 +1242,7 @@ export class Preview {
       !this.lineBatchable ||
       this.drawCollectGeometry ||
       this.soloLine !== null ||
+      this.soloNoiseIndices !== null ||
       this.focusLine !== null ||
       this.scriptFocusLine !== null ||
       this.samplingFocus !== null ||
@@ -1348,7 +1355,7 @@ export class Preview {
       this.noteBatch.finish();
     }
     this.noiseComposited =
-      this.soloLine === null &&
+      (this.soloLine === null || this.soloNoiseIndices !== null) &&
       this.noiseAreas.draw(
         frame,
         this.canvas,
@@ -1363,6 +1370,7 @@ export class Preview {
         {
           allowFallback: !this.strictDetailedNoise,
           pixelRatio: this.resolvedPixelRatio(!this.shaderPipeline.webgl2),
+          soloNoiseIndices: this.soloNoiseIndices,
         },
       );
     const shaderInput =

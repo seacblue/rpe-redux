@@ -62,7 +62,7 @@ A good first hour looks like this:
 
 ## Prerequisites
 
-Node.js 22.18+ and Go 1.25.3+ cover the browser loop. The desktop loop additionally needs Rust with the native linker for the selected target and the platform webview (WebView2 on Windows, WebKitGTK 4.1 on Linux). Install JavaScript dependencies with `npm ci`. On Debian/Ubuntu, install `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf` before the first desktop build.
+Node.js 22.18+ and Go 1.26.12+ cover the browser loop. The desktop loop additionally needs Rust with the native linker for the selected target and the platform webview (WebView2 on Windows, WebKitGTK 4.1 on Linux). Install JavaScript dependencies with `npm ci`. On Debian/Ubuntu, install `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf` before the first desktop build.
 
 ## Commands
 

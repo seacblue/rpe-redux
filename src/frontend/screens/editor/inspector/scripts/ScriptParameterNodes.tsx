@@ -2,6 +2,7 @@
 import type { ExtensionParameter } from "../../../../../core/scripts/parameters.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
+import { resolveScriptUiText } from "./scriptFallbackText.ts";
 import { SummaryGroup } from "./scriptFlowNodes.tsx";
 
 /** Parameter-node props keep canvas state transitions outside the visual list. */
@@ -65,7 +66,15 @@ export function ScriptParameterNodes({
             <SummaryGroup>
               <span>{tRaw("workspace.scripts.studio.node.defineParameter")}</span>{" "}
               <code className="redux-script-code-label" translate="no">
-                {name} · {tRaw(`workspace.scripts.studio.parameters.kind.${parameter.kind}`)}
+                {name} ·{" "}
+                {parameter.kind === "blockArea"
+                  ? resolveScriptUiText(
+                      tRaw,
+                      "workspace.scripts.studio.parameters.kind.blockArea",
+                      "Noise area",
+                      "噪域",
+                    )
+                  : tRaw(`workspace.scripts.studio.parameters.kind.${parameter.kind}`)}
               </code>
             </SummaryGroup>
           </Button>

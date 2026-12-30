@@ -2,8 +2,8 @@
  * Validates and reads version-2 editor-only `_reduxNoiseLine` settings.
  *
  * Kept as a cycle-free leaf with no scene-runtime or chart-model runtime
- * dependency so runtime, media, analysis, and preview modules can detect
- * active noise lines without creating circular ESM imports.
+ * dependency so the open-time migration and its streaming detection hint can
+ * read old charts without creating circular ESM imports.
  */
 import type { BlockArea, BlockAreaInterval } from "./blockArea.ts";
 import { compareBeats, isBeat, type Beat } from "../timing/beat.ts";

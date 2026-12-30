@@ -1,4 +1,4 @@
-/** Bakes world-space noise-line motion into standard area event tracks. */
+/** Bakes legacy world-space noise-line motion into standard area event tracks during migration. */
 import type { Chart, JudgeLine, JudgeLineEvent } from "../chart.ts";
 import { SceneRuntime } from "../runtime/scene.ts";
 import { fromNumber, type Beat } from "../timing/beat.ts";

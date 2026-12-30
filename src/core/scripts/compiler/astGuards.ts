@@ -348,6 +348,45 @@ export function checkStatement(value: unknown, path: string, depth = 0): ShapeRe
         value.order === undefined ? OK : checkExpression(value.order, `${path}/order`),
         value.vars === undefined ? OK : checkFields(value.vars, `${path}/vars`),
       );
+    case "blockArea":
+      if (
+        value.action !== "create" &&
+        value.action !== "update" &&
+        value.action !== "delete" &&
+        value.action !== "addInterval" &&
+        value.action !== "setEvents"
+      ) {
+        return reject(
+          "wrongFieldType",
+          `${path}/action`,
+          "blockArea action must be create, update, delete, addInterval, or setEvents",
+        );
+      }
+      if (value.as !== undefined && typeof value.as !== "string") {
+        return reject("wrongFieldType", `${path}/as`, "blockArea binding name must be a string");
+      }
+      return first(
+        value.target === undefined ? OK : checkExpression(value.target, `${path}/target`),
+        value.fields === undefined ? OK : checkFields(value.fields, `${path}/fields`),
+        value.startTime === undefined ? OK : checkExpression(value.startTime, `${path}/startTime`),
+        value.endTime === undefined ? OK : checkExpression(value.endTime, `${path}/endTime`),
+        value.readyFlash === undefined
+          ? OK
+          : checkExpression(value.readyFlash, `${path}/readyFlash`),
+        value.readyFlashBeats === undefined
+          ? OK
+          : checkExpression(value.readyFlashBeats, `${path}/readyFlashBeats`),
+        value.replace === undefined ? OK : checkExpression(value.replace, `${path}/replace`),
+        value.track === undefined ? OK : checkExpression(value.track, `${path}/track`),
+        value.mode === undefined ? OK : checkExpression(value.mode, `${path}/mode`),
+        value.startValue === undefined
+          ? OK
+          : checkExpression(value.startValue, `${path}/startValue`),
+        value.endValue === undefined ? OK : checkExpression(value.endValue, `${path}/endValue`),
+        value.easingType === undefined
+          ? OK
+          : checkExpression(value.easingType, `${path}/easingType`),
+      );
     default:
       return reject("unknownKind", path, `the unknown statement op "${String(value.op)}"`);
   }

@@ -16,7 +16,7 @@ RPE Redux 是一个面向 Windows 和 Linux 的 RPE 谱面桌面编辑器，由 
 
 ## 环境
 
-浏览器开发循环需要 Node.js 22.18+ 和 Go 1.25.3+。桌面开发循环还需要 Windows 10/11 及 WebView2 运行时，或带 WebKitGTK 4.1 的 Linux；Rust stable 与平台 C++ 工具链（Windows 用 MSVC，Linux 用 `build-essential`）。
+浏览器开发循环需要 Node.js 22.18+ 和 Go 1.26.12+。桌面开发循环还需要 Windows 10/11 及 WebView2 运行时，或带 WebKitGTK 4.1 的 Linux；Rust stable 与平台 C++ 工具链（Windows 用 MSVC，Linux 用 `build-essential`）。
 
 ```powershell
 npm ci

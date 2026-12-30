@@ -3,14 +3,13 @@
  *
  * Covers rational beat stepping, decimal rounding accuracy, safe-integer
  * RangeError boundaries, sub-nanosecond sampling spans, line visibility rules
- * (attachUI, zero scale, noise lines), non-Hold yControl geometry, negative-
+ * (attachUI, zero scale), non-Hold yControl geometry, negative-
  * speed Holds, active text-event start boundaries, negative time ranges,
  * empty charts, and previewId BPM changes.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createChart, normalizeChartObjectIds } from "../../../core/global/chart/chart.ts";
-import { noiseLineBounds } from "../../../core/global/chart/noise/noiseLineSettings.ts";
 import { TempoMap } from "../../../core/global/chart/timing/tempo.ts";
 import { createMcpAdapter } from "../../../core/edit/mcp/adapter.ts";
 import { chartFingerprint } from "../../../core/edit/document/chartRevision.ts";
@@ -270,7 +269,7 @@ test("out-of-safe-integer beats and timestamps throw RangeError and map to inval
   }
 });
 
-test("line visibility filters attachUI, zero scaleX/scaleY, and noise lines; rotateWithFather=false keeps child rotation independent", () => {
+test("line visibility filters attachUI and zero scaleX/scaleY; rotateWithFather=false keeps child rotation independent", () => {
   const chart = buildBasicChart();
   chart.judgeLineList[0].eventLayers[0].moveXEvents = [ev([0, 0, 1], [8, 0, 1], 100, 100)];
   chart.judgeLineList[0].eventLayers[0].rotateEvents = [ev([0, 0, 1], [8, 0, 1], 90, 90)];
@@ -338,16 +337,6 @@ test("line visibility filters attachUI, zero scaleX/scaleY, and noise lines; rot
       father: -1,
       isCover: 1,
       zOrder: 0,
-      _reduxNoiseLine: {
-        version: 2,
-        invert: false,
-        area: {
-          ...noiseLineBounds(),
-          appearTime: [0, 0, 1],
-          disappearTime: [8, 0, 1],
-          activeIntervals: [{ startTime: [0, 0, 1], endTime: [4, 0, 1], readyFlash: 0.5 }],
-        },
-      },
       eventLayers: [
         {
           alphaEvents: [ev([0, 0, 1], [8, 0, 1], 255, 255)],
@@ -385,12 +374,12 @@ test("line visibility filters attachUI, zero scaleX/scaleY, and noise lines; rot
   );
   assert.deepEqual(
     visibleOnly.frames[0].lines.map((line) => line.lineIndex),
-    [0, 5],
+    [0, 4, 5],
   );
 
   // Child inherits parent's rotated position (100, 0) + R(90 deg)*(50, 0) = (100, -50),
   // but keeps its own rotation (15 deg) because rotateWithFather is false.
-  const child = visibleOnly.frames[0].lines[1];
+  const child = visibleOnly.frames[0].lines[2];
   assert.equal(child.parentId, chart.judgeLineList[0].id);
   assert.ok(Math.abs(child.x - 100) < 1e-6);
   assert.ok(Math.abs(child.y - -50) < 1e-6);
@@ -402,7 +391,7 @@ test("line visibility filters attachUI, zero scaleX/scaleY, and noise lines; rot
   );
   assert.deepEqual(
     all.frames[0].lines.map((line) => line.visible),
-    [true, false, false, false, false, true],
+    [true, false, false, false, true, true],
   );
 });
 

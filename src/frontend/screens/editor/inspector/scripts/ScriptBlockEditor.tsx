@@ -310,7 +310,6 @@ export interface ScriptBlockEditorProps {
   readonly onChange?: (steps: readonly ExtensionScriptStep[]) => void;
   readonly onDirtyChange?: (dirty: boolean) => void;
   readonly onDiagnosticsChange?: (diagnostics: readonly FormattedScriptDiagnostic[]) => void;
-  readonly actionHost?: HTMLElement | null;
   readonly canUndo?: boolean;
   readonly canRedo?: boolean;
   readonly onUndo?: () => void;
@@ -332,7 +331,6 @@ export function ScriptBlockEditor({
   onChange,
   onDirtyChange,
   onDiagnosticsChange,
-  actionHost,
   canUndo = false,
   canRedo = false,
   onUndo,
@@ -1204,7 +1202,6 @@ export function ScriptBlockEditor({
       window.cancelAnimationFrame(frame);
     };
   }, [
-    actionHost,
     activeId,
     collapsedBranchIds,
     collapsedScopeIds,
@@ -1987,7 +1984,6 @@ export function ScriptBlockEditor({
     idForStep,
     onBlockClick,
     onBlockPointerDown,
-    insertionTarget: actionHost ? insertionTarget : undefined,
     idForPath: (path) => {
       const step = stepAtPath(renderedSteps, path);
       return step && idForStep(step);
@@ -2331,7 +2327,6 @@ export function ScriptBlockEditor({
       connectorPath={connectorPath}
       editorPosition={editorPosition}
       editorDragging={editorDragging}
-      actionHost={actionHost}
       paletteOpen={paletteOpen}
       activeTargets={activeTargets}
       selectedTarget={insertionTarget}

@@ -23,6 +23,7 @@ export interface ScriptRunCounts {
   readonly lines: number;
   readonly notes: number;
   readonly events: number;
+  readonly blockAreas?: number;
 }
 
 /** One stored run, kept free of localized labels. */
@@ -135,10 +136,16 @@ function sanitizeCounts(value: unknown): ScriptRunCounts | undefined {
   const lines = nonNegativeCount(record.lines);
   const notes = nonNegativeCount(record.notes);
   const events = nonNegativeCount(record.events);
+  const blockAreas = nonNegativeCount(record.blockAreas);
   if (lines === undefined || notes === undefined || events === undefined) {
     return undefined;
   }
-  return Object.freeze({ lines, notes, events });
+  return Object.freeze({
+    lines,
+    notes,
+    events,
+    ...(blockAreas !== undefined ? { blockAreas } : {}),
+  });
 }
 
 /** Validate and clean optional run metadata fields while omitting absent ones. */

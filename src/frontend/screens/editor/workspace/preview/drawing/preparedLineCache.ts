@@ -18,7 +18,6 @@ export interface PreparedPreviewLine {
   holdCapScale: number;
   lineScaleX: number;
   lineScaleY: number;
-  isNoiseLine: boolean;
 }
 
 interface PreparedLineCache {

@@ -9,6 +9,7 @@ import { EVENT_TRACKS } from "../chartVocabulary.ts";
 import { lineParentIndex, type BpmEntry, type ChartMeta, type JudgeLine } from "../chart.ts";
 import { assertJudgeLineStructure } from "../chartValidation.ts";
 import type { BlockArea } from "../noise/blockArea.ts";
+import { NOISE_LINE_FIELD } from "../noise/noiseLineSettings.ts";
 import { beatValue } from "../timing/beat.ts";
 import { TempoMap, tempoForBpmFactor, type TempoSource } from "../timing/tempo.ts";
 import { isChartObjectId } from "../identity.ts";
@@ -17,7 +18,6 @@ import type { ChartJsonScan } from "./chartJsonScanner.ts";
 import {
   LINE_FLAG_IDS,
   LINE_FLAG_INVALID,
-  LINE_FLAG_NOISE,
   LINE_FLAG_SHADER,
   LINE_FLAG_STATIC,
   LINE_FLAG_UNBOUNDED,
@@ -258,9 +258,6 @@ export function summarizeChartLine(
   if (hasShader) {
     flags |= LINE_FLAG_SHADER;
   }
-  if (Object.hasOwn(line, "_reduxNoiseLine")) {
-    flags |= LINE_FLAG_NOISE;
-  }
   if (allIds) {
     flags |= LINE_FLAG_IDS;
   }
@@ -293,6 +290,7 @@ export function summarizeChartLine(
     group: Number.isFinite(Number(line.Group)) ? Number(line.Group) : 0,
     father: lineParentIndex(line.father),
     ...(typeof line.id === "string" ? { id: line.id } : {}),
+    ...(Object.hasOwn(line, NOISE_LINE_FIELD) ? { legacyNoise: true } : {}),
   };
 }
 
@@ -346,11 +344,6 @@ export function summarizeChartLineIncremental(
   } else {
     flags &= ~LINE_FLAG_SHADER;
   }
-  if (Object.hasOwn(line, "_reduxNoiseLine")) {
-    flags |= LINE_FLAG_NOISE;
-  } else {
-    flags &= ~LINE_FLAG_NOISE;
-  }
   return {
     ...previous,
     index,
@@ -368,6 +361,7 @@ export function summarizeChartLineIncremental(
     group: Number.isFinite(Number(line.Group)) ? Number(line.Group) : 0,
     father: lineParentIndex(line.father),
     ...(typeof line.id === "string" ? { id: line.id } : {}),
+    legacyNoise: Object.hasOwn(line, NOISE_LINE_FIELD) ? true : undefined,
   };
 }
 

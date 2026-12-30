@@ -20,6 +20,7 @@
 
 import type {
   BinaryOperator,
+  BlockAreaAction,
   BpmAction,
   LineGroupAction,
   MarkerAction,
@@ -45,6 +46,7 @@ export type MemberTarget =
   | { readonly kind: "chartLineGroups" }
   | { readonly kind: "chartMarkers" }
   | { readonly kind: "chartEffects"; readonly source: "effects" | "shaderEvents" }
+  | { readonly kind: "chartBlockAreas" }
   | { readonly kind: "chartDivision" }
   | { readonly kind: "bpmField"; readonly hostKey: "startTime" | "bpm" }
   | {
@@ -55,6 +57,29 @@ export type MemberTarget =
   | {
       readonly kind: "shaderEffectField";
       readonly hostKey: "id" | "shader" | "line" | "startTime" | "endTime" | "global" | "order";
+    }
+  | {
+      readonly kind: "blockAreaField";
+      readonly hostKey:
+        | "id"
+        | "index"
+        | "Name"
+        | "name"
+        | "color"
+        | "isInvert"
+        | "appearTime"
+        | "disappearTime"
+        | "left"
+        | "right"
+        | "bottom"
+        | "top"
+        | "centerX"
+        | "centerY"
+        | "width"
+        | "height"
+        | "isUnitSize"
+        | "intervalCount"
+        | "eventCount";
     }
   | {
       readonly kind: "objectField";
@@ -406,6 +431,28 @@ export type IrStatement =
       readonly global?: IrExpression;
       readonly order?: IrExpression;
       readonly vars: readonly IrField[];
+      readonly as?: string;
+      readonly frame?: number;
+    }
+  | {
+      readonly op: "blockArea";
+      readonly path: NodePath;
+      readonly state: StepState;
+      readonly blockedBy: NodePath | undefined;
+      readonly diagnostics: readonly Diagnostic[];
+      readonly action: BlockAreaAction;
+      readonly target?: IrExpression;
+      readonly fields: readonly IrField[];
+      readonly startTime?: IrExpression;
+      readonly endTime?: IrExpression;
+      readonly readyFlash?: IrExpression;
+      readonly readyFlashBeats?: IrExpression;
+      readonly replace?: IrExpression;
+      readonly track?: IrExpression;
+      readonly mode?: IrExpression;
+      readonly startValue?: IrExpression;
+      readonly endValue?: IrExpression;
+      readonly easingType?: IrExpression;
       readonly as?: string;
       readonly frame?: number;
     };

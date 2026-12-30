@@ -8,8 +8,9 @@
  */
 
 import type { Chart } from "../../global/chart/chart.ts";
-import type { ChartObjectId } from "../../global/chart/identity.ts";
-import { compareBeats, isBeat, type Beat } from "../../global/chart/timing/beat.ts";
+import { isChartObjectId, type ChartObjectId } from "../../global/chart/identity.ts";
+import { BLOCK_AREA_EVENT_TRACKS, type BlockArea } from "../../global/chart/noise/blockArea.ts";
+import { beatValue, compareBeats, isBeat, type Beat } from "../../global/chart/timing/beat.ts";
 import type {
   PreviewFrameFormat,
   PreviewFrameImage,
@@ -38,6 +39,7 @@ export interface PlanPreviewSummary {
   readonly lines: EntityDeltaStats;
   readonly notes: EntityDeltaStats;
   readonly events: EntityDeltaStats;
+  readonly blockAreas?: EntityDeltaStats;
   /** Up to three representative beats (earliest, middle, latest affected time) for offscreen preview. */
   readonly sampleBeats: readonly Beat[];
   readonly notices: readonly ExtensionText[];
@@ -170,8 +172,48 @@ function pickSampleBeats(beats: readonly Beat[], maxCount = 3): readonly Beat[] 
   return Object.freeze(picks);
 }
 
-/** Collect representative beats from every affected note or event in `beforeChart` and `plan.chart`. */
+const SENTINEL_INFINITE_BEAT = 1_000_000;
+
+/** Collect representative beats from one noise block area, skipping open-ended sentinel beats. */
+function collectBlockAreaBeats(area: BlockArea, beats: Beat[]): void {
+  const pushFinite = (value: unknown): void => {
+    if (isBeat(value) && beatValue(value) < SENTINEL_INFINITE_BEAT) {
+      beats.push(value);
+    }
+  };
+  let foundDetailed = false;
+  for (const interval of area.activeIntervals ?? []) {
+    if (isBeat(interval?.startTime) && beatValue(interval.startTime) < SENTINEL_INFINITE_BEAT) {
+      beats.push(interval.startTime);
+      foundDetailed = true;
+    }
+    if (isBeat(interval?.endTime) && beatValue(interval.endTime) < SENTINEL_INFINITE_BEAT) {
+      beats.push(interval.endTime);
+      foundDetailed = true;
+    }
+  }
+  for (const track of BLOCK_AREA_EVENT_TRACKS) {
+    for (const event of area[track] ?? []) {
+      if (isBeat(event?.startTime) && beatValue(event.startTime) < SENTINEL_INFINITE_BEAT) {
+        beats.push(event.startTime);
+        foundDetailed = true;
+      }
+      if (isBeat(event?.endTime) && beatValue(event.endTime) < SENTINEL_INFINITE_BEAT) {
+        beats.push(event.endTime);
+        foundDetailed = true;
+      }
+    }
+  }
+  if (!foundDetailed) {
+    pushFinite(area.appearTime);
+    pushFinite(area.disappearTime);
+  }
+}
+
+/** Collect representative beats from every affected note, event, or noise area in `beforeChart` and `plan.chart`. */
 function collectAffectedBeats(
+  beforeChart: Chart,
+  afterChart: Chart,
   beforeIndex: ChartEntityIndex,
   afterIndex: ChartEntityIndex,
   touched: ReadonlySet<ChartObjectId>,
@@ -193,6 +235,29 @@ function collectAffectedBeats(
       collectFrom(afterIndex, id);
     } else if (beforeIndex.hasId(id)) {
       collectFrom(beforeIndex, id);
+    }
+  }
+  const beforeAreas = new Map<string, BlockArea>();
+  for (const area of beforeChart.blockAreaList ?? []) {
+    if (isChartObjectId(area?.id)) {
+      beforeAreas.set(area.id, area);
+    }
+  }
+  const afterAreas = new Map<string, BlockArea>();
+  for (const area of afterChart.blockAreaList ?? []) {
+    if (isChartObjectId(area?.id)) {
+      afterAreas.set(area.id, area);
+    }
+  }
+  for (const id of touched) {
+    const afterArea = afterAreas.get(id);
+    if (afterArea) {
+      collectBlockAreaBeats(afterArea, beats);
+      continue;
+    }
+    const beforeArea = beforeAreas.get(id);
+    if (beforeArea) {
+      collectBlockAreaBeats(beforeArea, beats);
     }
   }
   return beats;
@@ -226,7 +291,20 @@ export function summarizeRuntimePlan(beforeChart: Chart, plan: RuntimePlan): Pla
     new Set(afterIndex.ids("events")),
     touched,
   );
-  const sampleBeats = pickSampleBeats(collectAffectedBeats(beforeIndex, afterIndex, touched));
+  const beforeAreaIds = new Set<ChartObjectId>(
+    (beforeChart.blockAreaList ?? [])
+      .map((area) => area?.id)
+      .filter((id): id is ChartObjectId => isChartObjectId(id)),
+  );
+  const afterAreaIds = new Set<ChartObjectId>(
+    (plan.chart.blockAreaList ?? [])
+      .map((area) => area?.id)
+      .filter((id): id is ChartObjectId => isChartObjectId(id)),
+  );
+  const blockAreas = familyDelta(beforeAreaIds, afterAreaIds, touched);
+  const sampleBeats = pickSampleBeats(
+    collectAffectedBeats(beforeChart, plan.chart, beforeIndex, afterIndex, touched),
+  );
 
   return Object.freeze({
     beforeFingerprint: plan.beforeFingerprint,
@@ -236,6 +314,7 @@ export function summarizeRuntimePlan(beforeChart: Chart, plan: RuntimePlan): Pla
     lines,
     notes,
     events,
+    ...(beforeAreaIds.size > 0 || afterAreaIds.size > 0 ? { blockAreas } : {}),
     sampleBeats,
     notices: plan.notices,
   });

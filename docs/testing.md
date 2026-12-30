@@ -27,14 +27,14 @@ For everyday behavior checks, use the browser loop (`npm run dev`) and let hot r
 | Unit suite | `npm run test:unit` | Host-independent functional contracts under `src/test/**/*.test.mjs` | Node.js 22.18+ |
 | Smoke suite | `npm run smoke` | Contract journeys and experience journeys against the packaged window | `npm run build -- --debug`; Windows |
 | Browser smoke | `npm run smoke:browser` | Experience journeys against the running browser development loop | `npm run dev`; Chrome or Chromium |
-| Go service | `npm run test:server` | `src/backend/**/*_test.go` | Go 1.25.3+ |
+| Go service | `npm run test:server` | `src/backend/**/*_test.go` | Go 1.26.12+ |
 | Rust | `npm run check:native` | `cargo fmt --check` and `cargo check` | Rust stable |
 | Docs site | `npm run build:docs` | Extension SDK site into `docs-site-dist/` | `npm ci` |
 | Extension methods | `npm run check:extensions` | Method registry vs capability gate (part of `check`) | `npm ci` |
 
 CI runs `npm run verify` on Windows and `npm run check` on Linux (`.github/workflows/check.yml`). The same workflow runs a `smoke` job on `windows-latest`: it installs Node, Go, and Rust, builds the debug desktop executable with `npm run build -- --debug --without-bundled-tools`, runs `npm run smoke`, and uploads `.scratch/e2e-smoke-quality/artifacts` as the `desktop-smoke` artifact, including on failure. When a change touches `src-tauri/**`, the workflow also runs conditional Linux and Windows Rust jobs with `cargo fmt --check`, `cargo check`, and `cargo test`. There is no tracked Git hook; run the gates yourself before reporting.
 
-Three workflows cover the repository contracts around that gate: **Pull request title** runs `scripts/checkPullRequestTitle.mjs` because a squash merge turns the title into the commit subject on `main`; **Release preparation** runs `scripts/prepareRelease.mjs` from the Actions tab; and **Dependency audit** scans the shipped npm dependencies weekly, with the Go scan advisory because govulncheck resolves the standard library through its own toolchain. See [Development](development.md) for the release path.
+Three workflows cover the repository contracts around that gate: **Pull request title** runs `scripts/checkPullRequestTitle.mjs` because a squash merge turns the title into the commit subject on `main`; **Release preparation** runs `scripts/prepareRelease.mjs` from the Actions tab; and **Dependency audit** scans the shipped npm dependencies and reachable Go vulnerabilities on pushes to `main`, pull requests, and weekly. See [Development](development.md) for the release path.
 
 ## Source gate
 

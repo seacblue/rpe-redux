@@ -227,3 +227,108 @@
 .redux-parameter-actions-spacer {
   flex: 1 1 auto;
 }
+
+.redux-parameter-noise-control {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.redux-parameter-noise-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.redux-parameter-noise-row > .redux-input,
+.redux-parameter-noise-row > .redux-schema-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.redux-parameter-noise-swatch {
+  flex: none;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+}
+
+.redux-parameter-noise-hint {
+  color: var(--foreground-muted);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-parameter-noise-error {
+  color: var(--danger);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-script-preview-summary {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2-5);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  font-size: var(--type-caption);
+  line-height: var(--line-body);
+}
+
+.redux-script-preview-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5) var(--space-2);
+  min-width: 0;
+}
+
+.redux-script-preview-summary-label {
+  flex: none;
+  color: var(--foreground-muted);
+  font-weight: 600;
+}
+
+.redux-script-preview-summary-chips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.redux-script-preview-summary-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-1-5);
+  border: 1px solid var(--edge-divider);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--foreground);
+  font-size: var(--type-micro);
+  white-space: nowrap;
+}
+
+.redux-script-preview-summary-muted {
+  color: var(--foreground-muted);
+}
+
+.redux-script-preview-summary-error {
+  color: var(--danger);
+}
+
+.redux-script-preview-summary-warning {
+  color: var(--warning);
+  font-size: var(--type-micro);
+}
+
+.redux-script-preview-summary-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}

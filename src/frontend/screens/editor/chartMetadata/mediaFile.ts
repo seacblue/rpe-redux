@@ -11,16 +11,23 @@ export interface PreparedMedia {
   type: string;
 }
 
+/** Resolve the metadata resource kind implied by a file name, or null for other files. */
+export function mediaKindForFileName(name: string): MediaKind | null {
+  if (/\.(mp3|ogg|wav|flac|m4a|aac|opus|webm)$/i.test(name)) {
+    return "song";
+  }
+  if (/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(name)) {
+    return "background";
+  }
+  return null;
+}
+
 /**
  * Validate a picked file's extension, size, and decodability, then return its
  * bytes and MIME type. Throws a localized error when the file is unusable.
  */
 export async function prepareMediaFile(file: File, kind: MediaKind): Promise<PreparedMedia> {
-  const pattern =
-    kind === "song"
-      ? /\.(mp3|ogg|wav|flac|m4a|aac|opus|webm)$/i
-      : /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
-  if (!pattern.test(file.name) || !file.size) {
+  if (mediaKindForFileName(file.name) !== kind || !file.size) {
     throw new Error(
       t(
         kind === "song"

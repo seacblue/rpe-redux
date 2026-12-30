@@ -4,10 +4,10 @@
  * The overlay component owns behavior; these types describe drags, drafts, and
  * pans so the pointer handlers can share them.
  */
-import type { MessageKey } from "../../../../i18n/index.ts";
 import type { OverlayHandle } from "./drawOverlay.ts";
-import type { CurveTool } from "./curveTools.ts";
-import type { CurvePathComponent, CurvePathPoint } from "./pathModel.ts";
+import type { CurvePathComponent, CurvePathEndpoint, CurvePathPoint } from "./pathModel.ts";
+import type { CurveResizeBounds } from "./pathGeometry.ts";
+import type { TransformBoxHandle } from "../transform/editorTransformGeometry.ts";
 
 /** A point in screen pixels, relative to the overlay layer. */
 export interface WindowPosition {
@@ -16,9 +16,13 @@ export interface WindowPosition {
 }
 
 export interface CanvasDrag {
-  kind: "component" | "handle" | "rotate";
+  kind: "component" | "handle" | "rotate" | "resize";
   componentId: string;
   handle?: OverlayHandle;
+  boxHandle?: TransformBoxHandle;
+  originComponent?: CurvePathComponent;
+  originBounds?: CurveResizeBounds;
+  startPoint?: CurvePathPoint;
   /** Rotation centre, in chart coordinates. */
   center?: CurvePathPoint;
   last?: CurvePathPoint;
@@ -30,6 +34,10 @@ export interface CanvasDrag {
 export interface Draft {
   kind: "pencil" | "line" | "polyline" | "curve";
   points: CurvePathPoint[];
+  /** Existing open endpoint captured by the first point, if any. */
+  snapStart: CurvePathEndpoint | null;
+  /** Existing open endpoint captured by the current last point, if any. */
+  snapEnd: CurvePathEndpoint | null;
 }
 
 /** A canvas pan in progress, in screen pixels. */
@@ -42,17 +50,6 @@ export interface PanDrag {
   /** An empty-background click in select mode clears the selection on release. */
   deselectOnClick: boolean;
 }
-
-/** Hint message key for each tool. */
-export const TOOL_HINTS: Record<CurveTool, MessageKey> = {
-  pencil: "editorPanels.curvePreview.hint.pencil",
-  line: "editorPanels.curvePreview.hint.line",
-  polyline: "editorPanels.curvePreview.hint.polyline",
-  curve: "editorPanels.curvePreview.hint.curve",
-  select: "editorPanels.curvePreview.hint.select",
-  connect: "editorPanels.curvePreview.hint.connect",
-  subdivide: "editorPanels.curvePreview.hint.subdivide",
-};
 
 /** Return a copy of the component with every segment point shifted by `delta`. */
 export function translateComponent(

@@ -286,6 +286,9 @@ export type MarkerAction = "create" | "update" | "delete";
 /** Shader/effect mutation action for `shaderEvent` and `effect`. */
 export type ShaderEffectAction = "create" | "update" | "delete";
 
+/** Native noise-area (`blockAreaList`) mutation action for `op: "blockArea"`. */
+export type BlockAreaAction = "create" | "update" | "delete" | "addInterval" | "setEvents";
+
 /** Move one or more existing notes/events to a target judge line, layer, or track while preserving UUIDs. */
 export interface MoveStatement {
   readonly op: "move";
@@ -376,6 +379,34 @@ export interface ShaderEffectStatement {
   readonly range: SourceRange;
 }
 
+/** Create, update, delete, or author intervals/events on native noise areas (`chart.blockAreaList`). */
+export interface BlockAreaStatement {
+  readonly op: "blockArea";
+  readonly action: BlockAreaAction;
+  /** Target area UUID or 0-based index (update, delete, addInterval, setEvents). */
+  readonly target?: Expression;
+  /** Top-level fields for create/update (Name, color, isInvert, appearTime, disappearTime, width, height, centerX, centerY, bottomLeft, topRight, fromLine, followRotation, sampleDivision). */
+  readonly fields?: readonly FieldEntry[];
+  readonly startTime?: Expression;
+  readonly endTime?: Expression;
+  /** Lead-in flash duration in seconds or boolean (addInterval). */
+  readonly readyFlash?: Expression;
+  /** Lead-in flash duration in beats converted against `startTime` (addInterval). */
+  readonly readyFlashBeats?: Expression;
+  /** Clear/replace existing intervals (addInterval) or overlapping events (setEvents). */
+  readonly replace?: Expression;
+  /** Transform track name (setEvents): moveXEvents | moveYEvents | rotateEvents | scaleXEvents | scaleYEvents. */
+  readonly track?: Expression;
+  /** Merge mode (setEvents): append | replaceRange | replaceTrack. */
+  readonly mode?: Expression;
+  readonly startValue?: Expression;
+  readonly endValue?: Expression;
+  readonly easingType?: Expression;
+  /** Optional variable binding receiving the newly created noise-area id (create). */
+  readonly as?: string;
+  readonly range: SourceRange;
+}
+
 /** Apply one multi-edit distribution to a typed note/event target. */
 export interface BatchEditStatement {
   readonly op: "batchEdit";
@@ -412,6 +443,7 @@ export type Statement =
   | LineGroupStatement
   | MarkerStatement
   | ShaderEffectStatement
+  | BlockAreaStatement
   | BatchEditStatement
   | CloneEventsStatement
   | GotoStatement;

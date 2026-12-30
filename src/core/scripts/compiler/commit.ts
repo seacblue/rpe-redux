@@ -15,6 +15,7 @@
 import type { Chart } from "../../global/chart/chart.ts";
 import { isChartObjectId } from "../../global/chart/identity.ts";
 import type { EditorFocus, EditorSession } from "../../edit/session/session.ts";
+import { checkSessionCollaborationLocks } from "../../edit/session/collaborationLockSeam.ts";
 import type { HistoryEntryMetadata } from "../../edit/session/history.ts";
 import { eventKey } from "../../edit/events/eventTracks.ts";
 import { fingerprint } from "../../edit/transaction/service.ts";
@@ -41,7 +42,7 @@ export interface CommittableRun {
 }
 
 /** Reason category for a rejected commit outcome. */
-export type CommitRejectionCode = "stale" | "read_only" | "commit_failed";
+export type CommitRejectionCode = "stale" | "read_only" | "locked" | "commit_failed";
 
 /** Whether a plan was committed, made no change, or was rejected. */
 export type CommitOutcome =
@@ -74,6 +75,21 @@ export function commitRun(
   }
   if (session.readOnly) {
     return { status: "rejected", code: "read_only", reason: "Editor is read-only", plan };
+  }
+  const lockConflicts = checkSessionCollaborationLocks(
+    session,
+    session.chart,
+    plan.chart,
+    plan.affectedObjectIds,
+  );
+  if (lockConflicts.length > 0) {
+    const first = lockConflicts[0];
+    return {
+      status: "rejected",
+      code: "locked",
+      reason: `Target ${first.id} is locked by collaborator ${first.ownerId}`,
+      plan,
+    };
   }
   const committed = commitSelectionEdit(session, selectionEdit, label, {
     ...metadata,
@@ -132,10 +148,12 @@ function applyMultiLineState(
       session.multiLineMode = "events";
     } else if (hasNotes) {
       session.multiLineMode = "notes";
+    } else if (session.multiLineMode === "noise") {
+      session.multiLineMode = "noise";
     }
     return true;
   }
-  if (session.multiLineEnabled) {
+  if (session.multiLineEnabled && session.multiLineMode !== "noise") {
     session.setMultiLineEnabled(false);
     return true;
   }

@@ -176,6 +176,39 @@ export async function clickExpression(runner, expression, check, attempts = 3) {
   return null;
 }
 
+const FIND_RADIO_BOUNDS = `function (groupSelector, label) {
+  const group = document.querySelector(groupSelector);
+  const button = [...(group?.querySelectorAll('button[role="radio"]') ?? [])]
+    .find((entry) => entry.textContent.trim() === label);
+  if (!button) return null;
+  const rect = button.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return null;
+  return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
+}`;
+
+const IS_RADIO_CHECKED = `function (groupSelector, label) {
+  const group = document.querySelector(groupSelector);
+  const button = [...(group?.querySelectorAll('button[role="radio"]') ?? [])]
+    .find((entry) => entry.textContent.trim() === label);
+  return button?.getAttribute('aria-checked') === 'true';
+}`;
+
+/** Click a radio option by visible text without interpolating data into JS source. */
+export async function clickRadioByText(runner, groupSelector, label, attempts = 3) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const bounds = await runner.callFunction(FIND_RADIO_BOUNDS, [groupSelector, label]);
+    if (bounds) {
+      await clickPoint(runner, bounds);
+      await settle(300);
+      if (await runner.callFunction(IS_RADIO_CHECKED, [groupSelector, label])) {
+        return bounds;
+      }
+    }
+    await settle(350);
+  }
+  return null;
+}
+
 /** Click a selector's center, retrying until the follow-up check passes. */
 export async function clickSelector(runner, selector, check, attempts = 3) {
   return clickExpression(

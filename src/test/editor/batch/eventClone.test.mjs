@@ -299,7 +299,7 @@ test("clone copies every selected event to every target line", () => {
   assert.equal(preview.result.chart.judgeLineList[2].eventLayers[0].moveXEvents.length, 2);
 });
 
-test("clone rejects an empty selection, an empty target list, and virtual noise events", () => {
+test("clone rejects an empty selection and an empty target list", () => {
   const chart = cloneChart();
   const empty = {
     chart,
@@ -317,12 +317,6 @@ test("clone rejects an empty selection, an empty target list, and virtual noise 
     () => previewEventClone(snapshot, cloneParameters({ targets: "" }), 4),
     /target line/i,
   );
-
-  const noise = {
-    ...snapshot,
-    events: snapshot.events.map((entry) => ({ ...entry, type: "noiseActiveEvents" })),
-  };
-  assert.throws(() => previewEventClone(noise, cloneParameters(), 4), /Noise activation/);
 });
 
 test("clone refuses a plan above the copy limit", () => {

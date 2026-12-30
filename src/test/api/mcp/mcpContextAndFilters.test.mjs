@@ -133,6 +133,30 @@ test("chart.read exposes complete filtered collections plus timing", async () =>
     assert.equal(timing.ok, true);
     assert.equal(timing.value.length, 1);
     assert.equal(timing.value[0].bpm, 120);
+
+    chart.blockAreaList = [
+      {
+        id: "area-1",
+        Name: "Noise A",
+        bottomLeft: { x: -100, y: -100 },
+        topRight: { x: 100, y: 100 },
+        appearTime: [0, 0, 1],
+        disappearTime: [1000000, 0, 1],
+        activeIntervals: [],
+        moveXEvents: [],
+        moveYEvents: [],
+        rotateEvents: [],
+        scaleXEvents: [],
+        scaleYEvents: [],
+      },
+    ];
+    const blockAreas = await adapter.handle({
+      method: "chart.read",
+      params: { collection: "blockAreas", fromBeat: [10, 0, 1], toBeat: [12, 0, 1] },
+    });
+    assert.equal(blockAreas.ok, true);
+    assert.equal(blockAreas.value.length, 1);
+    assert.equal(blockAreas.value[0].Name, "Noise A");
   } finally {
     // The adapter has no listeners to remove.
   }
@@ -141,6 +165,22 @@ test("chart.read exposes complete filtered collections plus timing", async () =>
 test("chart.summary exposes line summaries without cloning notes", async () => {
   const chart = createChart();
   chart.judgeLineList[0].notes.push(createNote(1, 1, 0), createNote(1, 4, 100));
+  chart.blockAreaList = [
+    {
+      id: "area-1",
+      Name: "Noise A",
+      bottomLeft: { x: -100, y: -100 },
+      topRight: { x: 100, y: 100 },
+      appearTime: [0, 0, 1],
+      disappearTime: [8, 0, 1],
+      activeIntervals: [],
+      moveXEvents: [],
+      moveYEvents: [],
+      rotateEvents: [],
+      scaleXEvents: [],
+      scaleYEvents: [],
+    },
+  ];
   const adapter = makeAdapter(chart);
   const result = await adapter.handle({ method: "chart.summary" });
   assert.equal(result.ok, true);
@@ -151,6 +191,7 @@ test("chart.summary exposes line summaries without cloning notes", async () => {
   assert.equal(result.value.lines[0].id, chart.judgeLineList[0].id);
   assert.equal(result.value.metadata.name, chart.META.name);
   assert.equal(typeof result.value.range.startBeat, "number");
+  assert.equal(result.value.blockAreaCount, 1);
   assert.equal(result.value.revisions.chartFingerprint, "fixture-fp");
 });
 

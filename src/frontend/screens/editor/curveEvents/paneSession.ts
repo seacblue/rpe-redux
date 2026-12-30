@@ -8,6 +8,8 @@
  * effect: a pane is also left by opening another pane, and the saved view has to
  * be back before that next surface captures its own.
  */
+import { closeNoiseTransform } from "../../../../core/edit/noise/noiseTransformSession.ts";
+import { releaseNoiseTransformCamera } from "../workspace/stage/noiseEdit/noiseTransformCamera.ts";
 import {
   borrowFreeCamera,
   freeCameraState,
@@ -31,6 +33,11 @@ export function openCurvePane(): void {
   if (borrowedView) {
     return;
   }
+  // Direct stage noise transforms also borrow the shared free camera; exit
+  // them and return their saved view before capturing ours so the two overlays
+  // never fight and React effects cannot overwrite the curve camera later.
+  closeNoiseTransform();
+  releaseNoiseTransformCamera();
   borrowedView = borrowFreeCamera();
   curvePreviewMode.set(true);
   // The path and the underlay must keep one transform, so a mode switch outside

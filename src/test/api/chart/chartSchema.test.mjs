@@ -102,4 +102,8 @@ test("the editor bridge exposes the chart schema without a document", async () =
   assert.equal(response.ok, true);
   assert.equal(response.value.version, "rpe@1");
   assert.deepEqual(response.value.jsonSchema.required, ["META", "BPMList"]);
+
+  const alias = await adapter.handle({ method: "chart.schema", params: { kind: "transaction" } });
+  assert.equal(alias.ok, true);
+  assert.equal(alias.value.id, "transaction");
 });

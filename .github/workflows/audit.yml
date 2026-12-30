@@ -1,11 +1,16 @@
 name: Dependency audit
 
-# Weekly advisory scan for the dependencies that ship with the application.
+# Pull-request and weekly scan for the dependencies that ship with the application.
 # Dependabot already opens update and security pull requests, but no pull
 # request gate reports a vulnerable production dependency, so this job is the
-# place to see that. Rust advisories stay with the Dependabot alerts: the
-# bundled Tauri stack currently reports an upstream advisory with no fix.
+# blocking gate for npm and reachable Go vulnerabilities. Rust advisories stay
+# with the Dependabot alerts: the bundled Tauri stack currently reports an
+# upstream advisory with no fix.
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   schedule:
     - cron: "0 3 * * 1"
   workflow_dispatch:
@@ -47,14 +52,12 @@ jobs:
           cache-dependency-path: src/backend/go.sum
 
       - name: Scan for reachable vulnerabilities
-        # govulncheck resolves the standard library through its own toolchain, so
-        # a stdlib advisory reports the Go version CI installs rather than a call
-        # in this tree. The finding stays advisory; module upgrades arrive as
-        # Dependabot pull requests.
-        continue-on-error: true
+        # govulncheck resolves the standard library through the toolchain pinned
+        # in src/backend/go.mod, so a vulnerable standard library must fail this
+        # gate instead of being reported as a successful audit.
         working-directory: src/backend
         shell: bash
         run: |
           set -euo pipefail
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           "$(go env GOPATH)/bin/govulncheck" ./...

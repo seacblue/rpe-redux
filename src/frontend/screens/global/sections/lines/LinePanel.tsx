@@ -10,10 +10,10 @@
  * displayed line always comes from the session. A Ctrl/Shift selection switches
  * the form into batch mode: only the shared, safe properties are shown, mixed
  * values stay blank, and editing one field applies that field to every selected
- * line. When the detail page describes a folder, it edits the folder name and
- * its bulk purpose.
+ * line. When the detail page describes a folder, it edits only the folder name;
+ * native noise areas are edited in their separate top-level section.
  */
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useId, useRef } from "react";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
@@ -40,7 +40,6 @@ import {
 import { useEditingFeature } from "../../../settings/editingCapabilities.ts";
 import type { LinePanelTexture } from "./linePanelController.ts";
 import { shouldCommitTextFieldOnEnter, type LineField } from "./lineFieldEdits.ts";
-import type { LinePurposeTarget } from "../../../../../core/global/chart/line/linePurposeEdits.ts";
 import { InspectorEmpty } from "../../../editor/inspector/InspectorEmpty.tsx";
 import { LineFolderPanel } from "./LineFolderPanel.tsx";
 import { LineTree } from "./LineTree.tsx";
@@ -50,12 +49,10 @@ import { lineTreeKey } from "./lineTreeModel.ts";
 import type { GlobalView } from "../../globalView.ts";
 import { InspectorPage } from "../../../../chrome/inspectorPage/InspectorPage.tsx";
 import { createLineResets } from "./linePanelResets.tsx";
-import { noiseLineSettings } from "../../../../../core/global/chart/noise/noiseLine.ts";
 import {
   blockAreaSelectionKey,
   resolveBlockAreaIndex,
 } from "../../../../../core/edit/noise/blockAreaSelection.ts";
-import { changeLineNoiseMode, convertSelectedNoiseLine } from "./lineNoiseConversion.ts";
 import { NoiseAreaInspector } from "./NoiseAreaInspector.tsx";
 
 /** The two mutually exclusive faces of the line inspector. */
@@ -74,10 +71,6 @@ export interface LinePanelProps {
   onSetTexture(name: string, indices?: readonly number[]): void;
   /** Renames one folder; false reports a rejected name so the field can roll back. */
   onRenameGroup(group: number, name: string): boolean;
-  /** Applies one purpose to every line in a folder and reports whether it committed. */
-  onApplyLinePurpose(group: number, target: LinePurposeTarget): Promise<boolean>;
-  /** Applies one purpose to the selected lines and reports whether it committed. */
-  onApplySelectionPurpose(target: LinePurposeTarget, indices: readonly number[]): Promise<boolean>;
   onAddTexture(): Promise<string[]>;
   notify(message: string, kind?: string): void;
 }
@@ -108,12 +101,6 @@ export interface LinePanelViewProps extends LinePanelProps {
 const MIXED_VALUE = "__mixed__";
 /** Option value that opens the texture picker instead of selecting a texture. */
 const ADD_TEXTURE_VALUE = "__add_texture__";
-
-/** The bulk target that matches one line's current purpose. */
-function linePurposeTarget(line: JudgeLine): LinePurposeTarget {
-  const settings = noiseLineSettings(line);
-  return settings ? (settings.invert ? "inverted" : "noise") : "standard";
-}
 
 /** Groups may arrive from an imported chart with every line pointing outside them. */
 function clampGroup(index: number, count: number): number {
@@ -160,15 +147,12 @@ export function LinePanelView({
   onResetField,
   onSetTexture,
   onRenameGroup,
-  onApplyLinePurpose,
-  onApplySelectionPurpose,
   onAddTexture,
   snapshotRevision,
   notify,
 }: LinePanelViewProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const textureId = useId();
-  const [batchPurpose, setBatchPurpose] = useState<LinePurposeTarget>("standard");
   const chart = session.chart;
   const lines = chart.judgeLineList ?? [];
   const labels = lineGroupLabels(chart);
@@ -230,9 +214,6 @@ export function LinePanelView({
                 indices: fallbackSelection.join(", "),
               })
             : t("editorPanels.linePanel.title");
-  const sharedPurpose = sharedValue(selectedLines.map(linePurposeTarget));
-  const batchPurposeValue = sharedPurpose ?? batchPurpose;
-
   // A mixed control is null; the form renders it as an empty numeric field or a
   // disabled "Mixed" option. Only the field that actually changed is committed.
   const sharedGroup = sharedValue(selectedLines.map((line) => lineGroupIndex(line)));
@@ -302,26 +283,6 @@ export function LinePanelView({
     onSetTexture(name, selection);
   };
   const resets = createLineResets(onResetField, onSetTexture, selection);
-  /** Switches a line between standard and noise rendering, confirming destructive clears. */
-  const changeNoiseMode = (mode: "normal" | "inverted", checked: boolean) =>
-    changeLineNoiseMode(session, mode, checked, onCommit, notify);
-
-  /** Commit one bulk purpose immediately; a refused or cancelled edit keeps the old value. */
-  const applyBatchPurpose = async (target: LinePurposeTarget) => {
-    if (await onApplySelectionPurpose(target, fallbackSelection)) {
-      setBatchPurpose(target);
-    }
-  };
-
-  /** Converts the currently selected legacy `_reduxNoiseLine` into a top-level `blockAreaList` area. */
-  const convertCurrentNoiseLine = () =>
-    convertSelectedNoiseLine(session, notify, onSelectBlockArea);
-
-  /**
-   * Renders one high-level purpose for the line, followed by the options that
-   * purpose enables. A multi-line selection writes the chosen purpose to every
-   * selected line immediately; destructive targets confirm inside the controller.
-   */
 
   /** Renders the editable property fields for the current selection. */
   const renderLineProperties = () => {
@@ -363,16 +324,12 @@ export function LinePanelView({
         <LineTypeSection
           selectedLine={selectedLine}
           multi={multi}
-          batchPurposeValue={batchPurposeValue}
-          onBatchPurpose={applyBatchPurpose}
-          changeNoiseMode={changeNoiseMode}
           attachUI={attachUI}
           attachUIMixed={sharedAttachUI === null}
           lineExtendedEnabled={lineExtendedEnabled}
           resets={resets}
           commitField={commitField}
           onSetTexture={onSetTexture}
-          onConvertNoiseLine={convertCurrentNoiseLine}
         />
         <div className="line-panel-extended-fields">
           <FieldRows gap="compact">
@@ -735,7 +692,6 @@ export function LinePanelView({
           group={folderGroup}
           label={folderLabel}
           onRename={(name) => onRenameGroup(folderGroup, name)}
-          onApplyPurpose={(target) => onApplyLinePurpose(folderGroup, target)}
         />
       </section>
     ) : (

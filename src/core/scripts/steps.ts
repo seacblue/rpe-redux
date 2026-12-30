@@ -51,6 +51,7 @@ export type StepValue =
   | StepRecord;
 
 import type {
+  BlockAreaAction,
   BpmAction,
   LineGroupAction,
   MarkerAction,
@@ -660,9 +661,13 @@ export function inferStepValueType(
       const receiverType = inferStepValueType(value.receiver, variables, bindings);
       if (receiverType.kind === "object") {
         if (receiverType.name === "selection" || receiverType.name === "chart") {
-          return ["lines", "notes", "events"].includes(String(value.name))
-            ? { kind: "array", element: value.name as StepArrayElement }
-            : stepPrimitiveType("value");
+          if (["lines", "notes", "events"].includes(String(value.name))) {
+            return { kind: "array", element: value.name as StepArrayElement };
+          }
+          if (receiverType.name === "chart" && String(value.name) === "blockAreas") {
+            return { kind: "array" };
+          }
+          return stepPrimitiveType("value");
         }
         if (receiverType.name === "metadata") {
           return stepPrimitiveType("value");
@@ -1098,6 +1103,25 @@ export interface ShaderEffectStep {
   readonly as?: string;
 }
 
+/** Create, update, delete, or author intervals/events on native noise areas (`chart.blockAreaList`). */
+export interface BlockAreaStep {
+  readonly op: "blockArea";
+  readonly action: BlockAreaAction;
+  readonly target?: StepAssignmentValue;
+  readonly fields?: readonly StepSchemaField[];
+  readonly startTime?: StepAssignmentValue;
+  readonly endTime?: StepAssignmentValue;
+  readonly readyFlash?: StepAssignmentValue;
+  readonly readyFlashBeats?: StepAssignmentValue;
+  readonly replace?: StepAssignmentValue;
+  readonly track?: StepAssignmentValue;
+  readonly mode?: StepAssignmentValue;
+  readonly startValue?: StepAssignmentValue;
+  readonly endValue?: StepAssignmentValue;
+  readonly easingType?: StepAssignmentValue;
+  readonly as?: string;
+}
+
 /** Apply the existing multi-edit distribution to a typed note/event target. */
 export interface BatchEditStep {
   readonly op: "batchEdit";
@@ -1129,6 +1153,7 @@ export type ExtensionScriptStep = (
   | LineGroupStep
   | MarkerStep
   | ShaderEffectStep
+  | BlockAreaStep
   | BatchEditStep
   | CloneEventsStep
   | IfStep
@@ -1184,6 +1209,7 @@ export function requiredStepCapabilities(
         case "marker":
         case "shaderEvent":
         case "effect":
+        case "blockArea":
           add("chart.write", `steps.${step.op}`);
           add("chart.read", `steps.${step.op}`);
           break;
@@ -1559,6 +1585,27 @@ function collectStepScopeValues(
     for (const entry of step.vars ?? []) {
       collectExpression(entry.value);
     }
+  } else if (step.op === "blockArea") {
+    for (const slot of [
+      step.target,
+      step.startTime,
+      step.endTime,
+      step.readyFlash,
+      step.readyFlashBeats,
+      step.replace,
+      step.track,
+      step.mode,
+      step.startValue,
+      step.endValue,
+      step.easingType,
+    ]) {
+      if (slot !== undefined) {
+        collectExpression(slot);
+      }
+    }
+    for (const entry of step.fields ?? []) {
+      collectExpression(entry.value);
+    }
   } else if (step.op === "define") {
     collectExpression(step.value);
   } else if (step.op === "set") {
@@ -1671,7 +1718,10 @@ export function analyzeStepScopes(
             : { kind: "object", name: step.object },
         );
       } else if (
-        (step.op === "marker" || step.op === "shaderEvent" || step.op === "effect") &&
+        (step.op === "marker" ||
+          step.op === "shaderEvent" ||
+          step.op === "effect" ||
+          step.op === "blockArea") &&
         step.action === "create" &&
         typeof step.as === "string" &&
         step.as.trim()
@@ -2105,6 +2155,63 @@ function validateStepList(
         }
         break;
       }
+      case "blockArea": {
+        if (
+          step.action !== "create" &&
+          step.action !== "update" &&
+          step.action !== "delete" &&
+          step.action !== "addInterval" &&
+          step.action !== "setEvents"
+        ) {
+          return `Invalid blockArea action at index ${index}`;
+        }
+        for (const [slotName, slotValue] of [
+          ["target", step.target],
+          ["startTime", step.startTime],
+          ["endTime", step.endTime],
+          ["readyFlash", step.readyFlash],
+          ["readyFlashBeats", step.readyFlashBeats],
+          ["replace", step.replace],
+          ["track", step.track],
+          ["mode", step.mode],
+          ["startValue", step.startValue],
+          ["endValue", step.endValue],
+          ["easingType", step.easingType],
+        ] as const) {
+          if (slotValue !== undefined) {
+            const slotError = validateAssignmentValue(
+              slotValue,
+              `${index}.${slotName}`,
+              variables,
+              bindings,
+              variableTypes,
+            );
+            if (slotError) {
+              return slotError;
+            }
+          }
+        }
+        if (step.fields !== undefined) {
+          const fieldsError = validateSchemaFields(
+            step.fields,
+            `${index}.fields`,
+            variables,
+            bindings,
+            variableTypes,
+          );
+          if (fieldsError) {
+            return fieldsError;
+          }
+        }
+        if (step.as !== undefined && step.action === "create") {
+          if (!isStepVariableName(step.as) || variables.has(step.as)) {
+            return `Invalid variable name at index ${index}`;
+          }
+          variables.add(step.as);
+          variableTypes.set(step.as, stepPrimitiveType("string"));
+        }
+        break;
+      }
       case "if": {
         if (
           !isRecord(step.condition) ||
@@ -2520,6 +2627,7 @@ function validateAssignmentValueShape(
             "markers",
             "effects",
             "shaderEvents",
+            "blockAreas",
             "division",
           ].includes(value.name)
         ) {

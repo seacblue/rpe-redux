@@ -3,6 +3,7 @@ import { memberExpression } from "./scriptBlocks.ts";
 import type { ExtensionCapability } from "./capabilities.ts";
 import type {
   BatchEditStep,
+  BlockAreaStep,
   CreateObjectStep,
   ExtensionScriptStep,
   IfStep,
@@ -191,6 +192,19 @@ function effect(): ShaderEffectStep {
   };
 }
 
+/** Create one native noise-area (`blockAreaList`) step. */
+function blockArea(): BlockAreaStep {
+  return {
+    op: "blockArea",
+    action: "create",
+    fields: [
+      { field: "Name", value: "Noise Area" },
+      { field: "width", value: 300 },
+      { field: "height", value: 300 },
+    ],
+  };
+}
+
 /** Create a structured batch edit step with a typed note target by default. */
 function batchEdit(): BatchEditStep {
   return {
@@ -317,6 +331,13 @@ export const SCRIPT_NODE_REGISTRY: readonly ScriptNodeDefinition[] = Object.free
     create: effect,
   },
   {
+    id: "block-area",
+    category: "events",
+    labelKey: "workspace.scripts.studio.node.blockArea",
+    capabilities: ["chart.read", "chart.write"],
+    create: blockArea,
+  },
+  {
     id: "batch-edit",
     category: "notes",
     labelKey: "workspace.scripts.studio.node.batchEdit",
@@ -343,6 +364,8 @@ export const SCRIPT_API_MAPPING: readonly ScriptApiMapping[] = Object.freeze([
   { path: "chart.markers", status: "supported", capabilities: ["chart.read"] },
   { path: "chart.effects", status: "supported", capabilities: ["chart.read"] },
   { path: "chart.shaderEvents", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.blockAreas", status: "supported", capabilities: ["chart.read"] },
+  { path: "chart.blockArea", status: "supported", capabilities: ["chart.read"] },
   { path: "chart.line", status: "supported", capabilities: ["chart.read"] },
   { path: "chart.parentId", status: "supported", capabilities: ["chart.read"] },
   { path: "chart.note", status: "supported", capabilities: ["chart.read"] },

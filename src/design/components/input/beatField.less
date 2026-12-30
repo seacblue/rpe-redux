@@ -24,6 +24,18 @@
   padding-inline: var(--space-1);
 }
 
+// High-precision fractional beats (5+ digits in numerator or denominator) shift
+// track weight away from the whole box so 7-digit values stay readable in place.
+.beat-field[data-dense-fraction="true"] {
+  grid-template-columns: minmax(42px, 1.05fr) auto minmax(0, 2.2fr) auto minmax(0, 2.2fr);
+}
+
+.redux-app-root .beat-field[data-dense-fraction="true"] .beat-field-part {
+  padding-inline: 2px;
+  font-size: var(--type-caption);
+  font-variant-numeric: tabular-nums;
+}
+
 // Invalid text is the design system's own state: each box carries
 // `aria-invalid`, and the shared control rule paints the invalid surface. A
 // local border rule here would lose to the base control rule's specificity, so

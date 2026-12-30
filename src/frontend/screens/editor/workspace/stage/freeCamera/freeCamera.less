@@ -22,7 +22,19 @@
 .stage.free-camera-active > .free-camera-layer {
   // Pointer capture stays above the preview without splitting its backdrop,
   // frame, and HUD into different stacking contexts.
-  z-index: calc(var(--z-content-overlay) + 1);
+  z-index: calc(var(--z-content-overlay) + 3);
+}
+
+// Borrowed camera surfaces own their authoring gestures. Keep the shared dock
+// above them while letting the surface underneath receive pointer input.
+.stage.curve-preview-active > .free-camera-layer,
+.stage.sampling-active > .free-camera-layer,
+.stage.noise-transform-active > .free-camera-layer {
+  pointer-events: none;
+}
+
+.free-camera-layer > .free-camera-dock {
+  pointer-events: auto;
 }
 
 .free-camera-frame-clip {

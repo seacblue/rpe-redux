@@ -10,6 +10,7 @@
 import type { FormattedScriptDiagnostic } from "../../../../../core/scripts/compiler/diagnosticMessages.ts";
 import type { EntityTargetCandidate } from "../../../../../core/scripts/compiler/entityTargets.ts";
 import type {
+  BlockAreaStep,
   CloneStep,
   ExtensionScriptStep,
   LineGroupStep,
@@ -31,6 +32,7 @@ import type {
   ExpressionPath,
   Variable,
 } from "./scriptEditorTypes.ts";
+import { BlockAreaEditor } from "./scriptBlockAreaEditor.tsx";
 import { MarkerEditor, ShaderEffectEditor } from "./scriptChartPrimitiveEffects.tsx";
 import {
   clearPrimitiveSlots,
@@ -55,7 +57,8 @@ export type ChartPrimitiveStep =
   | SetBpmStep
   | LineGroupStep
   | MarkerStep
-  | ShaderEffectStep;
+  | ShaderEffectStep
+  | BlockAreaStep;
 
 const CHART_PRIMITIVE_OPS = new Set<string>([
   "move",
@@ -68,6 +71,7 @@ const CHART_PRIMITIVE_OPS = new Set<string>([
   "marker",
   "shaderEvent",
   "effect",
+  "blockArea",
 ]);
 
 /** Return whether `step` belongs to the PR-4 chart-primitive family. */
@@ -587,5 +591,7 @@ export function ChartPrimitiveStepEditor({
     case "shaderEvent":
     case "effect":
       return <ShaderEffectEditor step={step} context={context} onChange={onChange} />;
+    case "blockArea":
+      return <BlockAreaEditor step={step} context={context} onChange={onChange} />;
   }
 }

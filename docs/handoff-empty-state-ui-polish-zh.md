@@ -72,7 +72,7 @@
 - Dev Detector 空结果 / 筛选无匹配：`src/frontend/overlays/devDetector/DevDetector.tsx`、`src/i18n/messages/{en,zh}/chrome.ts`
 - Restore Backup 已加载但无快照：`src/frontend/screens/editor/workspace/document/restore/RestoreBackupDialog.tsx`
 - RPE 导入审查的两组空列表：`src/frontend/screens/welcome/RpeImportReviewDialog.tsx`
-- 脚本动作 / 表达式搜索无匹配：`src/frontend/screens/editor/inspector/scripts/ScriptActionLibrary.tsx`、`ExpressionPalette.tsx`
+- 脚本节点 / 表达式搜索无匹配：`src/frontend/screens/editor/inspector/scripts/ScriptNodePalette.tsx`、`ExpressionPalette.tsx`
 - 协作房间邀请的成员列表为空：`src/frontend/screens/editor/workspace/collaboration/roomInvitePrompt.tsx`
 
 同时：

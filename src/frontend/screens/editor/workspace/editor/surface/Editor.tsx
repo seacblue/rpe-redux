@@ -52,6 +52,7 @@ function editorClassName(
     }
   } else if (!multiLineActive && noiseTimelineActive && showEvents) {
     classes.push("single-noise");
+    classes.push("notes-hidden");
   }
   if (!multiLineActive && !showNotes && showEvents) {
     classes.push("events-only");

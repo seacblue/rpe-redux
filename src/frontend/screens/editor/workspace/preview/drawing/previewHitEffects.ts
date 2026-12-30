@@ -6,7 +6,6 @@
 import { HIT_FX_DURATION_DEFAULT, HIT_FRAME_COUNT, hitFrame } from "../../../canvas/hitFrame.ts";
 import { isPlayableNoteRange } from "../../../../../../core/global/chart/chart.ts";
 import { noteIsAbove } from "../../../../../../core/global/chart/noteDirection.ts";
-import { isNoiseLine } from "../../../../../../core/global/chart/noise/noiseLineSettings.ts";
 import { noteIsFake } from "../../../../../../core/global/chart/optionalFeatures.ts";
 import { PHIRA_HIT_FX_WIDTH_RATIO, previewNoteWidth } from "../scene/constants.ts";
 import type { PreviewFrame, PreviewSkin } from "../scene/previewTypes.ts";
@@ -150,9 +149,9 @@ function matchesActiveNote(existing: NoteEntry, incoming: NoteEntry): boolean {
   return existing.note === incoming.note;
 }
 
-/** Resolve the live, non-noise, playable note entry for an in-flight hit, or `null` to evict. */
+/** Resolve the live, playable note entry for an in-flight hit, or `null` to evict. */
 function resolveActiveHitEntry(runtime: LineRuntime, entry: NoteEntry): NoteEntry | null {
-  if (isNoiseLine(runtime.line) || noteIsFake(entry.note) || hasInvalidHitEntry(entry)) {
+  if (noteIsFake(entry.note) || hasInvalidHitEntry(entry)) {
     return null;
   }
   const hasIndexLookup = Array.isArray(runtime.noteEntriesByIndex);
@@ -262,7 +261,7 @@ export function drawHitEffects(surface: PreviewHitEffectSurface, frame: PreviewF
         continue;
       }
       const runtime = lines[index];
-      if (!runtime || isNoiseLine(runtime.line)) {
+      if (!runtime) {
         continue;
       }
       const hitCount = recentHitsInto(runtime, seconds, surface.effectsSince, hits, lifetime);

@@ -28,11 +28,6 @@ interface DragState {
   panY: number;
 }
 
-interface FreeCameraOverlayProps {
-  /** Whether this mode may change pan by pointer dragging. */
-  allowDragging?: boolean;
-}
-
 /** Copy one complete camera field using the same rounded text shown by the dock. */
 function copyRoundedCameraValue(event: ClipboardEvent<HTMLInputElement>): void {
   const value = Number(event.currentTarget.value);
@@ -44,7 +39,7 @@ function copyRoundedCameraValue(event: ClipboardEvent<HTMLInputElement>): void {
 }
 
 /** Renders the free-camera pointer surface while the mode is active. */
-export function FreeCameraOverlay({ allowDragging = true }: FreeCameraOverlayProps) {
+export function FreeCameraOverlay() {
   const { t } = useTranslation();
   const state = useSyncExternalStore(
     freeCameraState.subscribe,
@@ -60,14 +55,6 @@ export function FreeCameraOverlay({ allowDragging = true }: FreeCameraOverlayPro
   const zoomInput = zoomDraft ?? formatFreeCameraValue(state.zoom * 100);
   const panXInput = panXDraft ?? formatFreeCameraValue(state.panX);
   const panYInput = panYDraft ?? formatFreeCameraValue(state.panY);
-
-  useEffect(() => {
-    if (allowDragging || !drag.current) {
-      return;
-    }
-    drag.current = null;
-    setPanning(false);
-  }, [allowDragging]);
 
   /** Commit the zoom percentage typed into the dock. */
   const commitZoom = (): void => {
@@ -103,6 +90,9 @@ export function FreeCameraOverlay({ allowDragging = true }: FreeCameraOverlayPro
     }
     /** Zooms around the pointer's position within the layer. */
     const wheel = (event: WheelEvent): void => {
+      if (event.target instanceof Element && event.target.closest(".free-camera-dock")) {
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       const deltaY = wheelZoomDelta(event.deltaY, event.deltaMode);
@@ -134,7 +124,7 @@ export function FreeCameraOverlay({ allowDragging = true }: FreeCameraOverlayPro
         event.stopPropagation();
       }}
       onPointerDown={(event) => {
-        if (!allowDragging || !isFreeCameraDragButton(event.button)) {
+        if (!isFreeCameraDragButton(event.button)) {
           return;
         }
         event.preventDefault();
@@ -151,9 +141,6 @@ export function FreeCameraOverlay({ allowDragging = true }: FreeCameraOverlayPro
         setPanning(true);
       }}
       onPointerMove={(event) => {
-        if (!allowDragging) {
-          return;
-        }
         const active = drag.current;
         if (!active || active.pointerId !== event.pointerId) {
           return;

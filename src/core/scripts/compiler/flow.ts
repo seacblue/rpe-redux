@@ -176,6 +176,8 @@ function analyzeStatement(
     case "shaderEvent":
     case "effect":
       return analyzeShaderEffect(context, statement, path);
+    case "blockArea":
+      return analyzeBlockArea(context, statement, path);
   }
 }
 
@@ -1545,6 +1547,224 @@ function analyzeShaderEffect(
       diagnostics.push(
         diagnostic("schema.missingField", statement.range, path, {
           object: statement.op,
+          name: "as",
+        }),
+      );
+    } else if (isBound(context.scope, statement.as)) {
+      diagnostics.push(diagnostic("name.duplicate", statement.range, path, { name: statement.as }));
+    }
+  }
+  const exit =
+    diagnostics.length === 0 && statement.action === "create" && statement.as !== undefined
+      ? declare(context.scope, statement.as, STRING, "variable", path)
+      : context.scope;
+  return {
+    analysis: analysis(context.scope, path, statement.op, { exit, diagnostics, types }),
+    exit,
+  };
+}
+
+/** `blockArea`: create, update, delete, or author intervals/events on native noise areas. */
+function analyzeBlockArea(
+  context: InferenceContext,
+  statement: Extract<Statement, { op: "blockArea" }>,
+  path: NodePath,
+): StatementOutcome {
+  const diagnostics: Diagnostic[] = [];
+  const types = new Map<string, Type>();
+  if (statement.action !== "create" && statement.target === undefined) {
+    diagnostics.push(
+      diagnostic("schema.missingField", statement.range, path, {
+        object: "blockArea",
+        name: "target",
+      }),
+    );
+  }
+  if (statement.action === "update" && (!statement.fields || statement.fields.length === 0)) {
+    diagnostics.push(
+      diagnostic("schema.missingField", statement.range, path, {
+        object: "blockArea",
+        name: "fields",
+      }),
+    );
+  }
+  if (statement.action === "addInterval") {
+    if (statement.startTime === undefined) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: "blockArea",
+          name: "startTime",
+        }),
+      );
+    }
+    if (statement.endTime === undefined) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: "blockArea",
+          name: "endTime",
+        }),
+      );
+    }
+  }
+  if (statement.action === "setEvents") {
+    for (const required of ["track", "startTime", "endTime", "startValue", "endValue"] as const) {
+      if (statement[required] === undefined) {
+        diagnostics.push(
+          diagnostic("schema.missingField", statement.range, path, {
+            object: "blockArea",
+            name: required,
+          }),
+        );
+      }
+    }
+  }
+  if (statement.target !== undefined) {
+    const slotPath = expressionPath(path, "target");
+    const inferred = inferExpression(context, statement.target, slotPath);
+    types.set("target", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.target, slotPath, STRING, [NUMBER], "blockArea.target"),
+    );
+  }
+  if (statement.fields) {
+    for (const [index, entry] of statement.fields.entries()) {
+      const valuePath: NodePath = Object.freeze([...path, "fields", index, "value"]);
+      const inferred = inferExpression(context, entry.value, valuePath);
+      types.set(`field${index}`, inferred.type);
+      diagnostics.push(...inferred.diagnostics);
+    }
+  }
+  if (statement.startTime !== undefined) {
+    const slotPath = expressionPath(path, "startTime");
+    const inferred = inferExpression(context, statement.startTime, slotPath);
+    types.set("startTime", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.startTime,
+        slotPath,
+        BEAT,
+        [NUMBER],
+        "blockArea.startTime",
+      ),
+    );
+  }
+  if (statement.endTime !== undefined) {
+    const slotPath = expressionPath(path, "endTime");
+    const inferred = inferExpression(context, statement.endTime, slotPath);
+    types.set("endTime", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.endTime, slotPath, BEAT, [NUMBER], "blockArea.endTime"),
+    );
+  }
+  if (statement.readyFlash !== undefined) {
+    const slotPath = expressionPath(path, "readyFlash");
+    const inferred = inferExpression(context, statement.readyFlash, slotPath);
+    types.set("readyFlash", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.readyFlash,
+        slotPath,
+        NUMBER,
+        [BOOLEAN],
+        "blockArea.readyFlash",
+      ),
+    );
+  }
+  if (statement.readyFlashBeats !== undefined) {
+    const slotPath = expressionPath(path, "readyFlashBeats");
+    const inferred = inferExpression(context, statement.readyFlashBeats, slotPath);
+    types.set("readyFlashBeats", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.readyFlashBeats,
+        slotPath,
+        NUMBER,
+        [BEAT],
+        "blockArea.readyFlashBeats",
+      ),
+    );
+  }
+  if (statement.replace !== undefined) {
+    const slotPath = expressionPath(path, "replace");
+    const inferred = inferExpression(context, statement.replace, slotPath);
+    types.set("replace", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.replace, slotPath, BOOLEAN, [], "blockArea.replace"),
+    );
+  }
+  if (statement.track !== undefined) {
+    const slotPath = expressionPath(path, "track");
+    const inferred = inferExpression(context, statement.track, slotPath);
+    types.set("track", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.track, slotPath, STRING, [], "blockArea.track"),
+    );
+  }
+  if (statement.mode !== undefined) {
+    const slotPath = expressionPath(path, "mode");
+    const inferred = inferExpression(context, statement.mode, slotPath);
+    types.set("mode", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.mode, slotPath, STRING, [], "blockArea.mode"),
+    );
+  }
+  if (statement.startValue !== undefined) {
+    const slotPath = expressionPath(path, "startValue");
+    const inferred = inferExpression(context, statement.startValue, slotPath);
+    types.set("startValue", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.startValue,
+        slotPath,
+        NUMBER,
+        [],
+        "blockArea.startValue",
+      ),
+    );
+  }
+  if (statement.endValue !== undefined) {
+    const slotPath = expressionPath(path, "endValue");
+    const inferred = inferExpression(context, statement.endValue, slotPath);
+    types.set("endValue", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(inferred, statement.endValue, slotPath, NUMBER, [], "blockArea.endValue"),
+    );
+  }
+  if (statement.easingType !== undefined) {
+    const slotPath = expressionPath(path, "easingType");
+    const inferred = inferExpression(context, statement.easingType, slotPath);
+    types.set("easingType", inferred.type);
+    diagnostics.push(
+      ...inferred.diagnostics,
+      ...checkTypedSlot(
+        inferred,
+        statement.easingType,
+        slotPath,
+        NUMBER,
+        [],
+        "blockArea.easingType",
+      ),
+    );
+  }
+  if (statement.action === "create" && statement.as !== undefined) {
+    if (!statement.as.trim()) {
+      diagnostics.push(
+        diagnostic("schema.missingField", statement.range, path, {
+          object: "blockArea",
           name: "as",
         }),
       );

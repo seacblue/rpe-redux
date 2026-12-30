@@ -359,6 +359,7 @@ export function BeatField({
       autoComplete="off"
       autoFocus={index === 0 && autoFocus}
       value={draft[index]}
+      title={draft[index]}
       disabled={disabled}
       aria-label={label}
       aria-invalid={invalid || undefined}
@@ -369,11 +370,14 @@ export function BeatField({
     />
   );
 
+  const denseFraction = draft[1].length >= 5 || draft[2].length >= 5;
+
   return (
     <span
       ref={root}
       className={`beat-field${className ? ` ${className}` : ""}`}
       data-beat="true"
+      data-dense-fraction={denseFraction ? "true" : undefined}
       data-inspector-field={dataField}
       onFocus={() => {
         scopeClosed.current = false;

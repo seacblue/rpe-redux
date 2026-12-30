@@ -88,21 +88,6 @@ test("built-in hit-sound names cover the note kinds", () => {
   }
 });
 
-/** Valid version-2 `_reduxNoiseLine` payload matching `noiseLineSettings`. */
-function validNoisePayload() {
-  return {
-    version: 2,
-    invert: false,
-    area: {
-      bottomLeft: { x: -0.5, y: -0.5 },
-      topRight: { x: 0.5, y: 0.5 },
-      appearTime: [0, 0, 1],
-      disappearTime: [8, 0, 1],
-      activeIntervals: [{ startTime: [0, 0, 1], endTime: [8, 0, 1] }],
-    },
-  };
-}
-
 test("hitTimeline applies canonical noteIsFake predicate", () => {
   const excludedValues = [1, "1", " 1 ", true];
   const includedValues = [0, "0", "false", false, 2, -1, undefined, null, "", Number.NaN];
@@ -192,7 +177,7 @@ test("hitTimeline filters reversed or malformed Holds and coerces string note ty
   assert.deepEqual(reversedStringHold.endTime, [12, 0, 1]);
 });
 
-test("hitTimeline skips valid v2 noise lines while keeping v1 and malformed noise lines", () => {
+test("hitTimeline includes notes on every judge line regardless of editor-only metadata", () => {
   const chart = createChart();
   chart.BPMList = [{ bpm: 120, startTime: [0, 0, 1] }];
   chart.META.offset = 0;
@@ -201,7 +186,7 @@ test("hitTimeline skips valid v2 noise lines while keeping v1 and malformed nois
   standard.notes = [createNote(1, 2, 0)];
 
   const noiseV2 = createLine("Noise V2");
-  noiseV2._reduxNoiseLine = validNoisePayload();
+  noiseV2._reduxNoiseLine = { version: 2, invert: false, area: {} };
   noiseV2.notes = [createNote(3, 4, 0)];
 
   const legacyV1 = createLine("Legacy V1");
@@ -209,10 +194,7 @@ test("hitTimeline skips valid v2 noise lines while keeping v1 and malformed nois
   legacyV1.notes = [createNote(4, 6, 0)];
 
   const malformedV2 = createLine("Malformed V2");
-  malformedV2._reduxNoiseLine = {
-    ...validNoisePayload(),
-    area: { ...validNoisePayload().area, bottomLeft: { x: -1, y: -1 } },
-  };
+  malformedV2._reduxNoiseLine = { version: 2, invert: "bad" };
   malformedV2.notes = [createNote(1, 8, 0)];
 
   chart.judgeLineList = [standard, noiseV2, legacyV1, malformedV2];
@@ -220,11 +202,12 @@ test("hitTimeline skips valid v2 noise lines while keeping v1 and malformed nois
 
   assert.deepEqual(hitTimeline(chart, tempo), [
     { time: 1, sound: "tap" },
+    { time: 2, sound: "flick" },
     { time: 3, sound: "drag" },
     { time: 4, sound: "tap" },
   ]);
   assert.deepEqual(hitTimeline(chart, tempo, [0, 0], 0), [{ time: 1, sound: "tap" }]);
-  assert.deepEqual(hitTimeline(chart, tempo, [0, 0], 1), []);
+  assert.deepEqual(hitTimeline(chart, tempo, [0, 0], 1), [{ time: 2, sound: "flick" }]);
   assert.deepEqual(hitTimeline(chart, tempo, [0, 0], 2), [{ time: 3, sound: "drag" }]);
   assert.deepEqual(hitTimeline(chart, tempo, [0, 0], 3), [{ time: 4, sound: "tap" }]);
   assert.deepEqual(hitTimeline(chart, tempo, [0, 0], 99), []);

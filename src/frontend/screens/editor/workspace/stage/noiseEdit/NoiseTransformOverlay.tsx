@@ -40,7 +40,6 @@ import {
   getActiveNoiseTransformDraft,
   noiseTransformSession,
   setNoiseTransformCommitMode,
-  setNoiseTransformSnap,
   setNoiseTransformTarget,
   subscribeNoiseTransformDraft,
   updateNoiseTransformDrag,
@@ -51,16 +50,17 @@ import { useTranslation } from "../../../../../../i18n/react.ts";
 import { useEditorRuntime } from "../../runtime/composition/EditorRuntime.tsx";
 import { previewCameraView } from "../../preview/scene/previewCamera.ts";
 import {
-  borrowFreeCamera,
   freeCameraState,
   isFreeCameraDragButton,
-  releaseFreeCamera,
   resetFreeCamera,
   setFreeCameraView,
   wheelZoomDelta,
   zoomFreeCameraAt,
-  type FreeCameraState,
 } from "../freeCamera/freeCamera.ts";
+import {
+  acquireNoiseTransformCamera,
+  releaseNoiseTransformCamera,
+} from "./noiseTransformCamera.ts";
 import { NoiseTransformDock, type NoiseTransformTargetOption } from "./NoiseTransformDock.tsx";
 import { NoiseTransformGizmo } from "./NoiseTransformGizmo.tsx";
 import { NoiseStageScrub } from "./NoiseStageScrub.tsx";
@@ -113,7 +113,6 @@ export function NoiseTransformOverlay() {
   );
   const rootRef = useRef<HTMLDivElement>(null);
   const gestureRef = useRef<ActiveGesture | null>(null);
-  const previousCameraRef = useRef<FreeCameraState | null>(null);
   const draftVersionRef = useRef(0);
   const frameRef = useRef<NoiseStageFrame | null>(null);
   const [frame, setFrame] = useState<NoiseStageFrame | null>(null);
@@ -144,17 +143,11 @@ export function NoiseTransformOverlay() {
   // exact prior camera pose and activation when it closes or unmounts.
   useEffect(() => {
     if (active) {
-      if (!previousCameraRef.current) {
-        previousCameraRef.current = borrowFreeCamera();
-      }
+      acquireNoiseTransformCamera();
       return undefined;
     }
     gestureRef.current = null;
-    const saved = previousCameraRef.current;
-    if (saved) {
-      previousCameraRef.current = null;
-      releaseFreeCamera(saved);
-    }
+    releaseNoiseTransformCamera();
     return undefined;
   }, [active]);
 
@@ -162,11 +155,7 @@ export function NoiseTransformOverlay() {
     () => () => {
       gestureRef.current = null;
       closeNoiseTransform();
-      const saved = previousCameraRef.current;
-      if (saved) {
-        previousCameraRef.current = null;
-        releaseFreeCamera(saved);
-      }
+      releaseNoiseTransformCamera();
     },
     [],
   );
@@ -222,6 +211,7 @@ export function NoiseTransformOverlay() {
         beat: Number.isFinite(beat) ? beat : 0,
         playing,
         chart: runtime.session.chart,
+        contentRevision: runtime.session.contentRevision,
         draftVersion: draftVersionRef.current,
       };
       frameRef.current = next;
@@ -549,7 +539,7 @@ export function NoiseTransformOverlay() {
       rotationAspect: currentFrame.rotationAspect,
       shift: event.shiftKey,
       alt: event.altKey,
-      snap: noiseTransformSession.get().snapEnabled,
+      snap: !event.shiftKey,
       snapGrid: SNAP_GRID_PX,
       rotationSnapDegrees: ROTATION_SNAP_DEGREES,
     });
@@ -620,11 +610,9 @@ export function NoiseTransformOverlay() {
       <NoiseTransformDock
         targets={targetOptions}
         activeKey={activeKey}
-        snapEnabled={sessionState.snapEnabled}
         commitMode={sessionState.commitMode}
         zoomPercent={camera.zoom * 100}
         onSelectTarget={setNoiseTransformTarget}
-        onToggleSnap={() => setNoiseTransformSnap(!sessionState.snapEnabled)}
         onChangeCommitMode={setNoiseTransformCommitMode}
         onResetView={resetFreeCamera}
         onExit={closeNoiseTransform}
@@ -638,7 +626,7 @@ export function NoiseTransformOverlay() {
           areaState={areaState}
           areaInvert={areaInvert}
           activeHandle={activeHandle}
-          showSnapGuides={Boolean(isDraftActive && sessionState.snapEnabled && !shiftHeld)}
+          showSnapGuides={Boolean(isDraftActive && !shiftHeld)}
           onStartHandleGesture={startTransformGesture}
         />
       )}

@@ -8,10 +8,8 @@
  */
 import { useEffect, useRef } from "react";
 import { isSystemCancelKey } from "../../../../core/shortcuts/keyMatching.ts";
-import { t } from "../../../../i18n/index.ts";
-import type { CurveTool } from "./curveTools.ts";
 import type { SegmentTarget } from "./pathModel.ts";
-import { isTextTarget, TOOL_HINTS } from "./overlayModel.ts";
+import { isTextTarget } from "./overlayModel.ts";
 import { updateCurvePreview } from "./store.ts";
 
 interface CurveOverlayKeyboardOptions {
@@ -20,7 +18,6 @@ interface CurveOverlayKeyboardOptions {
   drawing: boolean;
   selectedId: string | null;
   selectedSegment: SegmentTarget | null;
-  tool: CurveTool;
   connectFirstId: string | null;
   hasDraft: () => boolean;
   cancelDraft(): void;
@@ -52,13 +49,13 @@ export function useCurveOverlayKeyboard(options: CurveOverlayKeyboardOptions): v
         event.preventDefault();
         if (current.hasDraft()) {
           current.cancelDraft();
-          updateCurvePreview({ status: t(TOOL_HINTS[current.tool]) });
+          updateCurvePreview({ status: "" });
         } else if (current.connectFirstId) {
           current.cancelConnect();
-          updateCurvePreview({ status: t(TOOL_HINTS[current.tool]) });
+          updateCurvePreview({ status: "" });
         } else if (current.drawing && (current.selectedId || current.selectedSegment)) {
           current.clearSelection();
-          updateCurvePreview({ status: t(TOOL_HINTS[current.tool]) });
+          updateCurvePreview({ status: "" });
         } else {
           current.close();
         }

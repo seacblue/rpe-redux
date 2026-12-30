@@ -6,6 +6,8 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { isDesktop } from "../../../core/platform/environment.ts";
+import { mediaType } from "../../../core/media/mime.ts";
+import { toBlobPart } from "../../../core/utils/bytes.ts";
 
 /** One OS-dropped file with its bare name and bytes. */
 export interface DroppedAssetFile {
@@ -33,4 +35,9 @@ export async function readDroppedAssetFiles(
     name: file.name,
     bytes: new Uint8Array(file.bytes),
   }));
+}
+
+/** Convert native path bytes into the File shape shared by browser pickers. */
+export function droppedAssetFileToFile(file: DroppedAssetFile): File {
+  return new File([toBlobPart(file.bytes)], file.name, { type: mediaType(file.name) });
 }

@@ -1,13 +1,16 @@
 /**
  * Inspector control surface for curve trajectory generation.
  *
- * Draw and equation are sibling authoring modes with independent cached paths.
- * The panel owns the generation range, sampling settings, the live equation
- * editor, and generation. The pane session borrows the stage camera for the whole
- * visit, the canvas overlay owns pointer selection, and the global transport owns
- * playback.
+ * Keeps a single top mode bar (`Draw | Equation`) and one compact target row
+ * below it that accepts explicit `0`, `#0`, `#1-3`, or `#all` expressions. An
+ * empty expression retains the resolver's existing current-target fallback.
+ * Native
+ * noise targets write 2D `moveXEvents`/`moveYEvents` only and show a single
+ * read-only visibility note whenever the range falls outside a target area's
+ * lifetime or active intervals.
  */
-import { useRef, useState, useSyncExternalStore } from "react";
+/* eslint-disable max-lines -- target selection, range/sampling controls, live diagnostics, and commit validation share one panel. */
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { EasingField } from "../../../../design/components/easing/EasingField.tsx";
 import { FieldRow } from "../../../../design/components/field/FieldRow.tsx";
@@ -24,9 +27,30 @@ import {
 import { BeatField } from "../inspector/beat/BeatField.tsx";
 import { t, type MessageKey } from "../../../../i18n/index.ts";
 import { beatValue, nudgeBeat } from "../../../../core/global/chart/timing/beat.ts";
+import { formatNoiseAreaLabel } from "../../../../core/global/chart/noise/blockAreaTracks.ts";
+import {
+  resolveCurveTarget,
+  type ResolvedCurveTarget,
+} from "../../../../core/edit/events/curveTarget.ts";
+import { inspectNoiseCurveVisibility } from "../../../../core/edit/noise/noiseCurveCommit.ts";
+import {
+  resolveBlockAreaIndex,
+  selectedBlockAreaId,
+} from "../../../../core/edit/noise/blockAreaSelection.ts";
+import {
+  editorLine,
+  editorMultiLineActive,
+  editorMultiLineMode,
+  editorMultiLineNoiseIndices,
+} from "../../../../core/edit/state/publishedValues.ts";
+import { errorMessage } from "../../../../core/utils/errors.ts";
 import { EquationEditor } from "./EquationEditor.tsx";
 import { EquationEditorModal } from "./EquationEditorModal.tsx";
-import { generateCurveEvents } from "./generation.ts";
+import {
+  generateCurveEvents,
+  generateNoiseCurveEvents,
+  previewNoiseCurvePlan,
+} from "./generation.ts";
 import {
   curveActiveComponents,
   curveActiveTarget,
@@ -38,7 +62,6 @@ import {
   CURVE_PREVIEW_RESET_DEFAULTS,
   type CurveEditMode,
 } from "./store.ts";
-import { errorMessage } from "../../../../core/utils/errors.ts";
 import { FooterActions, FooterBar } from "../../../../design/components/footer/FooterBar.tsx";
 
 const MODE_OPTIONS = [
@@ -46,7 +69,25 @@ const MODE_OPTIONS = [
   { value: "equation", label: "editorPanels.curvePreview.mode.equation" },
 ] as const;
 
-/** Inspector panel for curve generation: mode, range, sampling, preview, and commit. */
+/** Format one localized message for an invalid explicit curve target. */
+function targetInvalidMessage(target: Extract<ResolvedCurveTarget, { kind: "invalid" }>): string {
+  switch (target.reason) {
+    case "mixed":
+      return t("editorPanels.curvePreview.target.mixed");
+    case "missingNoise":
+      return t("editorPanels.curvePreview.target.noNoise");
+    case "outOfRange":
+      return t("editorPanels.curvePreview.target.outOfRange");
+    case "multiLineUnsupported":
+      return t("editorPanels.curvePreview.target.multiLineUnsupported");
+    case "unselectedNoise":
+      return t("editorPanels.curvePreview.target.unselectedNoise");
+    default:
+      return t("editorPanels.curvePreview.target.invalid");
+  }
+}
+
+/** Inspector panel for curve generation: mode, target, range, sampling, preview, and commit. */
 export function CurveEventsInspector() {
   const runtime = useEditorRuntime();
   const activePane = useEditorRuntimeValue((current) => current.ui.activeInspector, "");
@@ -58,9 +99,31 @@ export function CurveEventsInspector() {
     curvePreviewState.get,
     curvePreviewState.get,
   );
+  const publishedLine = useSyncExternalStore(editorLine.subscribe, editorLine.get, editorLine.get);
+  useSyncExternalStore(
+    editorMultiLineMode.subscribe,
+    editorMultiLineMode.get,
+    editorMultiLineMode.get,
+  );
+  useSyncExternalStore(
+    editorMultiLineActive.subscribe,
+    editorMultiLineActive.get,
+    editorMultiLineActive.get,
+  );
+  const multiLineNoiseIndices = useSyncExternalStore(
+    editorMultiLineNoiseIndices.subscribe,
+    editorMultiLineNoiseIndices.get,
+    editorMultiLineNoiseIndices.get,
+  );
+  const activeNoiseKey = useSyncExternalStore(
+    selectedBlockAreaId.subscribe,
+    selectedBlockAreaId.get,
+    selectedBlockAreaId.get,
+  );
   const inspector = useRef<HTMLDivElement>(null);
   const division = runtime?.timeline.viewport.division ?? 4;
   const activeComponents = curveActiveComponents(state);
+  const activeComponent = curveActiveTarget(state);
   const connectionWarning =
     activeComponents.length > 1
       ? t("editorPanels.curvePreview.connectionWarning", {
@@ -72,16 +135,170 @@ export function CurveEventsInspector() {
   const equationInvalid = state.editMode === "equation" && state.equationInvalid;
   const cutDensityValue = Number(state.cutDensity);
   const fitToleranceValue = Number(state.fitPrecision);
+  const chart = session?.chart;
+  const contentRevision = session?.contentRevision ?? 0;
+  const chartSnapshot = useMemo(
+    () => (chart ? { chart, revision: contentRevision } : null),
+    [chart, contentRevision],
+  );
+  const parsedLine = Number(publishedLine);
+  const activeLineIndex =
+    Number.isInteger(parsedLine) && parsedLine >= 0 ? parsedLine : (session?.lineIndex ?? 0);
+  const selectedNoiseIndex = useMemo(() => {
+    if (!chartSnapshot) {
+      return null;
+    }
+    const resolved = resolveBlockAreaIndex(chartSnapshot.chart, activeNoiseKey);
+    return resolved >= 0 ? resolved : null;
+  }, [activeNoiseKey, chartSnapshot]);
+
+  // `session.noiseMode` already accounts for multi-line enabled state and the
+  // active noise-area selection; the subscriptions above repaint when it changes.
+  const effectiveNoiseMode = session?.noiseMode ?? "none";
+
+  const resolvedTarget = useMemo<ResolvedCurveTarget | null>(() => {
+    if (!chartSnapshot) {
+      return null;
+    }
+    return resolveCurveTarget({
+      chart: chartSnapshot.chart,
+      expression: state.targetExpression,
+      activeLineIndex,
+      noiseMode: effectiveNoiseMode,
+      selectedNoiseIndex,
+      multiLineNoiseIndices,
+    });
+  }, [
+    activeLineIndex,
+    chartSnapshot,
+    effectiveNoiseMode,
+    multiLineNoiseIndices,
+    selectedNoiseIndex,
+    state.targetExpression,
+  ]);
+
+  const isNoiseTarget = resolvedTarget?.kind === "noise";
+  const targetInvalid = resolvedTarget?.kind === "invalid";
+  const targetExplicitInvalid = targetInvalid && resolvedTarget.source === "explicit";
+  const targetError = targetInvalid ? targetInvalidMessage(resolvedTarget) : "";
+
+  const noiseVisibility = useMemo(() => {
+    if (!chartSnapshot || resolvedTarget?.kind !== "noise") {
+      return null;
+    }
+    return inspectNoiseCurveVisibility(
+      chartSnapshot.chart,
+      resolvedTarget.areaIndices,
+      state.startBeat,
+      state.endBeat,
+    );
+  }, [chartSnapshot, resolvedTarget, state.endBeat, state.startBeat]);
+
+  const noiseDryRun = useMemo(() => {
+    if (
+      !chartSnapshot ||
+      resolvedTarget?.kind !== "noise" ||
+      !activeComponent ||
+      activeComponents.length !== 1 ||
+      equationInvalid ||
+      !Number.isInteger(cutDensityValue) ||
+      cutDensityValue < 1 ||
+      cutDensityValue > 16 ||
+      (state.fitEnabled && (!Number.isFinite(fitToleranceValue) || fitToleranceValue <= 0))
+    ) {
+      return null;
+    }
+    return previewNoiseCurvePlan(chartSnapshot.chart, {
+      component: activeComponent,
+      targets: resolvedTarget.areaIndices,
+      startBeat: state.startBeat,
+      endBeat: state.endBeat,
+      cutStepBeats: 1 / (cutDensityValue * division),
+      tEasing: state.tEasing,
+      fit: state.fitEnabled,
+      fitTolerance: fitToleranceValue,
+    });
+  }, [
+    activeComponent,
+    activeComponents.length,
+    chartSnapshot,
+    cutDensityValue,
+    division,
+    equationInvalid,
+    fitToleranceValue,
+    resolvedTarget,
+    state.endBeat,
+    state.fitEnabled,
+    state.startBeat,
+    state.tEasing,
+  ]);
+
+  // Read-only diagnostics shown below the range fields; warnings never hide each other.
+  const noiseRangeNotices = useMemo(() => {
+    const notices: string[] = [];
+    if (!noiseVisibility) {
+      return notices;
+    }
+    if (noiseDryRun?.ok && noiseDryRun.softEventWarning) {
+      notices.push(
+        t("editorPanels.curvePreview.noise.softEventWarning", {
+          count: noiseDryRun.totalEvents,
+          areas: noiseDryRun.targetIndices.length,
+        }),
+      );
+    }
+    if (noiseVisibility.outsideLifetimeAreas.length > 0) {
+      notices.push(
+        t("editorPanels.curvePreview.noise.visibilityOutsideLifetime", {
+          count: noiseVisibility.outsideLifetimeAreas.length,
+        }),
+      );
+    }
+    if (noiseVisibility.inactiveSpanAreas.length > 0) {
+      notices.push(
+        t("editorPanels.curvePreview.noise.visibilityInactive", {
+          count: noiseVisibility.inactiveSpanAreas.length,
+        }),
+      );
+    }
+    return notices;
+  }, [noiseDryRun, noiseVisibility]);
+
+  const targetSummary = useMemo(() => {
+    if (!chartSnapshot || !resolvedTarget) {
+      return "";
+    }
+    if (resolvedTarget.kind === "invalid") {
+      return targetError;
+    }
+    if (resolvedTarget.kind === "noise") {
+      if (resolvedTarget.areaIndices.length === 1) {
+        const idx = resolvedTarget.areaIndices[0];
+        const label = formatNoiseAreaLabel(chartSnapshot.chart.blockAreaList?.[idx], idx, {
+          fallbackName: t("editorPanels.noiseArea.groupTitle"),
+        });
+        return t("editorPanels.curvePreview.target.noiseSingleSummary", { label });
+      }
+      return t("editorPanels.curvePreview.target.noiseSummary", {
+        count: resolvedTarget.areaIndices.length,
+      });
+    }
+    return "";
+  }, [chartSnapshot, resolvedTarget, targetError]);
+
   const generateIncomplete =
     activeComponents.length !== 1 ||
     equationInvalid ||
+    targetInvalid ||
+    (noiseDryRun !== null && !noiseDryRun.ok) ||
     beatValue(state.startBeat) < 0 ||
     !(beatValue(state.endBeat) > beatValue(state.startBeat)) ||
     !Number.isInteger(cutDensityValue) ||
     cutDensityValue < 1 ||
     cutDensityValue > 16 ||
     (state.fitEnabled && (!Number.isFinite(fitToleranceValue) || fitToleranceValue <= 0)) ||
-    !curveActiveTarget(state);
+    !activeComponent;
+
   const controlsFor = (...selectors: string[]): HTMLElement[] =>
     selectors.flatMap((selector) =>
       Array.from(inspector.current?.querySelectorAll<HTMLElement>(selector) ?? []),
@@ -110,10 +327,7 @@ export function CurveEventsInspector() {
     cancelCurveGestures();
     updateCurvePreview({
       editMode: mode,
-      status:
-        mode === "draw"
-          ? t("editorPanels.curvePreview.hint.select")
-          : t("editorPanels.curvePreview.equationHint"),
+      status: "",
     });
     flushCurveDraft();
   };
@@ -123,9 +337,17 @@ export function CurveEventsInspector() {
     updateCurveEquation(patch);
   };
 
-  /** Validate the range and settings, then commit the active path as events. */
+  /** Validate target, range, and settings, then commit the active path as events. */
   const generate = (anchor: HTMLElement | null) => {
-    if (!session) {
+    if (!session || !resolvedTarget) {
+      return;
+    }
+    if (resolvedTarget.kind === "invalid") {
+      reportGenerateIssue(
+        anchor,
+        targetInvalidMessage(resolvedTarget),
+        controlsFor(".curve-target"),
+      );
       return;
     }
     if (activeComponents.length !== 1) {
@@ -171,8 +393,8 @@ export function CurveEventsInspector() {
       );
       return;
     }
-    const target = curveActiveTarget(state);
-    if (!target) {
+    const component = curveActiveTarget(state);
+    if (!component) {
       reportGenerateIssue(
         anchor,
         t(
@@ -184,11 +406,32 @@ export function CurveEventsInspector() {
       return;
     }
     try {
+      if (resolvedTarget.kind === "noise") {
+        const result = generateNoiseCurveEvents(session, {
+          component,
+          targets: resolvedTarget.areaIndices,
+          startBeat: state.startBeat,
+          endBeat: state.endBeat,
+          cutStepBeats: 1 / (cutDensity * division),
+          tEasing: state.tEasing,
+          fit: state.fitEnabled,
+          fitTolerance,
+          label: t("editorPanels.curvePreview.noise.commitGenerate"),
+        });
+        updateCurvePreview({
+          status: t("editorPanels.curvePreview.noise.generated", {
+            count: result.count,
+            areas: result.areaCount,
+          }),
+        });
+        return;
+      }
       const result = generateCurveEvents(session, {
-        component: target,
-        startBeat: start,
-        endBeat: end,
+        component,
+        startBeat: state.startBeat,
+        endBeat: state.endBeat,
         layer: session.eventLayer,
+        lineIndex: resolvedTarget.lineIndex,
         cutStepBeats: 1 / (cutDensity * division),
         tEasing: state.tEasing,
         fit: state.fitEnabled,
@@ -202,7 +445,10 @@ export function CurveEventsInspector() {
       const message = errorMessage(error);
       const keys: Record<string, MessageKey> = {
         "curve.range.invalid": "editorPanels.curvePreview.authoring.error.range",
+        "curve.range.negative": "editorPanels.curvePreview.authoring.error.range",
         "curve.range.occupied": "editorPanels.curvePreview.authoring.error.occupied",
+        "curve.range.unsplittable": "editorPanels.curvePreview.authoring.error.unsplittable",
+        "curve.range.tooPrecise": "editorPanels.curvePreview.authoring.error.beatPrecision",
         "curve.layer.invalid": "editorPanels.curvePreview.authoring.error.layer",
         "curve.line.missing": "editorPanels.curvePreview.authoring.error.line",
         "curve.readonly": "editorPanels.curvePreview.authoring.error.readonly",
@@ -210,19 +456,32 @@ export function CurveEventsInspector() {
         "curve.cut.invalid": "editorPanels.curvePreview.cutInvalid",
         "curve.cut.tooFine": "editorPanels.curvePreview.cutTooFine",
         "curve.fit.invalid": "editorPanels.curvePreview.fitInvalid",
+        "curve.noise.empty": "editorPanels.curvePreview.authoring.error.noiseMissing",
+        "curve.noise.missing": "editorPanels.curvePreview.authoring.error.noiseMissing",
+        "curve.noise.tooManyEvents": "editorPanels.curvePreview.authoring.error.noiseTooManyEvents",
+        "curve.locked": "editorPanels.curvePreview.authoring.error.locked",
+        "curve.values.invalid": "editorPanels.curvePreview.authoring.error.valuesInvalid",
       };
+      const localized = keys[message] ? t(keys[message]) : message;
       const controls =
-        message === "curve.range.invalid"
+        message === "curve.range.invalid" ||
+        message === "curve.range.negative" ||
+        message === "curve.range.unsplittable"
           ? controlsFor(
               '[data-inspector-field="curveStartBeat"] input',
               '[data-inspector-field="curveEndBeat"] input',
             )
-          : message === "curve.cut.invalid" || message === "curve.cut.tooFine"
+          : message === "curve.cut.invalid" ||
+              message === "curve.cut.tooFine" ||
+              message === "curve.range.tooPrecise" ||
+              message === "curve.noise.tooManyEvents"
             ? controlsFor(".curve-cut-density")
             : message === "curve.fit.invalid"
               ? controlsFor(".curve-fit-precision")
-              : [];
-      reportGenerateIssue(anchor, keys[message] ? t(keys[message]) : message, controls);
+              : message === "curve.noise.empty" || message === "curve.noise.missing"
+                ? controlsFor(".curve-target")
+                : [];
+      reportGenerateIssue(anchor, localized, controls);
     }
   };
 
@@ -232,6 +491,7 @@ export function CurveEventsInspector() {
         ref={inspector}
         className="curve-inspector"
         data-mode={state.editMode}
+        data-target-kind={resolvedTarget?.kind ?? "line"}
         data-cut-density={state.cutDensity}
         data-division={division}
       >
@@ -248,6 +508,30 @@ export function CurveEventsInspector() {
         <p className="hint curve-status" role="status" aria-live="polite">
           {state.status}
         </p>
+        <section className="curve-inspector-section">
+          <FieldRow
+            layout="inline"
+            density="compact"
+            label={t("editorPanels.curvePreview.target.label")}
+            control={(id) => (
+              <Input
+                id={id}
+                className="curve-target"
+                type="text"
+                value={state.targetExpression}
+                aria-invalid={targetExplicitInvalid || undefined}
+                onChange={(event) =>
+                  updateCurvePreview({ targetExpression: event.currentTarget.value })
+                }
+              />
+            )}
+          />
+          {targetSummary ? (
+            <p className={`hint curve-target-note${targetExplicitInvalid ? " is-invalid" : ""}`}>
+              {targetSummary}
+            </p>
+          ) : null}
+        </section>
         <section className="curve-inspector-section">
           <SectionHeading as="strong" className="curve-section-head">
             {t("editorPanels.curvePreview.range")}
@@ -288,6 +572,11 @@ export function CurveEventsInspector() {
               />
             )}
           />
+          {noiseRangeNotices.map((notice, index) => (
+            <p key={`${index}:${notice}`} className="hint curve-noise-notice" role="note">
+              {notice}
+            </p>
+          ))}
         </section>
         {state.editMode === "draw" ? (
           <section className="curve-inspector-section">
@@ -423,7 +712,6 @@ export function CurveEventsInspector() {
                 />
               )}
             />
-            <p className="hint">{t("editorPanels.curvePreview.equationHint")}</p>
           </section>
         )}
         <section className="curve-inspector-section">
@@ -526,11 +814,19 @@ export function CurveEventsInspector() {
           <FieldRow
             layout="inline"
             density="compact"
-            label={t("editorPanels.curvePreview.previewLineOnly")}
+            label={
+              isNoiseTarget
+                ? t("editorPanels.curvePreview.previewNoiseOnly")
+                : t("editorPanels.curvePreview.previewLineOnly")
+            }
             reset={
               <FieldReset
                 field="preview-line-only"
-                label={t("editorPanels.curvePreview.previewLineOnly")}
+                label={
+                  isNoiseTarget
+                    ? t("editorPanels.curvePreview.previewNoiseOnly")
+                    : t("editorPanels.curvePreview.previewLineOnly")
+                }
                 dirty={state.previewLineOnly !== CURVE_PREVIEW_RESET_DEFAULTS.previewLineOnly}
                 onReset={() =>
                   updateCurvePreview({
@@ -586,7 +882,7 @@ export function CurveEventsInspector() {
               type="button"
               variant="solid"
               className="curve-generate"
-              title={connectionWarning || undefined}
+              title={targetError || connectionWarning || undefined}
               disabled={!session}
               data-validation-state={generateIncomplete ? "incomplete" : undefined}
               onClick={(event) => generate(event.currentTarget)}
@@ -600,6 +896,7 @@ export function CurveEventsInspector() {
         <EquationEditorModal
           open
           axis={equationEditorAxis}
+          targetKind={isNoiseTarget ? "noise" : "line"}
           value={
             equationEditorAxis === "x" ? state.equation.xExpression : state.equation.yExpression
           }

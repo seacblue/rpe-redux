@@ -1,6 +1,5 @@
-/** Render the canvas zoom controls, action library host, and selection actions. */
+/** Render the canvas zoom controls and floating action palette controls. */
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { createPortal } from "react-dom";
 
 import type { ExtensionScriptStep } from "../../../../../core/scripts/steps.ts";
 import { IconButton } from "../../../../../design/components/button/IconButton.tsx";
@@ -8,7 +7,6 @@ import { useTranslation } from "../../../../../i18n/react.ts";
 import type { InsertionTarget } from "./scriptEditorModel.ts";
 import type { StepPath } from "./scriptEditorTypes.ts";
 import { NodePalette } from "./scriptFlowBlocks.tsx";
-import { ScriptActionLibrary } from "./ScriptActionLibrary.tsx";
 
 /** The action rail stays shallow: it delegates all editing to parent callbacks. */
 export function ScriptCanvasActionRail({
@@ -19,7 +17,6 @@ export function ScriptCanvasActionRail({
   readOnly,
   macroRecording,
   onStartMacroRecording,
-  actionHost,
   onChooseNode,
   onStartPaletteDrag,
   onCreateParameter,
@@ -41,7 +38,6 @@ export function ScriptCanvasActionRail({
   readOnly: boolean;
   macroRecording: boolean;
   onStartMacroRecording?(): void;
-  actionHost?: HTMLElement | null;
   onChooseNode(step: ExtensionScriptStep): void;
   onStartPaletteDrag(step: ExtensionScriptStep, event: ReactPointerEvent<HTMLElement>): void;
   onCreateParameter?: () => void;
@@ -59,21 +55,6 @@ export function ScriptCanvasActionRail({
   const { t } = useTranslation();
   return (
     <>
-      {!readOnly &&
-        actionHost &&
-        createPortal(
-          <ScriptActionLibrary
-            busy={false}
-            choose={onChooseNode}
-            startDrag={onStartPaletteDrag}
-            onCreateParameter={onCreateParameter}
-            onCreateProcedure={onCreateProcedure}
-            targets={activeTargets}
-            selectedTarget={selectedTarget}
-            onTargetChange={onInsertionTargetChange}
-          />,
-          actionHost,
-        )}
       <div
         className="redux-script-canvas-controls"
         role="toolbar"
@@ -121,32 +102,28 @@ export function ScriptCanvasActionRail({
             onClick={onStartMacroRecording}
           />
         )}
-        {(!actionHost || readOnly || paletteOpen) && (
-          <div className="redux-script-add-anchor">
-            {!readOnly && paletteOpen ? (
-              <NodePalette
-                targets={activeTargets}
-                selectedTarget={selectedTarget}
-                onTargetChange={onInsertionTargetChange}
-                onChoose={onChooseNode}
-                onStartDrag={onStartPaletteDrag}
-                onCreateProcedure={onCreateProcedure}
-                onCreateParameter={onCreateParameter}
-              />
-            ) : null}
-            {(!actionHost || readOnly) && (
-              <IconButton
-                icon="plus"
-                size="small"
-                variant="solid"
-                label={t("workspace.scripts.studio.addNode" as never)}
-                disabled={readOnly}
-                className={`redux-script-flow-add${paletteOpen ? " is-active" : ""}${currentStepOpen ? " is-editor-open" : ""}`}
-                onClick={onTogglePalette}
-              />
-            )}
-          </div>
-        )}
+        <div className="redux-script-add-anchor">
+          {!readOnly && paletteOpen ? (
+            <NodePalette
+              targets={activeTargets}
+              selectedTarget={selectedTarget}
+              onTargetChange={onInsertionTargetChange}
+              onChoose={onChooseNode}
+              onStartDrag={onStartPaletteDrag}
+              onCreateProcedure={onCreateProcedure}
+              onCreateParameter={onCreateParameter}
+            />
+          ) : null}
+          <IconButton
+            icon="plus"
+            size="small"
+            variant="solid"
+            label={t("workspace.scripts.studio.addNode" as never)}
+            disabled={readOnly}
+            className={`redux-script-flow-add${paletteOpen ? " is-active" : ""}${currentStepOpen ? " is-editor-open" : ""}`}
+            onClick={onTogglePalette}
+          />
+        </div>
         <IconButton
           icon="trash"
           size="small"

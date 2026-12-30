@@ -73,8 +73,6 @@ export default {
   "editor.recording.resourcesChanged": "导出时谱面资源发生了变化，请重试。",
   "editor.display.editorDisplay.trackScaleX": "缩放 X",
   "editor.display.editorDisplay.trackScaleY": "缩放 Y",
-  "editor.display.editorDisplay.trackSizeX": "尺寸 X",
-  "editor.display.editorDisplay.trackSizeY": "尺寸 Y",
   "editor.display.editorDisplay.trackColor": "颜色",
   "editor.display.editorDisplay.trackShader": "着色器",
   "editor.display.editorDisplay.trackText": "文字",
@@ -354,7 +352,6 @@ export default {
   "editor.commands.multiEdit.clone.error.noSelection": "请先选择要克隆的事件",
   "editor.commands.multiEdit.clone.error.tooMany":
     "本次克隆会创建 {count} 个物件，请减少目标线或选择",
-  "editor.commands.multiEdit.clone.error.noise": "噪域激活事件不能克隆",
   "editor.commands.multiEdit.clone.error.increment": "时间增量不是有限数字",
   "editor.commands.multiEditParameters.error.storage":
     "批量参数无法写入本机存储，请检查可用空间；当前参数仍保留在本次会话。",
@@ -393,7 +390,7 @@ export default {
   "editorPanels.aiPresence.change.note": "{count} 个音符",
   "editorPanels.aiPresence.change.event": "{count} 条事件",
   "editorPanels.aiPresence.change.shaderEvent": "{count} 条着色器事件",
-  "editorPanels.aiPresence.change.blockArea": "{count} 个屏蔽区域",
+  "editorPanels.aiPresence.change.blockArea": "{count} 个噪域",
   "editorPanels.aiPresence.change.marker": "{count} 个标记",
   "editorPanels.aiPresence.change.metadata": "谱面信息",
   "editorPanels.aiPresence.change.timing": "BPM 时值",

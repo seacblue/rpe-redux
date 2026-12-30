@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   judgeLineModes,
+  type ExtensionBlockAreaParameter,
   type ExtensionExpressionParameter,
   type ExtensionJudgeLineMode,
   type ExtensionJudgeLineParameter,
@@ -26,6 +27,7 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { useAnchoredPopover } from "../../../../../design/patterns/useAnchoredPopover.ts";
 import { useTranslation } from "../../../../../i18n/react.ts";
+import { resolveScriptUiText } from "./scriptFallbackText.ts";
 import {
   createScriptParameter,
   renameScriptParameter,
@@ -423,6 +425,61 @@ function JudgeLineParameterFields({
   );
 }
 
+function BlockAreaParameterFields({
+  parameter,
+  readOnly,
+  onChange,
+}: {
+  readonly parameter: ExtensionBlockAreaParameter;
+  readonly readOnly: boolean;
+  readonly onChange: (parameter: ExtensionParameter) => void;
+}) {
+  const { tRaw, language } = useTranslation();
+  const checksId = useId();
+  return (
+    <>
+      <CheckboxChip
+        id={`${checksId}-multiple`}
+        label={resolveScriptUiText(
+          tRaw,
+          "workspace.scripts.studio.parameters.blockArea.multiple",
+          "Allow multiple areas",
+          "允许多选噪域",
+          undefined,
+          language,
+        )}
+        checked={parameter.multiple === true}
+        disabled={readOnly}
+        onChange={(checked) => {
+          const next = { ...parameter };
+          if (checked) {
+            next.multiple = true;
+          } else {
+            delete next.multiple;
+          }
+          onChange(next);
+        }}
+      />
+      <CheckboxChip
+        id={`${checksId}-allow-auto`}
+        label={resolveScriptUiText(
+          tRaw,
+          "workspace.scripts.studio.parameters.blockArea.allowAuto",
+          "Allow selected area (auto)",
+          "允许自动选中当前噪域",
+          undefined,
+          language,
+        )}
+        checked={parameter.allowAuto !== false}
+        disabled={readOnly}
+        onChange={(checked) => {
+          onChange({ ...parameter, allowAuto: checked });
+        }}
+      />
+    </>
+  );
+}
+
 function ExpressionParameterFields({
   parameter,
   readOnly,
@@ -482,6 +539,10 @@ function ParameterKindFields({
     case "judgeLine":
       return (
         <JudgeLineParameterFields parameter={parameter} readOnly={readOnly} onChange={onChange} />
+      );
+    case "blockArea":
+      return (
+        <BlockAreaParameterFields parameter={parameter} readOnly={readOnly} onChange={onChange} />
       );
     case "expression":
       return (
@@ -683,7 +744,14 @@ export function ScriptParameterPopover({
             >
               {SCRIPT_PARAMETER_KINDS.map((kind) => (
                 <option key={kind} value={kind}>
-                  {tRaw(`workspace.scripts.studio.parameters.kind.${kind}`)}
+                  {kind === "blockArea"
+                    ? resolveScriptUiText(
+                        tRaw,
+                        "workspace.scripts.studio.parameters.kind.blockArea",
+                        "Noise area",
+                        "噪域",
+                      )
+                    : tRaw(`workspace.scripts.studio.parameters.kind.${kind}`)}
                 </option>
               ))}
             </Select>

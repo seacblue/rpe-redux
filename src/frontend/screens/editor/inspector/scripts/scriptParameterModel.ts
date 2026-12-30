@@ -4,9 +4,11 @@
  */
 import {
   parameterKeys,
+  type ExtensionBlockAreaParameter,
   type ExtensionExpressionParameter,
   type ExtensionJudgeLineMode,
   type ExtensionJudgeLineParameter,
+  type ExtensionNumberParameter,
   type ExtensionParameter,
   type ExtensionParameterSchema,
   type ExtensionSelectOption,
@@ -25,6 +27,7 @@ export const SCRIPT_PARAMETER_KINDS = [
   "color",
   "beat",
   "judgeLine",
+  "blockArea",
   "expression",
 ] as const;
 
@@ -89,6 +92,8 @@ export function createScriptParameter(kind: ScriptParameterKind): ExtensionParam
       return { kind: "beat" };
     case "judgeLine":
       return { kind: "judgeLine" };
+    case "blockArea":
+      return { kind: "blockArea" };
     case "expression":
       return { kind: "expression", vocabulary: "notes" };
   }
@@ -217,8 +222,17 @@ function normalizeParameter(value: unknown): ExtensionParameter | null {
     return null;
   }
   switch (value.kind) {
-    case "number":
-      return { kind: "number" };
+    case "number": {
+      const parameter: ExtensionNumberParameter = {
+        kind: "number",
+        ...(typeof value.min === "number" && Number.isFinite(value.min) ? { min: value.min } : {}),
+        ...(typeof value.max === "number" && Number.isFinite(value.max) ? { max: value.max } : {}),
+        ...(typeof value.step === "number" && Number.isFinite(value.step) && value.step > 0
+          ? { step: value.step }
+          : {}),
+      };
+      return parameter;
+    }
     case "boolean":
       return { kind: "boolean" };
     case "text":
@@ -255,6 +269,14 @@ function normalizeParameter(value: unknown): ExtensionParameter | null {
         ...(isPositiveInteger(value.count) ? { count: value.count } : {}),
         ...(value.multiple === true ? { multiple: true } : {}),
         ...(modes.length ? { modes } : {}),
+      };
+      return parameter;
+    }
+    case "blockArea": {
+      const parameter: ExtensionBlockAreaParameter = {
+        kind: "blockArea",
+        ...(value.multiple === true ? { multiple: true } : {}),
+        ...(typeof value.allowAuto === "boolean" ? { allowAuto: value.allowAuto } : {}),
       };
       return parameter;
     }

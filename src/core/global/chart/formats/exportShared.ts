@@ -7,7 +7,6 @@
  * writer, while coordinates, grids, and warning text remain with each format.
  */
 import type { Chart, JudgeLine, JudgeLineNote } from "../chart.ts";
-import { isNoiseLine } from "../noise/noiseLineSettings.ts";
 import { isDenseBeat } from "../timing/beat.ts";
 import type { TempoSource } from "../timing/tempo.ts";
 import { tempoForBpmFactor } from "../timing/tempo.ts";
@@ -147,13 +146,13 @@ export function noteTimeSpan(
   return { start, end: start };
 }
 
-/** Visit every playable note span on a non-noise line, skipping sparse holes. */
+/** Visit every playable note span on a line, skipping sparse holes. */
 export function forEachNoteSpan(
   line: JudgeLine,
   tempo: TempoSource,
   visit: (span: { start: number; end: number }) => void,
 ): void {
-  if (isNoiseLine(line) || !Array.isArray(line.notes)) {
+  if (!Array.isArray(line.notes)) {
     return;
   }
   for (let noteIndex = 0; noteIndex < line.notes.length; noteIndex += 1) {

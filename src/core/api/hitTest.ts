@@ -70,7 +70,7 @@ function validAtRequest(request: HitTestAtRequest): boolean {
     request.eventTypes === undefined ||
     (Array.isArray(request.eventTypes) &&
       request.eventTypes.length > 0 &&
-      request.eventTypes.every((type) => type === "noiseActiveEvents" || isEventTrack(type)));
+      request.eventTypes.every((type) => isEventTrack(type)));
   return Boolean(
     request &&
     (request.surface === "preview" || request.surface === "timeline") &&

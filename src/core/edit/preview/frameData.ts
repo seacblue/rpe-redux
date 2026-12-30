@@ -15,7 +15,6 @@ import {
 } from "../../global/chart/chart.ts";
 import { noteIsAbove } from "../../global/chart/noteDirection.ts";
 import { EVENT_TYPES, MAX_BASE_EVENT_LAYERS } from "../../global/chart/chartVocabulary.ts";
-import { isNoiseLine } from "../../global/chart/noise/noiseLineSettings.ts";
 import { noteIsFake } from "../../global/chart/optionalFeatures.ts";
 import {
   addBeats,
@@ -34,7 +33,7 @@ import type { LineState, NoteEntry, NoteState } from "../../global/chart/runtime
 import { upperBound } from "../../utils/search.ts";
 import { createAbortError as createSharedAbortError } from "../../utils/abort.ts";
 import { chartFingerprint } from "../document/chartRevision.ts";
-import { eventListAt, NOISE_ACTIVE_EVENTS, QUERYABLE_EVENT_TRACKS } from "../events/eventTracks.ts";
+import { eventListAt, QUERYABLE_EVENT_TRACKS } from "../events/eventTracks.ts";
 import type { EditorSession } from "../session/session.ts";
 import { getPreviewTransactionChart } from "../transaction/preview.ts";
 import { getPreviewRequestOwner } from "./api.ts";
@@ -406,8 +405,7 @@ function prepareEvents(
           eventType,
           layerIndex,
         );
-        const eventLayer: PreviewFrameDataEventLayer =
-          eventType === NOISE_ACTIVE_EVENTS || isBaseTrack ? layerIndex : "extended";
+        const eventLayer: PreviewFrameDataEventLayer = isBaseTrack ? layerIndex : "extended";
         for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
           scanned += 1;
           if ((scanned & (ABORT_CHECK_INTERVAL - 1)) === 0 && signal?.aborted) {
@@ -465,7 +463,6 @@ function prepareEvents(
 function isLineVisible(line: JudgeLine, state: LineState): boolean {
   return (
     !line.attachUI &&
-    !isNoiseLine(line) &&
     state.alpha > 0 &&
     (state.color[3] ?? 1) > 0 &&
     state.scaleX !== 0 &&

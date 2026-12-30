@@ -11,7 +11,7 @@ import (
 // TestMCPRequestNeedsConsent pins the discovery and cleanup methods that remain
 // reachable while a window reports MCP consent off.
 func TestMCPRequestNeedsConsent(t *testing.T) {
-	for _, method := range []string{"mcp.guide", "chart.schema", "proposal.reject"} {
+	for _, method := range []string{"mcp.guide", "schema.get", "chart.schema", "proposal.reject"} {
 		if mcpRequestNeedsConsent(map[string]any{"method": method}) {
 			t.Errorf("%s must stay reachable without MCP consent", method)
 		}

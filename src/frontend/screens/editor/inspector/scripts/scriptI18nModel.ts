@@ -127,18 +127,16 @@ export function allocateScriptNoticeKey(
   for (const key of collectNoticeKeys(steps)) {
     used.add(key);
   }
-  for (let attempt = 0; attempt < 32; attempt += 1) {
-    const uuid =
-      typeof globalThis.crypto?.randomUUID === "function"
-        ? globalThis.crypto.randomUUID()
-        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    const token = uuid.replaceAll("-", "").slice(0, 10).toLowerCase();
-    const key = `${SCRIPT_NOTICE_KEY_PREFIX}${token}`;
-    if (isScriptCatalogKey(key) && !used.has(key)) {
-      return key;
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    for (let attempt = 0; attempt < 32; attempt += 1) {
+      const token = globalThis.crypto.randomUUID().replaceAll("-", "").slice(0, 10).toLowerCase();
+      const key = `${SCRIPT_NOTICE_KEY_PREFIX}${token}`;
+      if (isScriptCatalogKey(key) && !used.has(key)) {
+        return key;
+      }
     }
   }
-  // A deterministic fallback keeps allocation total even on mocked randomness.
+  // A deterministic fallback keeps allocation total when Web Crypto is unavailable.
   let suffix = used.size;
   while (true) {
     const key = `${SCRIPT_NOTICE_KEY_PREFIX}${suffix.toString(36)}`;

@@ -24,6 +24,7 @@ import type {
 import type { ExtensionText } from "../../../../../core/scripts/i18n.ts";
 import { assignmentVariable } from "./scriptEditorOperations.tsx";
 import { ExpressionPreview } from "./scriptNodeEditorFields.tsx";
+import { resolveScriptUiText } from "./scriptFallbackText.ts";
 
 /** Keep every compact node summary as one inline text run with real spaces. */
 export function SummaryGroup({ children }: { children: ReactNode }) {
@@ -358,7 +359,18 @@ export function nodeSummary(
         <span>{tRaw("workspace.scripts.studio.node.repeat")}</span>
         {summarySpace}
         <span className="redux-script-token-literal" translate="no">
-          {String(step.count)}
+          {typeof step.count === "number" || typeof step.count === "string" ? (
+            String(step.count)
+          ) : (
+            <ExpressionPreview
+              value={step.count}
+              variable="note"
+              memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+              propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+              invalidExpressionKeys={invalidExpressionKeys}
+              path={["count"]}
+            />
+          )}
         </span>
         {summarySpace}
         <span>{tRaw("workspace.scripts.studio.repeatSuffix")}</span>
@@ -508,6 +520,77 @@ export function nodeSummary(
                 </span>
               ))}
               {extraFieldCount > 0 ? ` (+${extraFieldCount})` : ""}
+            </code>
+          </>
+        ) : null}
+      </SummaryGroup>
+    );
+  }
+  if (step.op === "blockArea") {
+    const actionFallbacks: Readonly<Record<string, readonly [string, string]>> = {
+      create: ["create", "创建"],
+      update: ["update", "修改"],
+      delete: ["delete", "删除"],
+      addInterval: ["add interval", "添加区间"],
+      setEvents: ["set events", "写入事件"],
+    };
+    const [enAction, zhAction] = actionFallbacks[step.action] ?? [step.action, step.action];
+    const opLabel = resolveScriptUiText(
+      tRaw,
+      "workspace.scripts.studio.node.blockArea",
+      "Noise area",
+      "噪域",
+    );
+    const actionLabel = resolveScriptUiText(
+      tRaw,
+      `workspace.scripts.studio.blockArea.action.${step.action}`,
+      enAction,
+      zhAction,
+    );
+    return (
+      <SummaryGroup>
+        <span>{opLabel}</span>
+        {summarySpace}
+        <code className="redux-script-code-label" translate="no">
+          {actionLabel}
+        </code>
+        {step.target !== undefined ? (
+          <>
+            {summarySpace}
+            <code className="redux-script-code-label" translate="no">
+              <ExpressionPreview
+                value={step.target}
+                variable="line"
+                memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+                propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+                invalidExpressionKeys={invalidExpressionKeys}
+                path={["target"]}
+              />
+            </code>
+          </>
+        ) : null}
+        {step.track !== undefined ? (
+          <>
+            {summarySpace}
+            <code className="redux-script-summary-muted" translate="no">
+              <ExpressionPreview
+                value={step.track}
+                variable="line"
+                memberJoinLabel={tRaw("workspace.scripts.studio.expression.memberJoin")}
+                propertySuffixLabel={tRaw("workspace.scripts.studio.expression.propertySuffix")}
+                invalidExpressionKeys={invalidExpressionKeys}
+                path={["track"]}
+              />
+            </code>
+          </>
+        ) : null}
+        {step.as ? (
+          <>
+            {summarySpace}
+            <span>{tRaw("workspace.scripts.studio.crud.boundSuffix")}</span>
+            {summarySpace}
+            <code className="redux-script-token-binding" translate="no">
+              {step.as}
             </code>
           </>
         ) : null}

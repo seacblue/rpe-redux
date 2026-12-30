@@ -36,7 +36,6 @@ import {
   chartWithEventLists,
   eventKey,
   eventListAt,
-  NOISE_ACTIVE_EVENTS,
   globalXYBindingEnabled,
   sameEventSpan,
   synchronizeXYEventTimes,
@@ -235,21 +234,17 @@ export function placedEvent(
     }
   }
   const fallback =
-    type === NOISE_ACTIVE_EVENTS
-      ? 1
-      : type === "alphaEvents"
-        ? 255
-        : type.startsWith("scale")
-          ? judgeLineTraits(session.chart.judgeLineList?.[lineIndex]).isNoise
-            ? 0
-            : 1
-          : type === "speedEvents"
-            ? 10
-            : type === "textEvents"
-              ? ""
-              : type === "colorEvents"
-                ? [255, 255, 255]
-                : 0;
+    type === "alphaEvents"
+      ? 255
+      : type.startsWith("scale")
+        ? 1
+        : type === "speedEvents"
+          ? 10
+          : type === "textEvents"
+            ? ""
+            : type === "colorEvents"
+              ? [255, 255, 255]
+              : 0;
   const value = structuredClone(options.start ?? previous?.end ?? fallback);
   return {
     ...createEvent(value, structuredClone(options.end ?? value), start, end),
@@ -328,7 +323,7 @@ export function placeEventAtBeatTarget(
   payload: EventActionPayload = {},
 ): ActionResult<JudgeLineEvent | PlacedShaderEvent> {
   const type = target.eventType;
-  if (!isEventTrack(type) && type !== NOISE_ACTIVE_EVENTS) {
+  if (!isEventTrack(type)) {
     return rejected("eventType.unsupported");
   }
   if (!Number.isInteger(target.lineIndex) || target.lineIndex < 0) {
@@ -349,8 +344,7 @@ export function placeEventAtBeatTarget(
   const traits = judgeLineTraits(session.chart.judgeLineList[target.lineIndex]);
   if (
     (type === "alphaEvents" && !traits.allowsAlphaEvents) ||
-    (type === "speedEvents" && !traits.allowsSpeedEvents) ||
-    (type === NOISE_ACTIVE_EVENTS && !traits.isNoise)
+    (type === "speedEvents" && !traits.allowsSpeedEvents)
   ) {
     return rejected("event.noiseLine.incompatible");
   }
@@ -576,10 +570,7 @@ function validateEventInput(input: EventActionInput): ActionResult<never> | null
     return targetValidation;
   }
   const target = input.target;
-  if (
-    !target.eventType ||
-    (!isEventTrack(target.eventType) && target.eventType !== NOISE_ACTIVE_EVENTS)
-  ) {
+  if (!target.eventType || !isEventTrack(target.eventType)) {
     return rejected("eventType.unsupported");
   }
   if (!Number.isInteger(target.layer) || (target.layer ?? -1) < 0) {

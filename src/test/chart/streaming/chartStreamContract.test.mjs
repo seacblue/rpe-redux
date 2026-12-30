@@ -19,7 +19,6 @@ import {
 import {
   CHART_FRAME,
   LINE_FLAG_INVALID,
-  LINE_FLAG_NOISE,
   LINE_FLAG_SHADER,
   LINE_FLAG_STATIC,
   LINE_FLAG_UNBOUNDED,
@@ -60,7 +59,6 @@ test("frame kinds and shared line flags match the contract fixture", () => {
   assert.equal(LINE_FLAG_UNBOUNDED, contract.lineFlags.unbounded);
   assert.equal(LINE_FLAG_STATIC, contract.lineFlags.static);
   assert.equal(LINE_FLAG_SHADER, contract.lineFlags.shader);
-  assert.equal(LINE_FLAG_NOISE, contract.lineFlags.noise);
   assert.equal(
     Object.values(contract.lineFlags).reduce((mask, flag) => mask | flag, 0),
     contract.sharedLineFlagMask,

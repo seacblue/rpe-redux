@@ -11,10 +11,6 @@ import { useEffect, useState } from "react";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
-import {
-  NOISE_ACTIVE_EVENTS,
-  type NoiseActiveEvent,
-} from "../../../../../core/edit/events/eventTracks.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { SliderField } from "../../../../../design/components/slider/SliderField.tsx";
@@ -34,13 +30,8 @@ import {
   EasingCurveEditor,
   type EasingCurvePatch,
 } from "../../../../../design/components/easing/EasingCurveEditor.tsx";
-import {
-  normalizeReadyFlashSeconds,
-  readyFlashBeatToSeconds,
-} from "../../../../../core/global/chart/noise/readyFlash.ts";
 import { applyEventTransform, EventField } from "./EventField.tsx";
 import type { FieldKey, ValueKind } from "./eventFieldModel.ts";
-import { NoiseReadyFlashControl } from "./NoiseReadyFlashControl.tsx";
 import { eventTypeOptions } from "./eventTypeOptions.ts";
 import { EventToolDock } from "./EventToolDock.tsx";
 import { useEditingFeature } from "../../../settings/editingCapabilities.ts";
@@ -138,95 +129,6 @@ function EasingRangeField({
   );
 }
 
-/**
- * Shared ready-flash control wired to legacy `_reduxNoiseLine` active-range events.
- * Commits through the same event transform pipeline as start/end.
- */
-function LegacyNoiseReadyFlashRow({
-  session,
-  tempo,
-  event,
-  reportError,
-  refresh,
-  setLiveEventEdit,
-}: {
-  session: EditorSession;
-  tempo: TempoGrid;
-  event: NoiseActiveEvent;
-  reportError: (error: unknown) => void;
-  refresh: () => void;
-  setLiveEventEdit: (active: boolean) => void;
-}) {
-  const title = t("editorPanels.linePanel.noiseReadyFlash");
-
-  const commitSeconds = (nextValue: number | boolean): boolean => {
-    const normalized =
-      typeof nextValue === "boolean"
-        ? nextValue
-          ? 0.5
-          : 0
-        : normalizeReadyFlashSeconds(nextValue);
-    try {
-      applyEventTransform(
-        session,
-        t("editorPanels.inspector.event.modify", { field: title }),
-        (current) =>
-          Object.is((current as NoiseActiveEvent).readyFlash, normalized)
-            ? current
-            : { ...current, readyFlash: normalized },
-      );
-      return true;
-    } catch (error) {
-      reportError(error);
-      return false;
-    }
-  };
-
-  const commitBeat = (leadBeat: Beat): boolean => {
-    try {
-      applyEventTransform(
-        session,
-        t("editorPanels.inspector.event.modify", { field: title }),
-        (current) => {
-          const nextSeconds = readyFlashBeatToSeconds(tempo, current.startTime, leadBeat);
-          return Object.is((current as NoiseActiveEvent).readyFlash, nextSeconds)
-            ? current
-            : { ...current, readyFlash: nextSeconds };
-        },
-      );
-      return true;
-    } catch (error) {
-      reportError(error);
-      return false;
-    }
-  };
-
-  return (
-    <NoiseReadyFlashControl
-      layout="rows"
-      idPrefix="event-field"
-      dataInspectorField="readyFlash"
-      entries={[{ startTime: event.startTime, readyFlash: event.readyFlash }]}
-      tempo={tempo}
-      division={session.division}
-      onToggleEnabled={(enable, fallbackSeconds) => commitSeconds(enable ? fallbackSeconds : false)}
-      onCommitSeconds={commitSeconds}
-      onCommitBeat={(leadBeat) => commitBeat(leadBeat)}
-      onError={(message) => reportError(new Error(message))}
-      onFocusChange={(focused) => {
-        setLiveEventEdit(focused);
-        if (!focused) {
-          queueMicrotask(() => {
-            if (!session.liveEventEdit) {
-              refresh();
-            }
-          });
-        }
-      }}
-    />
-  );
-}
-
 /** Renders the selected event's fields, curve controls, and tools. */
 export function EventInspectorView({
   session,
@@ -283,43 +185,6 @@ export function EventInspectorView({
       reportError(error);
     }
   };
-  if (eventType === NOISE_ACTIVE_EVENTS) {
-    return (
-      <>
-        <FieldRows>
-          {(["startTime", "endTime"] as const).map((field) => (
-            <EventField
-              key={`${entry.index}:${field}`}
-              session={session}
-              eventType={eventType}
-              event={event}
-              field={field}
-              title={t(
-                field === "startTime"
-                  ? "editorPanels.inspector.field.startTime"
-                  : "editorPanels.inspector.field.endTime",
-              )}
-              kind="beat"
-              reportError={reportError}
-              refresh={refresh}
-              setLiveEventEdit={setLiveEventEdit}
-              onNudge={onNudge}
-            />
-          ))}
-          <LegacyNoiseReadyFlashRow
-            key={`${entry.lineIndex ?? ""}:${entry.index}:readyFlash`}
-            session={session}
-            tempo={tempo}
-            event={event as NoiseActiveEvent}
-            reportError={reportError}
-            refresh={refresh}
-            setLiveEventEdit={setLiveEventEdit}
-          />
-        </FieldRows>
-        <p className="hint">{t("editorPanels.linePanel.noiseActiveHint")}</p>
-      </>
-    );
-  }
   const valueTitles: [string, string] =
     eventType === "alphaEvents"
       ? [t("editorPanels.inspector.event.startAlpha"), t("editorPanels.inspector.event.endAlpha")]

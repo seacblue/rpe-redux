@@ -83,6 +83,12 @@ function multiply(value: CurvePathPoint, scale: number): CurvePathPoint {
   return point(value.x * scale, value.y * scale);
 }
 
+/** Scale a vector to a requested length, or return null for a zero vector. */
+function scaledUnit(value: CurvePathPoint, length: number): CurvePathPoint | null {
+  const magnitude = Math.hypot(value.x, value.y);
+  return magnitude > 0.0001 ? multiply(value, length / magnitude) : null;
+}
+
 function lerp(left: CurvePathPoint, right: CurvePathPoint, amount: number): CurvePathPoint {
   return point(left.x + (right.x - left.x) * amount, left.y + (right.y - left.y) * amount);
 }
@@ -629,6 +635,9 @@ export function nearestEndpoint(
   let found: CurvePathEndpoint | null = null;
   let best = radius;
   for (const component of components) {
+    if (component.closed) {
+      continue;
+    }
     const endpoints = componentEndpoints(component);
     if (!endpoints) {
       continue;
@@ -644,6 +653,75 @@ export function nearestEndpoint(
     }
   }
   return found;
+}
+
+/**
+ * Attach a newly drawn open component to one open endpoint while preserving the
+ * host path's direction. The caller supplies which endpoint of the incoming
+ * component was snapped to the host; exact endpoint alignment is enforced here.
+ */
+export function attachComponentAtEndpoint(
+  components: readonly CurvePathComponent[],
+  host: CurvePathEndpoint,
+  incoming: CurvePathComponent,
+  incomingAtStart: boolean,
+  smooth = false,
+): CurvePathComponent[] {
+  const hostComponent = components.find((component) => component.id === host.componentId);
+  if (!hostComponent || hostComponent.closed || incoming.closed) {
+    return [...components, incoming];
+  }
+  const hostPoint = host.atStart
+    ? hostComponent.segments[0]?.p0
+    : hostComponent.segments.at(-1)?.p3;
+  if (!hostPoint) {
+    return [...components, incoming];
+  }
+
+  // Reverse the incoming path exactly when its snapped endpoint would otherwise
+  // face away from the host. The host keeps its existing head-to-tail direction.
+  const incomingOriented = host.atStart === incomingAtStart ? reverseComponent(incoming) : incoming;
+  const incomingPoint = host.atStart
+    ? incomingOriented.segments.at(-1)?.p3
+    : incomingOriented.segments[0]?.p0;
+  if (!incomingPoint) {
+    return [...components, incoming];
+  }
+  const incomingSegments = translateSegments(
+    incomingOriented.segments,
+    subtract(hostPoint, incomingPoint),
+  );
+  if (smooth && incomingSegments.length) {
+    const boundaryIndex = host.atStart ? incomingSegments.length - 1 : 0;
+    const boundary = incomingSegments[boundaryIndex];
+    const hostBoundary = host.atStart ? hostComponent.segments[0] : hostComponent.segments.at(-1);
+    if (boundary && hostBoundary) {
+      const hostDirection = host.atStart
+        ? subtract(hostBoundary.p1, hostBoundary.p0)
+        : subtract(hostBoundary.p3, hostBoundary.p2);
+      const handleLength = host.atStart
+        ? distance(boundary.p3, boundary.p2)
+        : distance(boundary.p1, boundary.p0);
+      const handle = scaledUnit(hostDirection, handleLength);
+      if (handle) {
+        incomingSegments[boundaryIndex] = host.atStart
+          ? { ...boundary, p2: subtract(boundary.p3, handle) }
+          : { ...boundary, p1: add(boundary.p0, handle) };
+      }
+    }
+  }
+  const alignedIncoming = {
+    ...incomingOriented,
+    segments: incomingSegments,
+  };
+  const merged: CurvePathComponent = {
+    ...hostComponent,
+    segments: host.atStart
+      ? [...alignedIncoming.segments, ...hostComponent.segments]
+      : [...hostComponent.segments, ...alignedIncoming.segments],
+    closed: false,
+  };
+  return components.map((component) => (component.id === hostComponent.id ? merged : component));
 }
 
 /** Return a component drawn in the opposite direction. */

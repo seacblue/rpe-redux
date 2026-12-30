@@ -27,6 +27,10 @@ export interface ScriptI18nEditorProps {
   readonly translations: ExtensionTranslations;
   readonly steps: readonly ExtensionScriptStep[];
   readonly editable: boolean;
+  /** Optional parent-owned list of explicitly added languages preserved across Flow/Text view toggles. */
+  readonly addedLanguages?: readonly Language[];
+  /** Notify the parent when the author adds or retains an empty secondary language tab. */
+  readonly onAddLanguage?: (language: Language) => void;
   readonly onChangeTranslations: (next: ExtensionTranslations) => void;
   readonly onSetSourceLanguage?: (language: Language) => void;
 }
@@ -76,6 +80,9 @@ function I18nTextField({
 
   const commit = (): void => {
     focusedRef.current = false;
+    if (readOnly) {
+      return;
+    }
     if (required && draft.trim() === "") {
       setInvalid(true);
       return;
@@ -222,12 +229,27 @@ export function ScriptI18nEditor({
   translations,
   steps,
   editable,
+  addedLanguages: controlledAddedLanguages,
+  onAddLanguage,
   onChangeTranslations,
   onSetSourceLanguage,
 }: ScriptI18nEditorProps) {
   const { t } = useTranslation();
   const [editingLanguage, setEditingLanguage] = useState<Language>(sourceLanguage);
-  const [addedLanguages, setAddedLanguages] = useState<readonly Language[]>([]);
+  const [uncontrolledAddedLanguages, setUncontrolledAddedLanguages] = useState<readonly Language[]>(
+    [],
+  );
+  const addedLanguages = controlledAddedLanguages ?? uncontrolledAddedLanguages;
+
+  const rememberLanguage = (language: Language): void => {
+    if (onAddLanguage) {
+      onAddLanguage(language);
+    } else {
+      setUncontrolledAddedLanguages((current) =>
+        current.includes(language) ? current : [...current, language],
+      );
+    }
+  };
 
   const populatedLanguages = LANGUAGES.filter(
     (language) =>
@@ -253,6 +275,12 @@ export function ScriptI18nEditor({
     return value.trim() === "" ? undefined : value;
   };
   const commit = (key: string, text: string): void => {
+    if (!editable) {
+      return;
+    }
+    if (targetView && text.trim() === "") {
+      rememberLanguage(activeLanguage);
+    }
     const next = setScriptCatalogText(translations, activeLanguage, key, text);
     if (next !== translations) {
       onChangeTranslations(next);
@@ -333,9 +361,7 @@ export function ScriptI18nEditor({
             className="redux-script-i18n-add-language"
             data-script-i18n-add-language={missingLanguage}
             onClick={() => {
-              setAddedLanguages((current) =>
-                current.includes(missingLanguage) ? current : [...current, missingLanguage],
-              );
+              rememberLanguage(missingLanguage);
               setEditingLanguage(missingLanguage);
             }}
           >
@@ -369,7 +395,7 @@ export function ScriptI18nEditor({
                   t("workspace.scripts.i18n.namePlaceholder" as never)
                 }
                 readOnly={!editable}
-                required
+                required={!targetView}
                 row
                 onChange={(text) => commit(effectiveNameKey, text)}
               />

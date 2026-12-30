@@ -3,6 +3,10 @@
  * noise-area direct-manipulation overlay.
  */
 import { blockAreaColor } from "../../../../../../core/global/chart/noise/blockAreaColor.ts";
+import {
+  sameNoiseTransformFrame,
+  type NoiseTransformFrameSnapshot,
+} from "../../../../../../core/edit/noise/noiseTransformFrame.ts";
 import { resolveReadyFlashSeconds } from "../../../../../../core/global/chart/noise/readyFlash.ts";
 import type {
   BlockArea,
@@ -12,12 +16,13 @@ import { beatValue, isBeat } from "../../../../../../core/global/chart/timing/be
 import type { TempoMap } from "../../../../../../core/global/chart/timing/tempo.ts";
 import type { NoiseTransformHandle } from "../../../../../../core/edit/noise/noiseTransformMath.ts";
 import type { NoiseStageScrubInterval } from "./NoiseStageScrub.tsx";
+import { cursorForTransformResizeHandle } from "../../../transform/editorTransformGeometry.ts";
 
 /** Resize handle subset around the noise-area bounding quad. */
 export type NoiseResizeHandle = Exclude<NoiseTransformHandle, "move" | "rotate">;
 
 /** Snapshot of one animation frame's projection, transport time, and draft version. */
-export interface NoiseStageFrame {
+export interface NoiseStageFrame extends NoiseTransformFrameSnapshot {
   readonly stageWidth: number;
   readonly stageHeight: number;
   readonly originX: number;
@@ -28,8 +33,6 @@ export interface NoiseStageFrame {
   readonly seconds: number;
   readonly beat: number;
   readonly playing: boolean;
-  readonly chart: unknown;
-  readonly draftVersion: number;
 }
 
 /** Pre-computed bounds and interval spans consumed by `NoiseStageScrub`. */
@@ -61,17 +64,6 @@ export const NOISE_CORNER_HANDLE_SET: ReadonlySet<NoiseResizeHandle> = new Set([
   "sw",
 ]);
 
-const HANDLE_BASE_ANGLES: Record<NoiseResizeHandle, number> = {
-  n: 0,
-  ne: 45,
-  e: 90,
-  se: 135,
-  s: 180,
-  sw: 225,
-  w: 270,
-  nw: 315,
-};
-
 const INFINITE_DISAPPEAR_THRESHOLD = 100_000;
 const MINIMUM_SCRUB_BEATS = 16;
 
@@ -86,21 +78,7 @@ export function formatNoiseSwatchCss(color: unknown): string | null {
 
 /** True when two animation frames carry the same stage projection and draft state. */
 export function sameNoiseStageFrame(left: NoiseStageFrame | null, right: NoiseStageFrame): boolean {
-  if (!left) {
-    return false;
-  }
-  return (
-    left.chart === right.chart &&
-    left.playing === right.playing &&
-    left.draftVersion === right.draftVersion &&
-    Math.abs(left.seconds - right.seconds) < 1e-4 &&
-    Math.abs(left.stageWidth - right.stageWidth) < 0.25 &&
-    Math.abs(left.stageHeight - right.stageHeight) < 0.25 &&
-    Math.abs(left.originX - right.originX) < 0.25 &&
-    Math.abs(left.originY - right.originY) < 0.25 &&
-    Math.abs(left.scaleX - right.scaleX) < 1e-4 &&
-    Math.abs(left.scaleY - right.scaleY) < 1e-4
-  );
+  return sameNoiseTransformFrame(left, right);
 }
 
 /** Resolve the closest directional resize cursor for a rotated handle. */
@@ -108,17 +86,7 @@ export function cursorForNoiseResizeHandle(
   handle: NoiseResizeHandle,
   rotationDegrees: number,
 ): string {
-  const angle = (((HANDLE_BASE_ANGLES[handle] + rotationDegrees) % 180) + 180) % 180;
-  if (angle < 22.5 || angle >= 157.5) {
-    return "ns-resize";
-  }
-  if (angle < 67.5) {
-    return "nesw-resize";
-  }
-  if (angle < 112.5) {
-    return "ew-resize";
-  }
-  return "nwse-resize";
+  return cursorForTransformResizeHandle(handle, rotationDegrees);
 }
 
 /** Project one chart-space point into stage-local CSS pixels. */

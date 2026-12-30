@@ -31,9 +31,9 @@
   min-width: 0;
   height: var(--layout-toolbar-height);
   min-height: var(--layout-toolbar-height);
-  // The top toolbar keeps a leading inset inside its content box. The row still
-  // owns horizontal scrolling, while the right edge remains flush with the
-  // transport column instead of gaining a second outer gap.
+  // Horizontal inset belongs to the individual controls, not the scroll frame.
+  // The top toolbar keeps a leading inset inside its content box while the row
+  // still owns horizontal scrolling and the right edge stays flush with transport.
   padding: var(--space-1-5) 0;
   background: var(--panel-header);
   border-bottom: 1px solid var(--edge-divider);

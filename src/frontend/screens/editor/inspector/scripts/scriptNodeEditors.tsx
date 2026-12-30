@@ -73,6 +73,7 @@ import type {
 } from "./scriptEditorTypes.ts";
 import { hasEmptyExpression } from "./scriptExpressionEditorModel.ts";
 import { colorHex } from "./scriptFlowNodes.tsx";
+import { resolveScriptUiText } from "./scriptFallbackText.ts";
 import { NoticeEditor } from "./scriptNodeEditorFields.tsx";
 import { ChartPrimitiveStepEditor, isChartPrimitiveStep } from "./scriptChartPrimitiveEditors.tsx";
 import { isObjectOperation, ObjectOperationEditor } from "./scriptObjectOperationEditor.tsx";
@@ -159,6 +160,7 @@ function editorTitleKey(step: ExtensionScriptStep, isNew: boolean): string {
     marker: "workspace.scripts.studio.node.marker",
     shaderEvent: "workspace.scripts.studio.node.shaderEvent",
     effect: "workspace.scripts.studio.node.effect",
+    blockArea: "workspace.scripts.studio.node.blockArea",
     batchEdit: "workspace.scripts.studio.node.batchEdit",
     cloneEvents: "workspace.scripts.studio.node.cloneEvents",
     goto: "workspace.scripts.studio.node.goto",
@@ -1407,7 +1409,11 @@ export function StepEditorSurface({
     slotFormulaErrors.size > 0;
   const applyDisabled = locked || formIncomplete;
   const activeStepDiagnostics = validationDetails?.diagnostics ?? (isDirty ? [] : stepDiagnostics);
-  const headerTitle = tRaw(editorTitleKey(draft, isNew));
+  const titleKey = editorTitleKey(draft, isNew);
+  const headerTitle =
+    titleKey === "workspace.scripts.studio.node.blockArea"
+      ? resolveScriptUiText(tRaw, titleKey, "Noise area", "噪域")
+      : tRaw(titleKey);
 
   return (
     <section

@@ -114,3 +114,12 @@ export class TempoMap {
     return point.beat + (seconds - point.seconds) / point.secondsPerBeat;
   }
 }
+
+/** Build a validated tempo map, returning `null` when the chart's BPM list is unusable. */
+export function tryCreateTempoMap(entries: readonly TempoEntry[] | undefined): TempoMap | null {
+  try {
+    return new TempoMap(entries ?? []);
+  } catch {
+    return null;
+  }
+}

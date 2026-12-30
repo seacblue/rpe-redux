@@ -273,6 +273,28 @@ function fieldCandidates(
     });
 }
 
+function blockAreaFieldCandidates(query: string): ScriptCompletionCandidate[] {
+  return (OBJECT_PROPERTIES.get("blockArea") ?? [])
+    .filter((entry) => entry.name.toLowerCase().startsWith(query))
+    .map((entry) => {
+      const typeText = describeType(entry.type);
+      return {
+        id: `field:${entry.name}`,
+        kind: "field" as const,
+        name: entry.name,
+        callable: false,
+        detailKey: "workspace.scripts.studio.expression.completion.fieldDescription",
+        detailParams: { name: entry.name, type: typeText },
+        signature: `${entry.name}: ${typeText}`,
+      };
+    });
+}
+
+function isBlockAreaReceiverSource(receiverSource: string): boolean {
+  const normalized = receiverSource.replace(/\s+/gu, "");
+  return normalized === "blockArea" || /^chart\.blockAreas\[[^\]]+\]$/u.test(normalized);
+}
+
 function memberCandidates(
   type: StepValueType,
   query: string,
@@ -441,6 +463,19 @@ export function scriptFormulaCompletionAt(
   let candidates: ScriptCompletionCandidate[];
   if (receiverSource === "params") {
     candidates = parameterCandidates(context, query, true);
+  } else if (isBlockAreaReceiverSource(receiverSource)) {
+    const fields = blockAreaFieldCandidates(query);
+    const methods = methodNamesForType({ kind: "unknown" })
+      .filter((name) => name === "isNumber" && name.toLowerCase().startsWith(query))
+      .map((name): ScriptCompletionCandidate => ({
+        id: `method:${name}`,
+        kind: "method",
+        name,
+        callable: true,
+        detailKey: `workspace.scripts.studio.expression.help.${name}`,
+        signature: methodSignature(name, { kind: "unknown" }),
+      }));
+    candidates = [...fields, ...methods];
   } else {
     const receiver = parseScriptFormulaWithError(receiverSource);
     if (!receiver.ok) {

@@ -361,6 +361,26 @@ const schema = {
           },
         },
         {
+          op: "blockArea",
+          required: ["action"],
+          props: {
+            action: { enum: ["create", "update", "delete", "addInterval", "setEvents"] },
+            target: { $ref: "#/$defs/StepAssignmentValue" },
+            fields: fieldList,
+            startTime: { $ref: "#/$defs/StepAssignmentValue" },
+            endTime: { $ref: "#/$defs/StepAssignmentValue" },
+            readyFlash: { $ref: "#/$defs/StepAssignmentValue" },
+            readyFlashBeats: { $ref: "#/$defs/StepAssignmentValue" },
+            replace: { $ref: "#/$defs/StepAssignmentValue" },
+            track: { $ref: "#/$defs/StepAssignmentValue" },
+            mode: { $ref: "#/$defs/StepAssignmentValue" },
+            startValue: { $ref: "#/$defs/StepAssignmentValue" },
+            endValue: { $ref: "#/$defs/StepAssignmentValue" },
+            easingType: { $ref: "#/$defs/StepAssignmentValue" },
+            as: { type: "string" },
+          },
+        },
+        {
           op: "if",
           required: ["condition", "then"],
           props: {

@@ -219,6 +219,24 @@ export function requiresHostExpressionRegistry(typedProgram: TypedProgram): bool
             return true;
           }
           break;
+        case "blockArea":
+          if (
+            (statement.target && visitExpr(statement.target)) ||
+            statement.fields.some((entry) => visitExpr(entry.value)) ||
+            (statement.startTime && visitExpr(statement.startTime)) ||
+            (statement.endTime && visitExpr(statement.endTime)) ||
+            (statement.readyFlash && visitExpr(statement.readyFlash)) ||
+            (statement.readyFlashBeats && visitExpr(statement.readyFlashBeats)) ||
+            (statement.replace && visitExpr(statement.replace)) ||
+            (statement.track && visitExpr(statement.track)) ||
+            (statement.mode && visitExpr(statement.mode)) ||
+            (statement.startValue && visitExpr(statement.startValue)) ||
+            (statement.endValue && visitExpr(statement.endValue)) ||
+            (statement.easingType && visitExpr(statement.easingType))
+          ) {
+            return true;
+          }
+          break;
         case "goto":
           break;
       }

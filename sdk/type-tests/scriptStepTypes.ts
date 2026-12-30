@@ -6,6 +6,8 @@
  */
 import type {
   AssignStep,
+  BlockAreaStep,
+  ExtensionParameterSchema,
   ExtensionScriptStep,
   ForEachStep,
   IfStep,
@@ -48,9 +50,36 @@ const loop: ForEachStep = {
   steps: [assign],
 };
 const notice: NoticeStep = { op: "notice", message: { key: "notice.body" } };
+const noiseCreate: BlockAreaStep = {
+  op: "blockArea",
+  action: "create",
+  fields: [
+    { field: "Name", value: "Spotlight" },
+    { field: "isInvert", value: true },
+  ],
+  as: "area",
+};
+const noiseInterval: BlockAreaStep = {
+  op: "blockArea",
+  action: "addInterval",
+  target: { kind: "variable", name: "area" },
+  startTime: [0, 0, 1],
+  endTime: [4, 0, 1],
+  readyFlashBeats: [0, 1, 2],
+};
+const noiseParams: ExtensionParameterSchema = {
+  parameters: {
+    area: { kind: "blockArea", label: "Noise Area", multiple: true, allowAuto: true },
+  },
+};
 const scalar: StepValue = 12;
-const steps: readonly ExtensionScriptStep[] = [loop, branch, notice];
-const script: ScriptDefinition = { id: "typed", label: "Typed", steps };
+const steps: readonly ExtensionScriptStep[] = [loop, branch, noiseCreate, noiseInterval, notice];
+const script: ScriptDefinition = {
+  id: "typed",
+  label: "Typed",
+  parameters: noiseParams,
+  steps,
+};
 
 const authoredAst: ScriptDefinition = {
   id: "ast",

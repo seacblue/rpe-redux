@@ -14,10 +14,9 @@
     "invalid": 1,
     "unbounded": 2,
     "static": 4,
-    "shader": 8,
-    "noise": 16
+    "shader": 8
   },
-  "sharedLineFlagMask": 31,
+  "sharedLineFlagMask": 15,
   "indexVersion": 1,
   "frames": [
     {
@@ -218,7 +217,7 @@
             "endSeconds": null,
             "intervals": [[0, 9007199254740991]],
             "digest": "b7a61714",
-            "flags": 22,
+            "flags": 6,
             "group": 0,
             "father": -1,
             "id": null,
@@ -342,7 +341,7 @@
             "endSeconds": null,
             "intervals": [[0, 9007199254740991]],
             "digest": "b7a61714",
-            "flags": 22,
+            "flags": 6,
             "group": 0,
             "father": -1,
             "id": null,
