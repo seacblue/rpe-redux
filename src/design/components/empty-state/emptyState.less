@@ -6,10 +6,18 @@
   width: 100%;
   min-height: 160px;
   place-content: center;
-  justify-items: center;
-  gap: var(--space-2);
   padding: var(--space-6);
   text-align: center;
+}
+
+// Keep the icon, copy, and actions as one measured group. The small upward
+// offset gives empty surfaces breathing room below their heading without
+// changing the space they reserve for surrounding content.
+.redux-empty-state-content {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  transform: translateY(calc(-1 * var(--space-3)));
 }
 
 .redux-empty-state-icon {
@@ -55,6 +63,12 @@
   color: var(--foreground-muted);
   font-size: var(--type-caption);
   text-align: center;
+
+  .redux-empty-state-content {
+    display: grid;
+    gap: var(--space-1);
+    transform: translateY(calc(-1 * var(--space-1)));
+  }
 
   strong {
     color: inherit;

@@ -766,10 +766,8 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
           <InspectorPage>
             {emptySlot ? (
               <ThemeUiNodeView tree={emptySlot} bindings={{ items: themeItems, expanded: true }} />
-            ) : navigation.entries.length > 0 ? (
-              <InspectorNavigation entries={navigation.entries} />
             ) : (
-              <div className="inspector-empty-placeholder">{t("chrome.inspector.empty")}</div>
+              <InspectorNavigation entries={navigation.entries} />
             )}
           </InspectorPage>
         </div>

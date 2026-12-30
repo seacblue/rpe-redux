@@ -82,6 +82,7 @@ export default {
   "chrome.devDetector.paused": "已暂停",
   "chrome.devDetector.disabledHint": "在设置 > 开发者中启用采集。",
   "chrome.devDetector.empty": "暂无检测结果。",
+  "chrome.devDetector.emptyFiltered": "没有符合当前筛选条件的检测结果。",
   "chrome.devDetector.clear": "清空",
   "chrome.devDetector.copy": "复制 JSON",
   "chrome.devDetector.copied": "已复制",

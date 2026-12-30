@@ -7,6 +7,7 @@
  */
 import { memo, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from "react";
 import { Button } from "../../../../../design/components/button/Button.tsx";
+import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { ListRow } from "../../../../../design/components/list/ListRow.tsx";
 import { TreeFolder } from "../../../../../design/patterns/tree/TreeFolder.tsx";
@@ -313,7 +314,11 @@ export function LineTreeGrid({
                 );
               })
             ) : (
-              <p className="line-list-group-empty">{t("editorPanels.linePanel.emptyGroup")}</p>
+              <EmptyState
+                variant="inline"
+                title={t("editorPanels.linePanel.emptyGroup")}
+                className="line-list-group-empty"
+              />
             )}
             {largeTree && (buckets[group]?.length ?? 0) > largeTreeLimit ? (
               <p className="line-list-group-empty">

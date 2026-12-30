@@ -7,6 +7,7 @@ import {
 } from "../../../../overlays/modals/modalQueue.ts";
 import { PromptActions } from "../../../../overlays/modals/PromptContent.tsx";
 import { ColorField } from "../../../../../design/components/input/ColorField.tsx";
+import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { useTranslation } from "../../../../../i18n/react.ts";
@@ -76,9 +77,11 @@ function IdentityFields({
 function MemberList({ members }: { members: readonly RoomMember[] }) {
   if (!members.length) {
     return (
-      <p className="collab-invite-preview-empty">
-        {t("workspace.collaboration.joinInviteNoMembers")}
-      </p>
+      <EmptyState
+        variant="inline"
+        title={t("workspace.collaboration.joinInviteNoMembers")}
+        className="collab-invite-preview-empty"
+      />
     );
   }
   return (

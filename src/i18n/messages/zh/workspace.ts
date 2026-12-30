@@ -239,6 +239,9 @@ export default {
   "workspace.welcome.project.sort.za": "Z > A",
   "workspace.welcome.project.filter.label": "按分组筛选",
   "workspace.welcome.project.filter.empty": "暂无分组",
+  "workspace.welcome.project.filter.noResults": "没有符合这些分组的谱面",
+  "workspace.welcome.project.filter.noResultsDescription":
+    "选择其他分组，或清除筛选以查看更多谱面。",
   "workspace.welcome.project.view.label": "谱面视图",
   "workspace.welcome.project.view.list": "列表",
   "workspace.welcome.project.view.grid": "网格",

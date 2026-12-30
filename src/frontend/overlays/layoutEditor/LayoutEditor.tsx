@@ -22,6 +22,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "../../../design/components/button/Button.tsx";
+import { EmptyState } from "../../../design/components/empty-state/EmptyState.tsx";
 import { Icon, iconName } from "../../../design/components/icon/Icon.tsx";
 import { MenuItem } from "../../../design/components/menu/MenuSurface.tsx";
 import { useTranslation } from "../../../i18n/react.ts";
@@ -480,7 +481,11 @@ export function LayoutEditor() {
             </section>
           ))}
           {groups.every((group) => group.items.length === 0) && (
-            <p className="redux-layout-editor-empty">{t("layoutEditor.allPlaced")}</p>
+            <EmptyState
+              variant="inline"
+              title={t("layoutEditor.allPlaced")}
+              className="redux-layout-editor-empty"
+            />
           )}
         </div>
         <footer className="redux-layout-editor-footer">

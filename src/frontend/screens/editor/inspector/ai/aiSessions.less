@@ -28,6 +28,27 @@
   text-align: center;
 }
 
+.redux-ai-switch .redux-segmented-option::after {
+  position: absolute;
+  right: 34%;
+  bottom: 0;
+  left: 34%;
+  height: 2px;
+  border-radius: var(--radius-control);
+  background: var(--accent);
+  content: "";
+  opacity: 0;
+  transform: scaleX(0.35);
+  transition:
+    opacity var(--design-dur-tint) ease,
+    transform var(--design-dur-overlay) var(--design-ease-settle);
+}
+
+.redux-ai-switch .redux-segmented-option.is-selected::after {
+  opacity: 1;
+  transform: scaleX(0.5);
+}
+
 .redux-ai-sessions {
   display: flex;
   flex-direction: column;

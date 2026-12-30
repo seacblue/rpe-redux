@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { Divider } from "../../../../design/components/divider/Divider.tsx";
+import { EmptyState } from "../../../../design/components/empty-state/EmptyState.tsx";
 import { Icon, iconName } from "../../../../design/components/icon/Icon.tsx";
 import { useTranslation } from "../../../../i18n/react.ts";
 import { bindDrawerPaneTrigger, closeDrawer } from "../../../chrome/drawer/drawerPanes.ts";
@@ -129,7 +130,9 @@ export function InspectorNavigation({ entries }: { entries: readonly SidebarNavi
     [entries, visibilityKey],
   );
   if (!visibleEntries.some((entry) => entry.kind === "item")) {
-    return <div className="inspector-empty-placeholder">{t("chrome.inspector.empty")}</div>;
+    return (
+      <EmptyState title={t("chrome.inspector.empty")} className="inspector-empty-placeholder" />
+    );
   }
   return (
     <nav className="inspector-navigation" aria-label={t("chrome.inspector.panels")}>

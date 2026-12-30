@@ -256,6 +256,9 @@ export default {
   "workspace.welcome.project.sort.za": "Z > A",
   "workspace.welcome.project.filter.label": "Filter by group",
   "workspace.welcome.project.filter.empty": "No groups",
+  "workspace.welcome.project.filter.noResults": "No charts match these groups",
+  "workspace.welcome.project.filter.noResultsDescription":
+    "Select another group or clear the filter to see more charts.",
   "workspace.welcome.project.view.label": "Chart view",
   "workspace.welcome.project.view.list": "List",
   "workspace.welcome.project.view.grid": "Grid",
