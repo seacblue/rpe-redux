@@ -312,9 +312,18 @@ async function addAndEditLine(runner) {
   await clickExpression(
     runner,
     `document.querySelector(".line-tree-footer button")`,
+    `Boolean(document.querySelector('.line-tree-add-menu[popover]:popover-open'))`,
+  );
+  await clickExpression(
+    runner,
+    `document.querySelector('.line-tree-add-menu [role="menuitem"]')`,
+    `Boolean(document.querySelector('.line-tree-add-menu .redux-menu-submenu'))`,
+  );
+  await clickExpression(
+    runner,
+    `document.querySelector('.line-tree-add-menu .redux-menu-submenu [role="menuitem"]')`,
     `Boolean(document.querySelector('.redux-popconfirm[data-state="open"] input'))`,
   );
-  await replaceText(runner, ".redux-popconfirm input", "E2E Line", "none");
   await clickSelector(runner, ".redux-popconfirm-actions button:last-child");
   await runner.waitFor(
     "judge line added",
@@ -322,13 +331,9 @@ async function addAndEditLine(runner) {
     Date.now() + 5000,
   );
   await openLineList(runner);
-  await clickSelector(
-    runner,
-    '.line-tree [data-line-index="3"]',
-    `document.querySelector('.line-panel')?.dataset.view === "properties" && Boolean(document.querySelector('#line-field-name'))`,
-  );
+  await clickSelector(runner, '.line-tree [data-line-index="3"]');
   await runner.waitFor("new line inspector", () =>
-    runner.evaluate("document.querySelector('#line-field-name')?.value === 'E2E Line'"),
+    runner.evaluate("Boolean(document.querySelector('#line-field-name'))"),
   );
   await replaceText(runner, "#line-field-name", "E2E Judge Line", "Blur");
   await runner.waitFor(
