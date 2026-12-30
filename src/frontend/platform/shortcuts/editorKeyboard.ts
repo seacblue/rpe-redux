@@ -44,17 +44,6 @@ import { claimKey } from "./keyClaims.ts";
 import type { CanvasShortcutTarget } from "./canvasShortcuts.ts";
 import type { Timeline } from "../../screens/editor/workspace/timeline/surface/timeline.ts";
 
-const INSPECTOR_LOCAL_KEYS = new Set([
-  "Tab",
-  "Enter",
-  " ",
-  "Space",
-  "ArrowLeft",
-  "ArrowRight",
-  "Home",
-  "End",
-]);
-
 export interface EditorKeyboardBindingDependencies extends Omit<
   EditorKeyboardActionDependencies,
   "timeline"
@@ -196,17 +185,6 @@ export function registerEditorKeyboardBindings(deps: EditorKeyboardBindingDepend
 
   const keydownHandler = (event: KeyboardEvent) => {
     const context = readShortcutContext(event.target);
-    // Inspector pages own their local navigation and activation keys, including
-    // their roving segmented controls and pinned footer actions. Let the
-    // Inspector boundary receive these keys before editor shortcuts can consume
-    // them at window capture.
-    if (
-      event.target instanceof Element &&
-      event.target.closest(".inspector") !== null &&
-      INSPECTOR_LOCAL_KEYS.has(event.key)
-    ) {
-      return;
-    }
     if (context.capturing || context.modal === "urgent") {
       // The recorder and urgent dialogs own their input; a key they capture
       // must not leak into the next chord the editor sees.
