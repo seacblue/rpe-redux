@@ -14,8 +14,7 @@ import {
 } from "react";
 
 const INSPECTOR_FOCUS_TARGET_SELECTOR =
-  "button, input, select, textarea, a[href], [contenteditable='true'], [tabindex], [data-inspector-focus-scope='true']";
-const INSPECTOR_FOCUS_SCOPE_SELECTOR = "[data-inspector-focus-scope='true']";
+  "button, input, select, textarea, a[href], [contenteditable='true'], [tabindex]";
 const INSPECTOR_LIST_SURFACE_SELECTOR = "[data-redux-listbox='true'], [role='tree']";
 const INSPECTOR_AUTO_FOCUS_ATTRIBUTE = "data-inspector-auto-focus";
 const INSPECTOR_AUTO_FOCUS_SELECTOR = `[${INSPECTOR_AUTO_FOCUS_ATTRIBUTE}="true"]`;
@@ -28,11 +27,6 @@ const INSPECTOR_CHROME_SELECTOR =
 /** Whether an element is inside a pane or control that owns its own keyboard loop. */
 function isLocalKeyboardSurface(element: Element): boolean {
   return element.closest(LOCAL_KEYBOARD_SURFACE_SELECTOR) !== null;
-}
-
-/** Whether an element is the outer Tab-level boundary of one Inspector page. */
-function isInspectorFocusScope(element: Element): boolean {
-  return element.matches(INSPECTOR_FOCUS_SCOPE_SELECTOR);
 }
 
 /** Remove the temporary visual marker from every Inspector target. */
@@ -78,54 +72,19 @@ function isUnavailableFocusTarget(element: HTMLElement): boolean {
 /** Return available Inspector controls in their DOM/tab order. */
 export function readInspectorFocusTargets(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(INSPECTOR_FOCUS_TARGET_SELECTOR)).filter(
-    (element) => {
-      if (isUnavailableFocusTarget(element) || isLocalKeyboardSurface(element)) {
-        return false;
-      }
-      const scope = element.closest(INSPECTOR_FOCUS_SCOPE_SELECTOR);
-      // A page is one outer target. Its descendants become available after the
-      // page receives Enter/Space, so they do not flatten the Inspector Tab path.
-      return scope === null || scope === element;
-    },
+    (element) => !isUnavailableFocusTarget(element) && !isLocalKeyboardSurface(element),
   );
 }
 
-/** Return usable controls inside a page scope, keeping nested scopes atomic. */
-function readInspectorScopeTargets(scope: HTMLElement): HTMLElement[] {
-  const targets = Array.from(
-    scope.querySelectorAll<HTMLElement>(INSPECTOR_FOCUS_TARGET_SELECTOR),
-  ).filter((element) => {
-    if (isUnavailableFocusTarget(element) || isLocalKeyboardSurface(element)) {
-      return false;
-    }
-    const owner = element.closest(INSPECTOR_FOCUS_SCOPE_SELECTOR);
-    return owner === null || owner === scope || owner === element;
-  });
-  // A page header usually contains a back/navigation action. Entering a page
-  // should open its editing surface first, while the header action stays
-  // reachable through native reverse traversal from the first body control.
-  const bodyTargets = targets.filter((element) => element.closest("header") === null);
-  return bodyTargets.length > 0 ? bodyTargets : targets;
-}
-
-/** Resolve the control that route activation should enter without flattening the outer Tab path. */
-function readInspectorEntryTarget(
-  surfaceRoot: HTMLElement,
-  outerTarget: HTMLElement | null,
-): HTMLElement | null {
+/** Resolve the first real control route activation should enter. */
+function readInspectorEntryTarget(root: HTMLElement): HTMLElement | null {
   const listSurface = Array.from(
-    surfaceRoot.querySelectorAll<HTMLElement>(INSPECTOR_LIST_SURFACE_SELECTOR),
+    root.querySelectorAll<HTMLElement>(INSPECTOR_LIST_SURFACE_SELECTOR),
   ).find((element) => !isUnavailableFocusTarget(element) && !isLocalKeyboardSurface(element));
   if (listSurface) {
     return listSurface;
   }
-  if (!outerTarget) {
-    return null;
-  }
-  if (!isInspectorFocusScope(outerTarget)) {
-    return outerTarget;
-  }
-  return readInspectorScopeTargets(outerTarget)[0] ?? null;
+  return readInspectorFocusTargets(root)[0] ?? null;
 }
 
 /** Whether focus may be moved automatically without interrupting an Inspector control. */
@@ -218,8 +177,7 @@ export function useInspectorFieldFocus({
     if (!root || disabled || root.hidden) {
       return undefined;
     }
-    let firstScopeTarget = readInspectorFocusTargets(root)[0] ?? null;
-    let firstTarget = readInspectorEntryTarget(root, firstScopeTarget);
+    let firstTarget = readInspectorEntryTarget(root);
     if (firstTarget && mayAutofocus(root)) {
       focusInspectorField(firstTarget, true, true);
     }
@@ -244,14 +202,14 @@ export function useInspectorFieldFocus({
       typeof MutationObserver === "undefined"
         ? null
         : new MutationObserver(() => {
-            const nextScopeTarget = readInspectorFocusTargets(root)[0] ?? null;
-            if (nextScopeTarget === firstScopeTarget) {
+            const nextTarget = readInspectorEntryTarget(root);
+            if (nextTarget === firstTarget) {
               return;
             }
-            firstScopeTarget = nextScopeTarget;
-            firstTarget = readInspectorEntryTarget(root, nextScopeTarget);
-            if (firstTarget) {
-              scheduleFocus(firstTarget);
+            const shouldAutofocus = firstTarget === null;
+            firstTarget = nextTarget;
+            if (nextTarget && shouldAutofocus) {
+              scheduleFocus(nextTarget);
             }
           });
     observer?.observe(root, {
@@ -312,20 +270,6 @@ export function useInspectorFieldFocus({
         return;
       }
       if (isLocalKeyboardSurface(target) || target.closest(INSPECTOR_CHROME_SELECTOR) !== null) {
-        return;
-      }
-      const scope = target.closest(INSPECTOR_FOCUS_SCOPE_SELECTOR);
-      // Once inside a page, its controls own their own Tab order. This keeps
-      // native form traversal and listbox roving keys intact.
-      if (scope && scope !== target) {
-        return;
-      }
-      if (isInspectorFocusScope(target) && (event.key === "Enter" || event.key === " ")) {
-        const firstTarget = readInspectorEntryTarget(target as HTMLElement, target as HTMLElement);
-        if (firstTarget) {
-          event.preventDefault();
-          focusInspectorField(firstTarget, false);
-        }
         return;
       }
       if (event.key !== "Tab") {

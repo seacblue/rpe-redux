@@ -16,8 +16,6 @@ export interface InspectorPageProps {
   footer?: ReactNode;
   className?: string;
   contentClassName?: string;
-  /** Make the page one Tab-level target that Enter can open into. */
-  focusScope?: boolean;
 }
 
 /** Wraps one inspector page body in its scroll region, content inset, and optional pinned footer. */
@@ -26,15 +24,10 @@ export function InspectorPage({
   footer,
   className,
   contentClassName,
-  focusScope = true,
 }: InspectorPageProps) {
   const scrollRef = useRetainedInspectorScroll<HTMLDivElement>();
   return (
-    <div
-      className={`inspector-page${className ? ` ${className}` : ""}`}
-      data-inspector-focus-scope={focusScope ? "true" : undefined}
-      tabIndex={focusScope ? 0 : undefined}
-    >
+    <div className={`inspector-page${className ? ` ${className}` : ""}`}>
       <div ref={scrollRef} className="inspector-page-scroll">
         <div className={`inspector-page-content${contentClassName ? ` ${contentClassName}` : ""}`}>
           {children}
