@@ -763,7 +763,7 @@ export function InspectorPanel({ hidden = false }: { hidden?: boolean }) {
           className="inspector-pane"
           hidden={modeSurface || activeDrawerPane !== null || activePane !== ""}
         >
-          <InspectorPage>
+          <InspectorPage focusScope={false}>
             {emptySlot ? (
               <ThemeUiNodeView tree={emptySlot} bindings={{ items: themeItems, expanded: true }} />
             ) : (

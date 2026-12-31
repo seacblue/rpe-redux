@@ -46,6 +46,10 @@ export interface CurvePreviewState {
   cutDensity: string;
   /** Easing applied to the path parameter when generated events walk the path. */
   tEasing: number;
+  /** Draw-mode normalized path parameter at the generated range start. */
+  pathTStart: string;
+  /** Draw-mode normalized path parameter at the generated range end. */
+  pathTEnd: string;
   fitEnabled: boolean;
   fitPrecision: string;
   status: string;
@@ -90,6 +94,8 @@ const defaults: CurvePreviewState = {
   endBeat: fromNumber(4),
   cutDensity: CURVE_PREVIEW_RESET_DEFAULTS.cutDensity,
   tEasing: 1,
+  pathTStart: "0",
+  pathTEnd: "1",
   fitEnabled: CURVE_PREVIEW_RESET_DEFAULTS.fitEnabled,
   fitPrecision: CURVE_PREVIEW_RESET_DEFAULTS.fitPrecision,
   // Empty means the inspector shows its localized range hint; a stored status
@@ -132,6 +138,9 @@ interface PersistedCurveDraft {
   /** v1 drafts written before the rename store the old grid-step multiplier. */
   cutScale?: string;
   tEasing?: number;
+  /** Optional draw-mode path range; absent in older v1 drafts. */
+  pathTStart?: string;
+  pathTEnd?: string;
   fitEnabled: boolean;
   fitPrecision: string;
   gridEnabled: boolean;
@@ -235,6 +244,8 @@ function isPersistedCurveDraft(value: unknown): value is PersistedCurveDraft {
     isFiniteNumber(value.endBeat) &&
     (typeof value.cutDensity === "string" || typeof value.cutScale === "string") &&
     (value.tEasing === undefined || isEasingType(value.tEasing)) &&
+    (value.pathTStart === undefined || typeof value.pathTStart === "string") &&
+    (value.pathTEnd === undefined || typeof value.pathTEnd === "string") &&
     typeof value.fitEnabled === "boolean" &&
     typeof value.fitPrecision === "string" &&
     typeof value.gridEnabled === "boolean" &&
@@ -284,6 +295,8 @@ function restoredState(): CurvePreviewState {
       equationInvalid = sampled === null;
       equation.component ??= sampled;
     }
+    const restoredPathTStart = restoredPathTValue(parsed.pathTStart, defaults.pathTStart);
+    const restoredPathTEnd = restoredPathTValue(parsed.pathTEnd, defaults.pathTEnd);
     return {
       ...defaults,
       editMode: parsed.editMode,
@@ -296,6 +309,8 @@ function restoredState(): CurvePreviewState {
       endBeat: fromNumber(parsed.endBeat),
       cutDensity: parsed.cutDensity ?? densityFromScale(parsed.cutScale),
       tEasing: parsed.tEasing ?? 1,
+      pathTStart: restoredPathTStart,
+      pathTEnd: restoredPathTEnd,
       fitEnabled: parsed.fitEnabled,
       fitPrecision: parsed.fitPrecision,
       gridEnabled: parsed.gridEnabled,
@@ -307,6 +322,14 @@ function restoredState(): CurvePreviewState {
   } catch {
     return defaults;
   }
+}
+
+/** Restore one optional normalized path parameter without invalidating the draft. */
+function restoredPathTValue(value: string | undefined, fallback: string): string {
+  const parsed = Number(value);
+  return typeof value === "string" && Number.isFinite(parsed) && parsed >= 0 && parsed <= 1
+    ? value
+    : fallback;
 }
 
 /** The restored draft, created once when the module loads. */
@@ -425,6 +448,8 @@ function persistNow(): void {
       endBeat: beatValue(state.endBeat),
       cutDensity: state.cutDensity,
       tEasing: state.tEasing,
+      pathTStart: state.pathTStart,
+      pathTEnd: state.pathTEnd,
       fitEnabled: state.fitEnabled,
       fitPrecision: state.fitPrecision,
       gridEnabled: state.gridEnabled,

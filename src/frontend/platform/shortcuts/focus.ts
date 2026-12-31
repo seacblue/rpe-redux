@@ -64,6 +64,19 @@ export function isShortcutBlockingSurface(target: ShortcutTarget | null | undefi
   if (target?.closest?.('dialog[open],[role="dialog"]')) {
     return true;
   }
+  // Inspector controls own their local field order, including the Tab route
+  // between form fields and resource rows. The page scope itself must remain a
+  // transparent keyboard target: after a chart edit the Inspector may hold
+  // focus while Arrow/Q/R/Ctrl+Z still belong to the editor. Only block real
+  // controls inside the page so their native activation and roving keys win.
+  if (
+    target?.closest?.(".inspector") &&
+    target?.closest?.(
+      'button,input,select,textarea,a[href],[contenteditable="true"],[role="button"],[role="checkbox"],[role="radio"]',
+    )
+  ) {
+    return true;
+  }
   if (target?.closest?.("[data-owns-shortcut-keys]")) {
     return true;
   }

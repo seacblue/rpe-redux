@@ -1,0 +1,44 @@
+/* Multi-step wizard body motion. The entering side follows the navigation
+   direction, so Next advances the content leftwards and Back returns it. */
+
+.redux-step-transition {
+  min-width: 0;
+}
+
+.redux-step-transition-body[data-direction="forward"] {
+  animation: redux-step-in-forward var(--design-dur-enter) var(--design-ease-enter) backwards;
+}
+
+.redux-step-transition-body[data-direction="backward"] {
+  animation: redux-step-in-backward var(--design-dur-enter) var(--design-ease-enter) backwards;
+}
+
+@keyframes redux-step-in-forward {
+  from {
+    opacity: 0;
+    transform: translateX(var(--space-6));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes redux-step-in-backward {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--space-6)));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .redux-step-transition-body[data-direction] {
+    animation: none;
+  }
+}

@@ -49,6 +49,7 @@
 @import "../components/card/card.less";
 @import "../components/chip/chipButton.less";
 @import "../components/list/listRow.less";
+@import "../patterns/list/listbox.less";
 @import "../components/section/section.less";
 @import "../components/section/settingsSection.less";
 @import "../components/footer/footer.less";
@@ -59,6 +60,7 @@
 @import "../components/segmented/segmented.less";
 @import "../components/splitAction/splitAction.less";
 @import "../components/wizardNav/wizardNav.less";
+@import "../components/stepTransition/stepTransition.less";
 @import "../components/splitter/splitter.less";
 @import "../components/floatingToolDock/floatingToolDock.less";
 
@@ -115,10 +117,33 @@
 // interface. Keep Tab focus visible and drop the ring for every other modality.
 // The doubled root id outranks per-surface focus rules that predate this policy,
 // so individual components do not need their own activation workarounds.
-:root[data-input-mode="pointer"] .redux-app-root.redux-app-root :not(dialog):focus-visible,
-:root[data-input-mode="keyboard"] .redux-app-root.redux-app-root :not(dialog):focus-visible {
+:root[data-input-mode="pointer"]
+  .redux-app-root.redux-app-root
+  :not(
+    dialog,
+    [data-redux-listbox="true"],
+    [role="tree"],
+    .redux-tree-folder-disclosure,
+    [data-inspector-auto-focus="true"]
+  ):focus-visible,
+:root[data-input-mode="keyboard"]
+  .redux-app-root.redux-app-root
+  :not(
+    dialog,
+    [data-redux-listbox="true"],
+    [role="tree"],
+    .redux-tree-folder-disclosure,
+    [data-inspector-auto-focus="true"]
+  ):focus-visible {
   outline: none;
   box-shadow: none;
+}
+
+// A route-selected Inspector target is programmatically focused before the
+// browser has a keyboard modality to report. Keep its first focus answer
+// visible immediately; later pointer or keyboard focus clears the marker.
+.redux-app-root.redux-app-root [data-inspector-auto-focus="true"]:focus {
+  .focus-ring(-2px);
 }
 
 // Popups portal outside `.redux-app-root`, so the activation rule above cannot reach

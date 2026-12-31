@@ -126,7 +126,7 @@ export default {
   "chrome.performanceHud.download": "下行",
   "chrome.audioVolume.title": "音量控制",
   "chrome.audioVolume.music": "音乐",
-  "chrome.audioVolume.effects": "普遍音效",
+  "chrome.audioVolume.effects": "谱面音效",
   "chrome.audioVolume.external": "背景音效",
 
   "chrome.sidebar.label": "工作区导航",

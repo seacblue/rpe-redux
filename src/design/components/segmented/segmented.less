@@ -128,6 +128,14 @@
     color: var(--placeholder-text);
     cursor: var(--app-cursor-disabled);
   }
+
+  // Segments participate in the same keyboard focus order as every other
+  // design control. Keep the ring inside the cell so a connected control gets
+  // one clear focus answer without drawing over its neighbours.
+  &:focus-visible {
+    z-index: 2;
+    .focus-ring(-2px);
+  }
 }
 
 // The block form: the choices themselves are the row, each taking half of it.

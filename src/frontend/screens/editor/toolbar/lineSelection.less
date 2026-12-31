@@ -137,6 +137,14 @@
   --line-selection-tint-hover: var(--design-fill-selected);
 }
 
+.line-selection-target-switch {
+  flex: 0 0 auto;
+  align-self: center;
+  width: max-content;
+  max-width: calc(100% - var(--space-4));
+  margin: var(--space-2) auto 0;
+}
+
 .line-selection-marquee {
   position: absolute;
   // Above the row fills: the drag edge must stay visible while it crosses
@@ -197,9 +205,50 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-// Rows use the shared `.line-row` geometry and ListRow states. These overrides
-// only reconcile the selector's `aria-pressed` button semantics with the
-// Inspector's current selection palette.
+// The picker is portaled under `body`, outside `.redux-app-root`, so the global
+// line-panel selector cannot provide its row geometry here. Keep the portal's
+// rows identical to the embedded multi-line list instead of inheriting native
+// button centering and padding.
+.line-selection-popover .line-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: calc(30px * var(--ui-scale, 1));
+  margin: 0;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--type-body);
+  text-align: left;
+  cursor: var(--app-cursor-pointer);
+  transition:
+    background-color var(--design-dur-tint) ease,
+    color var(--design-dur-tint) ease;
+}
+
+.line-selection-popover .line-row .line-list-index {
+  width: var(--line-selection-index-width, 3ch);
+  flex: none;
+  color: var(--foreground-muted);
+  font-size: var(--type-body);
+  line-height: var(--line-label);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.line-selection-popover .line-row .line-list-name {
+  flex: 1;
+  .truncate();
+  font-size: var(--type-body);
+  line-height: var(--line-label);
+}
+
+// Rows use the shared ListRow states. These overrides only reconcile the
+// selector's `aria-pressed` button semantics with the Inspector's current
+// selection palette.
 .line-selection-item[aria-pressed="true"] {
   color: var(--foreground);
 }

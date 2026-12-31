@@ -23,8 +23,6 @@ import {
   reorderLineGroup,
 } from "../../../../../core/global/chart/line/lineTreeEdits.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
-import { blockAreaSelectionKey } from "../../../../../core/edit/noise/blockAreaSelection.ts";
-import { createBlockArea } from "../../../../../core/edit/noise/blockAreaEdits.ts";
 import {
   createListSelectionState,
   listSelectionStateAfterClick,
@@ -76,9 +74,8 @@ interface LineTreeProps {
   /** Opens the detail page after a gesture that chooses a line, folder, or multi-edit. */
   onOpenDetail?(): void;
   onCommit(label: string, chart: Chart, index?: number): void;
-  onNotify(message: string, kind?: string): void;
 }
-type LineTreeCreateKind = "line" | "noise" | "group";
+type LineTreeCreateKind = "line" | "group";
 
 export const LineTree = memo(function LineTree({
   session,
@@ -101,7 +98,6 @@ export const LineTree = memo(function LineTree({
   onSelectBlockArea,
   onOpenDetail,
   onCommit,
-  onNotify,
 }: LineTreeProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<number, HTMLElement>());
@@ -365,33 +361,6 @@ export const LineTree = memo(function LineTree({
     onSelectFolder(insertAt - 1);
   };
 
-  /** Creates a batch of native noise areas and selects the final one. */
-  const addNoiseAreas = (amount: number) => {
-    const count = Math.max(MIN_BATCH_COUNT, Math.min(MAX_BATCH_COUNT, Math.trunc(amount)));
-    let last: ReturnType<typeof createBlockArea> | null = null;
-    for (let index = 0; index < count; index += 1) {
-      const result = createBlockArea(session, {
-        label: t("editorPanels.noiseArea.undo.create"),
-        select: false,
-      });
-      if (!result.ok) {
-        if (result.error) {
-          onNotify(result.error, "error");
-        }
-        break;
-      }
-      last = result;
-    }
-    if (!last?.area || last.index === undefined) {
-      return;
-    }
-    if (noiseGroupFolded && onToggleNoiseGroup) {
-      onToggleNoiseGroup();
-    }
-    const createdKey = blockAreaSelectionKey(last.area, last.index);
-    pendingReveal.current = { kind: "noise", key: createdKey };
-    onSelectBlockArea?.(createdKey);
-  };
   /** Validates and commits the pending create prompt, then closes it. */
   const confirmCreate = () => {
     if (!createPrompt) {
@@ -413,20 +382,18 @@ export const LineTree = memo(function LineTree({
       );
       return;
     }
-    if (prompt.kind === "line") {
-      addLines(prompt.group, amount);
-    } else {
-      addNoiseAreas(amount);
-    }
+    addLines(prompt.group, amount);
     setCreatePrompt(null);
   };
-  /** Opens the shared count prompt or creates the one implicit group. */
-  const requestCreate = (kind: LineTreeCreateKind, anchor: HTMLElement) => {
+  /** Opens the line count prompt or creates one new group. */
+  const requestCreate = (kind: LineTreeCreateKind, anchor?: HTMLElement) => {
     if (kind === "group") {
       addGroups(1);
       return;
     }
-    setCreatePrompt({ kind, group: activeGroup, anchor, value: "1" });
+    if (anchor) {
+      setCreatePrompt({ kind, group: activeGroup, anchor, value: "1" });
+    }
   };
   const noiseSelected = selectedBlockAreaKey !== null;
   const multiEditLabel =
@@ -477,6 +444,8 @@ export const LineTree = memo(function LineTree({
 
   return (
     <>
+      {/* The page scope enters the whole tree before native Tab reaches its
+          folder disclosure and individual line rows. */}
       <div
         ref={listRef}
         className="line-tree"
@@ -491,6 +460,7 @@ export const LineTree = memo(function LineTree({
         role="tree"
         aria-label={t("editorPanels.linePanel.title")}
         aria-multiselectable="true"
+        tabIndex={0}
         onPointerDown={(event) => {
           const target = event.target;
           if (!(target instanceof HTMLElement)) {
@@ -611,10 +581,12 @@ export const LineTree = memo(function LineTree({
         )}
       </div>
       <LineTreeFooter
-        canAddNoise={Boolean(onSelectBlockArea)}
         multiEditLabel={multiEditLabel}
         onEditSelection={() => onOpenDetail?.()}
-        onCreate={requestCreate}
+        addLabel={t("editorPanels.linePanel.addLine")}
+        onAdd={(anchor) => requestCreate("line", anchor)}
+        groupLabel={showGroups ? t("editorPanels.linePanel.addGroup") : undefined}
+        onAddGroup={showGroups ? () => requestCreate("group") : undefined}
       />
       <LineTreeMarqueeBox box={marquee} />
       <LineTreeCreatePrompt

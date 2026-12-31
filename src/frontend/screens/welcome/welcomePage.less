@@ -103,8 +103,8 @@
 .redux-welcome-columns {
   // The detail card keeps one fixed width on the right instead of growing with
   // the window, while the project receives the remaining space on the left.
-  // The viewport guard is inert above the stacking breakpoint: 40vw only drops
-  // below 380px beneath 950px, where the page already stacks.
+  // The viewport guard narrows the detail column on small windows without
+  // changing the two-column layout.
   --welcome-detail-width: min(380px, 40vw);
   // The selected sleeve and the no-selection prompt share this floor. A square
   // cover plus the metadata/action body keeps the right column from collapsing
@@ -460,31 +460,5 @@
     // The tighter gap narrows the page, not the detail column.
     grid-template-columns: minmax(0, 1fr) var(--welcome-detail-width);
     gap: clamp(18px, 2.4vw, 32px);
-  }
-}
-
-// Below the supported minimum width the page stacks: the selected chart keeps
-// its content height and the project takes the remaining height. The columns
-// become a flex stack so the project always starts below the card instead of
-// overlapping it when the page is shorter than both.
-@media (max-width: 999px) {
-  .redux-welcome-columns {
-    display: flex;
-    flex-direction: column;
-    gap: clamp(16px, 2.4vh, 28px);
-  }
-
-  .redux-welcome-side {
-    flex: none;
-    width: var(--welcome-detail-width);
-    max-width: 100%;
-    padding-bottom: calc(
-      var(--space-7) + var(--welcome-floating-button-height) + var(--welcome-floating-button-bottom)
-    );
-  }
-
-  .redux-app-root .redux-home-page .redux-welcome-project {
-    flex: 1 1 auto;
-    min-height: clamp(260px, 36vh, 380px);
   }
 }

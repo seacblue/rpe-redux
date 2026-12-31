@@ -394,11 +394,24 @@ export function CurveEventsOverlay() {
         return;
       }
       const position = previewTarget
-        ? samplePreviewMarker(previewTarget, draftState.tEasing, progress)
+        ? samplePreviewMarker(
+            previewTarget,
+            draftState.tEasing,
+            progress,
+            drawing ? Number(draftState.pathTStart) : 0,
+            drawing ? Number(draftState.pathTEnd) : 1,
+          )
         : null;
       drawCurvePreviewMarker(element, { view: viewFor(element), position });
     },
-    [draftState.tEasing, previewTarget, viewFor],
+    [
+      draftState.pathTEnd,
+      draftState.pathTStart,
+      draftState.tEasing,
+      drawing,
+      previewTarget,
+      viewFor,
+    ],
   );
 
   useLayoutEffect(() => {

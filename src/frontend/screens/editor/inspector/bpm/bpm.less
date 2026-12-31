@@ -19,6 +19,9 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  // Keep the first control's focus ring inside the scrollport. Without this
+  // inset, the first field starts on the clipping edge and loses its top edge.
+  padding-block-start: var(--space-2);
 }
 
 .bpm-detect {
@@ -172,25 +175,6 @@
   width: 112px;
   height: 136px;
   overflow: visible;
-}
-
-.bpm-metronome-toggle {
-  flex: none;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-
-  &:hover,
-  &:focus-visible {
-    background: transparent;
-  }
-
-  .bpm-metronome-stage {
-    cursor: var(--app-cursor-pointer);
-  }
 }
 
 .bpm-metronome-layer {

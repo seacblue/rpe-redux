@@ -99,7 +99,7 @@ export function TimingPageLayout() {
                 aria-label={t("editorPanels.inspector.metronome.title")}
               >
                 {chart && chart.BPMList.length > 0 && runtime ? (
-                  <Metronome chart={chart} enabled interactive />
+                  <Metronome chart={chart} enabled />
                 ) : (
                   <span className="global-timing-metronome-empty">
                     {t("chrome.inspector.timing.empty")}

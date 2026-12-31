@@ -69,6 +69,12 @@
     color: inherit;
   }
 
+  // Keep the disclosure's keyboard answer inside the row. The folder can sit
+  // on the edge of a clipped tree, so an outward ring would be cut off.
+  .redux-app-root &:focus-visible {
+    .focus-ring(-2px);
+  }
+
   .redux-icon {
     transition: transform var(--design-dur-disclosure) var(--design-ease-spring);
   }

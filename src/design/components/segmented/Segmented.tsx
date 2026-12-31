@@ -33,7 +33,7 @@ export interface SegmentedProps<T extends string> {
   onChange(value: T): void;
   disabled?: boolean;
   className?: string;
-  /** Selected-state treatment; underline adds a short shared accent marker. */
+  /** Selected-state treatment; underline adds the shared short accent marker (the default). */
   selectionIndicator?: "thumb" | "underline";
   /** Handle to the control root, for callers that measure or mark the whole row. */
   containerRef?: Ref<HTMLDivElement>;
@@ -48,7 +48,7 @@ export function Segmented<T extends string>({
   onChange,
   disabled = false,
   className = "",
-  selectionIndicator = "thumb",
+  selectionIndicator = "underline",
   containerRef,
 }: SegmentedProps<T>) {
   const optionsRef = useRef<HTMLDivElement>(null);

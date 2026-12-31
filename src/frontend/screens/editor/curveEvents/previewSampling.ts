@@ -6,7 +6,7 @@
  * generation's t-easing and interpolates one point. The last point is also
  * memoized by component, easing, and progress so repeated renders are free.
  */
-import { easedPathProgress } from "./generation.ts";
+import { easedPathProgressInRange } from "./generation.ts";
 import {
   createCurveArcTable,
   sampleCurveArcPoint,
@@ -35,6 +35,8 @@ let samples = 0;
 let last: {
   component: CurvePathComponent;
   tEasing: number;
+  tStart: number;
+  tEnd: number;
   progress: number;
   point: CurvePathPoint;
 } | null = null;
@@ -62,9 +64,18 @@ export function samplePreviewMarker(
   component: CurvePathComponent,
   tEasing: number,
   progress: number,
+  tStart = 0,
+  tEnd = 1,
 ): CurvePathPoint | null {
-  const eased = easedPathProgress(progress, tEasing);
-  if (last && last.component === component && last.tEasing === tEasing && last.progress === eased) {
+  const eased = easedPathProgressInRange(progress, tEasing, tStart, tEnd);
+  if (
+    last &&
+    last.component === component &&
+    last.tEasing === tEasing &&
+    last.tStart === tStart &&
+    last.tEnd === tEnd &&
+    last.progress === eased
+  ) {
     pointHits += 1;
     return last.point;
   }
@@ -76,7 +87,7 @@ export function samplePreviewMarker(
   if (!point) {
     return null;
   }
-  last = { component, tEasing, progress: eased, point };
+  last = { component, tEasing, tStart, tEnd, progress: eased, point };
   samples += 1;
   return point;
 }

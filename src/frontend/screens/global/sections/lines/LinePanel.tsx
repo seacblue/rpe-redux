@@ -53,13 +53,11 @@ import {
   resolveBlockAreaIndex,
 } from "../../../../../core/edit/noise/blockAreaSelection.ts";
 import { NoiseAreaInspector } from "./NoiseAreaInspector.tsx";
-import { NoiseAreaSection } from "./NoiseAreaSection.tsx";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
-import type { MediaElement } from "../../../../../core/global/chart/media/mediaElement.ts";
 import type { MediaElementPatch } from "../../../../../core/edit/media/mediaElementEdits.ts";
 import { MediaElementInspector } from "./MediaElementInspector.tsx";
-import { MediaElementSection } from "./MediaElementSection.tsx";
 import { LinePanelElementLayout } from "./LinePanelElementLayout.tsx";
+import { MediaElementTreeFace, NoiseElementTreeFace } from "./LinePanelElementFaces.tsx";
 
 /** The two mutually exclusive faces of the line inspector. */
 export type LineInspectorView = "lines" | "properties";
@@ -80,6 +78,7 @@ export interface LinePanelProps {
   /** Renames one folder; false reports a rejected name so the field can roll back. */
   onRenameGroup(group: number, name: string): boolean;
   onAddTexture(): Promise<string[]>;
+  onCreateNoiseArea(): void;
   onCreateMediaElement(): void;
   onUpdateMediaElement(id: ChartObjectId, patch: MediaElementPatch): void;
   notify(message: string, kind?: string): void;
@@ -162,6 +161,8 @@ export function LinePanelView({
   onSetTexture,
   onRenameGroup,
   onAddTexture,
+  onCreateNoiseArea,
+  onCreateMediaElement,
   onUpdateMediaElement,
   snapshotRevision,
   notify,
@@ -686,36 +687,27 @@ export function LinePanelView({
       onSelectBlockArea={onSelectBlockArea}
       onOpenDetail={openDetail}
       onCommit={onCommit}
-      onNotify={notify}
     />
   );
   const noiseTreeFace = (
-    <div className="line-element-tree line-element-tree--noise">
-      <NoiseAreaSection
-        chart={chart}
-        selectedBlockAreaKey={activeBlockAreaKey}
-        folded={noiseGroupFolded}
-        onToggleFold={onToggleNoiseGroup ?? (() => {})}
-        onSelectArea={(areaKey) => {
-          onSelectBlockArea?.(areaKey);
-          onLineViewChange("properties");
-        }}
-      />
-    </div>
+    <NoiseElementTreeFace
+      chart={chart}
+      selectedBlockAreaKey={activeBlockAreaKey}
+      folded={noiseGroupFolded}
+      onToggleFold={onToggleNoiseGroup ?? (() => {})}
+      onSelectBlockArea={onSelectBlockArea}
+      onShowProperties={() => onLineViewChange("properties")}
+      onCreateNoiseArea={onCreateNoiseArea}
+    />
   );
   const mediaTreeFace = (
-    <div className="line-element-tree line-element-tree--media">
-      <MediaElementSection
-        chart={chart}
-        selectedId={selectedMediaElementId}
-        onSelect={(element: MediaElement) => {
-          if (element.id) {
-            onSelectMediaElement(element.id);
-            onLineViewChange("properties");
-          }
-        }}
-      />
-    </div>
+    <MediaElementTreeFace
+      chart={chart}
+      selectedMediaElementId={selectedMediaElementId}
+      onSelectMediaElement={onSelectMediaElement}
+      onShowProperties={() => onLineViewChange("properties")}
+      onCreateMediaElement={onCreateMediaElement}
+    />
   );
   const propertyFace =
     elementKind === "mediaElements" ? (

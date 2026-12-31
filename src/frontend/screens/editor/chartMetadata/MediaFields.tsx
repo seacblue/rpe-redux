@@ -2,13 +2,12 @@
  * Resource cards for the metadata page.
  *
  * The background and audio resources read as two distinct files, not one large
- * waveform preview: each card names the selected file and owns one picker. Both
- * cards share the same footer structure, so the file name and its picker sit in
- * the same place regardless of whether the card also shows a preview.
+ * waveform preview: each card names the selected file and exposes one full-row
+ * picker. The background preview is decorative so keyboard focus lands on the
+ * same row that mouse and keyboard users use to choose the file.
  */
 import { useEffect, useMemo } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
-import { IconButton } from "../../../../design/components/button/IconButton.tsx";
 import { AsyncImage } from "../../../../design/components/image/AsyncImage.tsx";
 import { Icon } from "../../../../design/components/icon/Icon.tsx";
 import { Spinner } from "../../../../design/components/spinner/Spinner.tsx";
@@ -81,15 +80,7 @@ export function MediaFields({
           dropTarget === "background" ? t("editorPanels.metadata.drop.background") : undefined
         }
       >
-        <Button
-          variant="plain"
-          className="metadata-resource-image"
-          aria-label={t("editorPanels.metadata.selectBackground")}
-          aria-busy={busy === "background"}
-          aria-invalid={Boolean(errors?.background)}
-          disabled={disabled || busy === "background"}
-          onClick={() => onPick("background")}
-        >
+        <div className="metadata-resource-image" aria-hidden="true">
           <AsyncImage
             src={backgroundUrl}
             fallback={
@@ -101,9 +92,17 @@ export function MediaFields({
               <Spinner label={t("editorPanels.metadata.selectBackground")} />
             </span>
           )}
-        </Button>
-        <div className="metadata-resource-footer">
-          <div className="metadata-resource-copy">
+        </div>
+        <Button
+          variant="plain"
+          className="metadata-resource-row"
+          aria-label={t("editorPanels.metadata.selectBackground")}
+          aria-busy={busy === "background"}
+          aria-invalid={Boolean(errors?.background)}
+          disabled={disabled || anyBusy}
+          onClick={() => onPick("background")}
+        >
+          <span className="metadata-resource-copy">
             <span className="metadata-resource-label">{t("editorPanels.metadata.background")}</span>
             <strong className={backgroundName ? "" : "is-empty"}>
               {backgroundName || fallbackLabel(t("editorPanels.metadata.notSelected"))}
@@ -113,17 +112,9 @@ export function MediaFields({
                 {errors.background}
               </small>
             )}
-          </div>
-          <IconButton
-            icon="open"
-            size={18}
-            label={t("editorPanels.metadata.selectBackground")}
-            tooltip={false}
-            className="metadata-resource-pick"
-            disabled={disabled || anyBusy}
-            onClick={() => onPick("background")}
-          />
-        </div>
+          </span>
+          <Icon name="open" size={18} aria-hidden="true" />
+        </Button>
       </section>
 
       <section
@@ -133,8 +124,16 @@ export function MediaFields({
         data-drop-active={dropTarget === "song" ? "true" : undefined}
         data-drop-label={dropTarget === "song" ? t("editorPanels.metadata.drop.audio") : undefined}
       >
-        <div className="metadata-resource-footer">
-          <div className="metadata-resource-copy">
+        <Button
+          variant="plain"
+          className="metadata-resource-row"
+          aria-label={t("editorPanels.metadata.selectAudio")}
+          aria-busy={busy === "song"}
+          aria-invalid={Boolean(errors?.song)}
+          disabled={disabled || anyBusy}
+          onClick={() => onPick("song")}
+        >
+          <span className="metadata-resource-copy">
             <span className="metadata-resource-label">{t("editorPanels.metadata.audioTrack")}</span>
             <strong className={songName ? "" : "is-empty"}>
               {songName || fallbackLabel(t("editorPanels.metadata.notSelected"))}
@@ -144,17 +143,9 @@ export function MediaFields({
                 {errors.song}
               </small>
             )}
-          </div>
-          <IconButton
-            icon="open"
-            size={18}
-            label={t("editorPanels.metadata.selectAudio")}
-            tooltip={false}
-            className="metadata-resource-pick"
-            disabled={disabled || anyBusy}
-            onClick={() => onPick("song")}
-          />
-        </div>
+          </span>
+          <Icon name="open" size={18} aria-hidden="true" />
+        </Button>
       </section>
     </div>
   );

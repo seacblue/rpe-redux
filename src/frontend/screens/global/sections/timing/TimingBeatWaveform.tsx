@@ -1,5 +1,5 @@
 /** Shows the current beat with three previous and four following audio beats. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import {
   shapeWaveform,
@@ -52,6 +52,53 @@ interface BeatSlotModel {
 
 const BEAT_EPSILON = 1e-7;
 const SUBDIVISION_LINE_INSET = 5;
+
+/** Read the live chart beat without letting a transient runtime failure break the panel. */
+function readTimingBeat(runtime: ReturnType<typeof useEditorRuntime>): number {
+  if (!runtime) {
+    return Number.NaN;
+  }
+  try {
+    return runtime.providers.session.tempo.get().beat(runtime.providers.playback.chartSeconds());
+  } catch {
+    return Number.NaN;
+  }
+}
+
+/** Map one chart beat into the visible row and fractional playhead position. */
+function timingPlayheadForBeat(
+  currentBeat: number,
+  count: BeatCount,
+  slotCount: number,
+): TimingPlayhead | null {
+  if (!Number.isFinite(currentBeat) || slotCount <= 0) {
+    return null;
+  }
+  const leadBeats = count === 8 ? 3 : 0;
+  const firstBeat = Math.max(0, Math.floor(currentBeat) - leadBeats);
+  const playheadOffset = currentBeat - firstBeat;
+  const playheadSlot = Math.floor(playheadOffset);
+  return playheadOffset >= 0 && playheadSlot < slotCount
+    ? { slotIndex: playheadSlot, fraction: playheadOffset - playheadSlot }
+    : null;
+}
+
+/** Move the SVG playhead directly on each display frame without rerendering the waveform. */
+function updateTimingPlayhead(
+  line: SVGLineElement | null,
+  currentBeat: number,
+  count: BeatCount,
+): void {
+  const playhead = timingPlayheadForBeat(currentBeat, count, count);
+  if (!line || !playhead) {
+    return;
+  }
+  const x = LABEL_WIDTH + 12 + (VIEWBOX_WIDTH - LABEL_WIDTH - 24) * playhead.fraction;
+  line.setAttribute("x1", String(x));
+  line.setAttribute("x2", String(x));
+  line.setAttribute("y1", String(playhead.slotIndex * ROW_HEIGHT + 1));
+  line.setAttribute("y2", String((playhead.slotIndex + 1) * ROW_HEIGHT - 1));
+}
 
 /** Clamp a sample to the normalized waveform domain. */
 function normalizedSample(value: number, curve: number): number {
@@ -172,12 +219,13 @@ function beatSlots(
   chart: Chart | null,
   runtime: ReturnType<typeof useEditorRuntime>,
   count: BeatCount,
+  hasAudio: boolean,
+  currentBeat: number,
 ): BeatSlotModel {
-  if (!chart || !runtime || chart.BPMList.length === 0) {
+  if (!hasAudio || !chart || !runtime || chart.BPMList.length === 0) {
     return { slots: [], subdivisionLines: [], playhead: null, currentBpm: 0, hasTempo: false };
   }
   const tempo = runtime.providers.session.tempo.get();
-  const currentBeat = tempo.beat(runtime.providers.playback.chartSeconds());
   const leadBeats = count === 8 ? 3 : 0;
   const firstBeat = Math.max(0, Math.floor(currentBeat) - leadBeats);
   const offset = runtime.audioOffsetSeconds();
@@ -196,12 +244,7 @@ function beatSlots(
       endSeconds: endChartSeconds + offset,
     });
   }
-  const playheadOffset = currentBeat - firstBeat;
-  const playheadSlot = Math.floor(playheadOffset);
-  const playhead =
-    Number.isFinite(currentBeat) && playheadOffset >= 0 && playheadSlot < slots.length
-      ? { slotIndex: playheadSlot, fraction: playheadOffset - playheadSlot }
-      : null;
+  const playhead = timingPlayheadForBeat(currentBeat, count, slots.length);
   let currentBpm = chart.BPMList[0]?.bpm ?? 0;
   for (const entry of chart.BPMList) {
     if (beatValue(entry.startTime) <= currentBeat + 1e-7) {
@@ -229,45 +272,62 @@ export function TimingBeatWaveform({
 }) {
   const runtime = useEditorRuntime();
   const [beatCount, setBeatCount] = useState<BeatCount>(8);
-  const [analysis, setAnalysis] = useState<AudioAnalysisData | null>(
-    () => runtime?.providers.timeline.audioAnalysis.data ?? null,
-  );
-  const [, setClockTick] = useState(0);
-  const analysisState = runtime?.providers.timeline.audioAnalysis.state ?? "empty";
+  const playheadLine = useRef<SVGLineElement>(null);
+  const [, setAnalysisRevision] = useState(0);
+  const [clockBeat, setClockBeat] = useState(() => readTimingBeat(runtime));
+  const audioAnalysis = runtime?.providers.timeline.audioAnalysis;
+  const analysis = audioAnalysis?.data ?? null;
+  const hasAudio = Boolean(audioAnalysis?.source != null || analysis);
+  const analysisState = audioAnalysis?.state ?? "empty";
 
   useEffect(() => {
-    const controller = runtime?.providers.timeline.audioAnalysis;
-    if (!controller) {
+    if (!runtime || !audioAnalysis) {
       return undefined;
     }
     let disposed = false;
-    // Start unsynchronised so a document replacement that already cleared the
-    // controller cannot leave the previous document's local waveform visible.
-    let previous: AudioAnalysisData | null | undefined;
+    let frame = 0;
+    let previousAnalysis: AudioAnalysisData | null = audioAnalysis.data;
+    let previousSource = audioAnalysis.source;
+    let previousState = audioAnalysis.state;
+    let previousBeatFloor = Math.floor(readTimingBeat(runtime));
     const poll = () => {
       if (disposed) {
         return;
       }
-      if (controller.data !== previous) {
-        previous = controller.data;
-        setAnalysis(controller.data);
+      if (
+        audioAnalysis.data !== previousAnalysis ||
+        audioAnalysis.source !== previousSource ||
+        audioAnalysis.state !== previousState
+      ) {
+        previousAnalysis = audioAnalysis.data;
+        previousSource = audioAnalysis.source;
+        previousState = audioAnalysis.state;
+        setAnalysisRevision((value) => value + 1);
       }
-      if (!controller.data) {
-        if (controller.source != null) {
-          void controller.ensureData().catch(() => undefined);
+      if (!audioAnalysis.data && audioAnalysis.source != null) {
+        if (!audioAnalysis.pending) {
+          void audioAnalysis.ensureData().catch(() => undefined);
         }
       }
-      setClockTick((value) => value + 1);
+      const beat = readTimingBeat(runtime);
+      updateTimingPlayhead(playheadLine.current, beat, beatCount);
+      if (Number.isFinite(beat)) {
+        const beatFloor = Math.floor(beat);
+        if (beatFloor !== previousBeatFloor) {
+          previousBeatFloor = beatFloor;
+          setClockBeat(beat);
+        }
+      }
+      frame = window.requestAnimationFrame(poll);
     };
-    poll();
-    const timer = window.setInterval(poll, 120);
+    frame = window.requestAnimationFrame(poll);
     return () => {
       disposed = true;
-      window.clearInterval(timer);
+      window.cancelAnimationFrame(frame);
     };
-  }, [runtime, revision]);
+  }, [audioAnalysis, beatCount, revision, runtime]);
 
-  const model = beatSlots(chart, runtime, beatCount);
+  const model = beatSlots(chart, runtime, beatCount, hasAudio, clockBeat);
   const pathData = useMemo(() => {
     if (!analysis) {
       return [];
@@ -283,7 +343,7 @@ export function TimingBeatWaveform({
         slot.index * ROW_HEIGHT + ROW_HEIGHT / 2,
       ),
     }));
-  }, [analysis, beatCount, model.slots]);
+  }, [analysis, model.slots]);
 
   return (
     <section className="timing-beat-waveform" aria-label={t("editorPanels.timingAlignment.title")}>
@@ -325,20 +385,23 @@ export function TimingBeatWaveform({
       )}
       <div className="timing-beat-waveform-stage">
         <div className="timing-beat-waveform-labels" aria-hidden="true">
-          {Array.from({ length: beatCount }, (_, index) => {
-            const slot = model.slots[index];
-            const isCurrent = model.playhead?.slotIndex === index;
-            return (
-              <span
-                key={index}
-                className={
-                  isCurrent ? "timing-beat-waveform-label is-current" : "timing-beat-waveform-label"
-                }
-              >
-                {slot?.startBeat ?? ""}
-              </span>
-            );
-          })}
+          {model.hasTempo &&
+            Array.from({ length: beatCount }, (_, index) => {
+              const slot = model.slots[index];
+              const isCurrent = model.playhead?.slotIndex === index;
+              return (
+                <span
+                  key={index}
+                  className={
+                    isCurrent
+                      ? "timing-beat-waveform-label is-current"
+                      : "timing-beat-waveform-label"
+                  }
+                >
+                  {slot?.startBeat ?? ""}
+                </span>
+              );
+            })}
         </div>
         <svg
           viewBox={`0 0 ${VIEWBOX_WIDTH} ${beatCount * ROW_HEIGHT}`}
@@ -365,6 +428,7 @@ export function TimingBeatWaveform({
           })}
           {model.playhead && (
             <line
+              ref={playheadLine}
               className="timing-beat-waveform-playhead"
               x1={LABEL_WIDTH + 12 + (VIEWBOX_WIDTH - LABEL_WIDTH - 24) * model.playhead.fraction}
               x2={LABEL_WIDTH + 12 + (VIEWBOX_WIDTH - LABEL_WIDTH - 24) * model.playhead.fraction}

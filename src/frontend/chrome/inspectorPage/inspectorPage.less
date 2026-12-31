@@ -33,6 +33,13 @@
   padding: var(--space-4) var(--inspector-gutter) var(--design-floating-gap);
 }
 
+// Pages are the first-level keyboard targets. Enter/Space opens the page into
+// its controls, while the inset ring keeps the focus answer inside the frame.
+.inspector-page[data-inspector-focus-scope="true"]:focus-visible,
+.inspector-page-split-face[data-inspector-focus-scope="true"]:focus-visible {
+  .focus-ring(-2px);
+}
+
 // Pinned footer below the scroll region. The content layer keeps the horizontal
 // gutter; the footer content stays aligned with the page body.
 .inspector-page-footer {

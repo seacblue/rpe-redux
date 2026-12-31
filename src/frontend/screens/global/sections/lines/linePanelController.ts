@@ -10,6 +10,7 @@ import {
   sanitizeLineGroupName,
 } from "../../../../../core/global/chart/line/lineTreeEdits.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
+import { createBlockArea } from "../../../../../core/edit/noise/blockAreaEdits.ts";
 import {
   createMediaElement,
   updateMediaElement,
@@ -335,6 +336,16 @@ export class LinePanel {
     }
   }
 
+  /** Add one native noise area and select it in the chart-element panel. */
+  createNoiseArea(): void {
+    const result = createBlockArea(this.getSession(), {
+      label: t("editorPanels.noiseArea.undo.create"),
+    });
+    if (!result.ok) {
+      this.notify(result.error ?? t("editorPanels.noiseArea.add"), "error");
+    }
+  }
+
   /** Commit one inspector patch while preserving the other transform axis. */
   updateMediaElement(id: ChartObjectId, patch: MediaElementPatch): void {
     const result = updateMediaElement(this.getSession(), id, patch, {
@@ -397,6 +408,7 @@ export class LinePanel {
         onRenameGroup: (group, name) => this.renameGroup(group, name),
         onAddTexture: this.onAddTexture,
         onCreateMediaElement: () => this.createMediaElement(),
+        onCreateNoiseArea: () => this.createNoiseArea(),
         onUpdateMediaElement: (id, patch) => this.updateMediaElement(id, patch),
         notify: this.notify,
       },
