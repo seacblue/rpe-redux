@@ -13,6 +13,7 @@
  */
 import { defineValue } from "../../state/values.ts";
 import type { LineSelectionToken } from "./lineSelectionTokens.ts";
+import type { ChartObjectId } from "../../global/chart/identity.ts";
 import {
   NOISE_TIMELINE_TRACKS,
   type MultiLineMode,
@@ -247,6 +248,26 @@ export const editorNoiseOptions = defineValue<readonly EditorNoiseOption[]>({
 /** Optional `#` noise-area index filter; an empty filter falls back to the active selection. */
 export const editorMultiLineNoiseIndices = defineValue<readonly number[]>({
   id: "editor.multiLineNoiseIndices",
+  initial: [],
+});
+
+/** Label-ready view of one placed media element for the toolbar selector. */
+export interface EditorMediaElementOption {
+  readonly id: ChartObjectId;
+  readonly index: number;
+  readonly label: string;
+  readonly name: string;
+}
+
+/** Placed media elements published for the toolbar selector. */
+export const editorMediaElementOptions = defineValue<readonly EditorMediaElementOption[]>({
+  id: "editor.mediaElementOptions",
+  initial: [],
+});
+
+/** The placed media elements selected through the toolbar selector. */
+export const editorMediaElementSelection = defineValue<readonly ChartObjectId[]>({
+  id: "editor.mediaElementSelection",
   initial: [],
 });
 

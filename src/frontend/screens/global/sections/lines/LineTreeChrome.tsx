@@ -18,6 +18,8 @@ interface LineTreeFooterProps {
   /** Visible, section-specific create action. */
   addLabel: string;
   onAdd(anchor: HTMLElement): void;
+  /** Disable creation while the matching optional editing capability is off. */
+  addDisabled?: boolean;
   /** Optional second action for the judge-line group model. */
   groupLabel?: string;
   onAddGroup?(): void;
@@ -29,6 +31,7 @@ export function LineTreeFooter({
   onEditSelection,
   addLabel,
   onAdd,
+  addDisabled = false,
   groupLabel,
   onAddGroup,
 }: LineTreeFooterProps) {
@@ -46,6 +49,7 @@ export function LineTreeFooter({
           type="button"
           variant={multiEdit ? "outlined" : "solid"}
           aria-label={addLabel}
+          disabled={addDisabled}
           onClick={(event) => onAdd(event.currentTarget)}
         >
           <Icon name="plus" size={14} />

@@ -9,9 +9,8 @@
  * reports through `onApplyField`; the panel holds no chart of its own, so the
  * displayed line always comes from the session. A Ctrl/Shift selection switches
  * the form into batch mode: only the shared, safe properties are shown, mixed
- * values stay blank, and editing one field applies that field to every selected
- * line. When the detail page describes a folder, it edits only the folder name;
- * native noise areas are edited in their separate top-level section.
+ * values stay blank, and editing one field applies it to every selected line.
+ * Folders edit only their name; native noise areas stay in their separate section.
  */
 import { useCallback, useId, useRef } from "react";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
@@ -103,7 +102,9 @@ export interface LinePanelViewProps extends LinePanelProps {
   onSelectBlockArea?(areaKey: string): void;
   lineView: LineInspectorView;
   onLineViewChange(view: LineInspectorView): void;
+  onMediaBack(): void;
   elementKind: ChartElementKind;
+  mediaElementsAvailable: boolean;
   onElementKindChange(kind: ChartElementKind): void;
   selectedMediaElementId: ChartObjectId | null;
   onSelectMediaElement(id: ChartObjectId): void;
@@ -153,6 +154,7 @@ export function LinePanelView({
   onSelectBlockArea,
   lineView,
   onLineViewChange,
+  onMediaBack,
   treeLayout,
   onSelectLine,
   onCommit,
@@ -167,6 +169,7 @@ export function LinePanelView({
   snapshotRevision,
   notify,
   elementKind,
+  mediaElementsAvailable,
   onElementKindChange,
   selectedMediaElementId,
   onSelectMediaElement,
@@ -191,6 +194,7 @@ export function LinePanelView({
   const lineExtendedEnabled = useEditingFeature("lineExtended");
   const lineBpmFactorEnabled = useEditingFeature("lineBpmFactor");
   const lineAnchorEnabled = useEditingFeature("lineAnchor");
+  const mediaElementsEnabled = useEditingFeature("mediaElements");
   // Line groups are part of the standard line model and stay visible.
   const showGroups = true;
   const selectedLine = session.line;
@@ -707,6 +711,7 @@ export function LinePanelView({
       onSelectMediaElement={onSelectMediaElement}
       onShowProperties={() => onLineViewChange("properties")}
       onCreateMediaElement={onCreateMediaElement}
+      canCreate={mediaElementsEnabled}
     />
   );
   const propertyFace =
@@ -772,7 +777,10 @@ export function LinePanelView({
     );
   const detailFace = (
     <div className="line-panel-detail">
-      <LinePanelDetailHeader title={detailTitle} onBack={() => onLineViewChange("lines")} />
+      <LinePanelDetailHeader
+        title={detailTitle}
+        onBack={elementKind === "mediaElements" ? onMediaBack : () => onLineViewChange("lines")}
+      />
       {propertyFace}
     </div>
   );
@@ -781,6 +789,7 @@ export function LinePanelView({
       formRef={formRef}
       lineView={lineView}
       elementKind={elementKind}
+      mediaElementsAvailable={mediaElementsAvailable}
       onElementKindChange={onElementKindChange}
       treeFace={treeFace}
       noiseTreeFace={noiseTreeFace}

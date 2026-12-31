@@ -5,6 +5,7 @@
  */
 import { lineDisplayLabel, lineDisplayName, lineGroupLabels } from "../../lineLabels.ts";
 import { lineGroupIndex } from "../../../../../../core/global/chart/line/lineGroups.ts";
+import { mediaElementAssetName } from "../../../../../../core/global/chart/media/mediaElement.ts";
 import {
   editorLine,
   editorLineFolderGroup,
@@ -16,7 +17,10 @@ import {
   editorLineTokens,
   editorParentLine,
   editorMultiLineEnabled,
+  editorMediaElementOptions,
+  editorMediaElementSelection,
   editorOffset,
+  type EditorMediaElementOption,
   type EditorLineOption,
 } from "../../../../../../core/edit/state/publishedValues.ts";
 import { setEditorHistorySnapshot } from "../../../../../../core/edit/session/history.ts";
@@ -27,6 +31,7 @@ let labelsSession: EditorSession | null = null;
 let labelsRevision = -1;
 let labels: string[] = [];
 let lineOptions: readonly EditorLineOption[] = [];
+let mediaElementOptions: readonly EditorMediaElementOption[] = [];
 let selectionKey = "";
 
 /** Writes line labels, history flags, and line navigation into their shared cells. */
@@ -55,6 +60,23 @@ export function publishEditorSessionSnapshots(session: EditorSession, totalLines
       group: groupNames[lineGroupIndex(line)] ?? "",
     }));
     editorLineOptions.set(lineOptions);
+    const mediaElements = session.chart.mediaElementList ?? [];
+    mediaElementOptions = mediaElements.flatMap((element, index) => {
+      if (!element.id) {
+        return [];
+      }
+      const resource = mediaElementAssetName(element) ?? "";
+      const name = String(element.Name ?? "").trim() || resource || `$${index}`;
+      return [{ id: element.id, index, label: name, name }];
+    });
+    editorMediaElementOptions.set(mediaElementOptions);
+    const mediaSelection = editorMediaElementSelection.get();
+    const validMediaSelection = mediaSelection.filter((id) =>
+      mediaElementOptions.some((option) => option.id === id),
+    );
+    if (validMediaSelection.length !== mediaSelection.length) {
+      editorMediaElementSelection.set(validMediaSelection);
+    }
     // Empty folders have no line option to carry their name, so the selector
     // reads the folder list separately and still shows a newly added group.
     editorLineGroups.set(groupNames);

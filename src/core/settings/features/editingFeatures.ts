@@ -6,8 +6,8 @@
  * new work; data already present in a chart stays visible and editable.
  *
  * Rows are grouped by the object they belong to, not by where the control lives:
- * note properties, event properties, then judge-line properties. Line groups are
- * part of the standard line model and have no switch of their own.
+ * note properties, event properties, judge-line properties, then media elements.
+ * Line groups are part of the standard line model and have no switch of their own.
  */
 import { declarePersistedValue, settingsRegistry } from "../settings.ts";
 import type { SettingDefinition, SettingsNavigation } from "../types.ts";
@@ -155,6 +155,13 @@ const EditingFeaturesSchema: SettingDefinition[] = [
     "settings.field.editing-line-anchor-enabled.label",
     undefined,
     "settings.keywords.editing-line-anchor-enabled",
+  ),
+  editingFeatureToggle(
+    "mediaElements",
+    "settings.group.editingMediaFeatures",
+    "settings.field.editing-media-elements-enabled.label",
+    undefined,
+    "settings.keywords.editing-media-elements-enabled",
   ),
 ];
 

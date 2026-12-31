@@ -63,6 +63,7 @@ interface MediaElementTreeFaceProps {
   onSelectMediaElement(id: ChartObjectId): void;
   onShowProperties(): void;
   onCreateMediaElement(): void;
+  canCreate: boolean;
 }
 
 /** Render the placed-media list and its direct create action. */
@@ -72,6 +73,7 @@ export function MediaElementTreeFace({
   onSelectMediaElement,
   onShowProperties,
   onCreateMediaElement,
+  canCreate,
 }: MediaElementTreeFaceProps): React.JSX.Element {
   return (
     <div className="line-element-tree line-element-tree--media">
@@ -87,7 +89,11 @@ export function MediaElementTreeFace({
           }}
         />
       </div>
-      <LineTreeFooter addLabel={t("editorPanels.mediaElement.add")} onAdd={onCreateMediaElement} />
+      <LineTreeFooter
+        addLabel={t("editorPanels.mediaElement.add")}
+        addDisabled={!canCreate}
+        onAdd={onCreateMediaElement}
+      />
     </div>
   );
 }

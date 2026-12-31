@@ -19,6 +19,7 @@ export interface LinePanelElementLayoutProps {
   readonly formRef: RefObject<HTMLFormElement | null>;
   readonly lineView: LineInspectorView;
   readonly elementKind: ChartElementKind;
+  readonly mediaElementsAvailable: boolean;
   readonly onElementKindChange: (kind: ChartElementKind) => void;
   readonly treeFace: ReactNode;
   readonly noiseTreeFace: ReactNode;
@@ -31,6 +32,7 @@ export function LinePanelElementLayout({
   formRef,
   lineView,
   elementKind,
+  mediaElementsAvailable,
   onElementKindChange,
   treeFace,
   noiseTreeFace,
@@ -49,13 +51,17 @@ export function LinePanelElementLayout({
         label: t("editorPanels.linePanel.elementKind.noiseAreas"),
         ariaLabel: t("editorPanels.linePanel.elementKind.noiseAreas"),
       },
-      {
-        value: "mediaElements",
-        label: t("editorPanels.linePanel.elementKind.mediaElements"),
-        ariaLabel: t("editorPanels.linePanel.elementKind.mediaElements"),
-      },
+      ...(mediaElementsAvailable
+        ? [
+            {
+              value: "mediaElements" as const,
+              label: t("editorPanels.linePanel.elementKind.mediaElements"),
+              ariaLabel: t("editorPanels.linePanel.elementKind.mediaElements"),
+            },
+          ]
+        : []),
     ],
-    [],
+    [mediaElementsAvailable],
   );
 
   return (

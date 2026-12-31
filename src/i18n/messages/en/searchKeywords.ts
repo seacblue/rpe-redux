@@ -123,6 +123,7 @@ export default {
   "settings.keywords.editing-line-anchor-enabled": "anchor line anchor pivot",
   "settings.keywords.editing-line-bpmfactor-enabled":
     "bpm multiplier hold hit effect rate bpm factor line effect rate",
+  "settings.keywords.editing-media-elements-enabled": "media elements placed media stage images",
   // Search synonyms: these only feed shortcut search and never render.
   "shortcuts.keywords.timelineZoomIn":
     "zoom in timeline scale timeline stretch timeline magnify enlarge timeline zoom timeline zoom in",

@@ -287,6 +287,35 @@ function operations(value: unknown): readonly unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+/** Gate every native media-element operation behind the media editing switch. */
+function checkMediaElementOperations(
+  raw: unknown,
+  allowed: Readonly<Record<EditingFeature, boolean>>,
+  allowChartDeletion: boolean,
+  issues: TransactionIssue[],
+): void {
+  if (!isRecord(raw)) {
+    return;
+  }
+  for (const index of operations(raw.insert).keys()) {
+    if (!allowed.mediaElements) {
+      issues.push(restricted(`mediaElements.insert[${index}]`));
+    }
+  }
+  for (const index of operations(raw.update).keys()) {
+    if (!allowed.mediaElements) {
+      issues.push(restricted(`mediaElements.update[${index}]`));
+    }
+  }
+  for (const index of operations(raw.delete).keys()) {
+    if (!allowed.mediaElements) {
+      issues.push(restricted(`mediaElements.delete[${index}]`));
+    } else if (!allowChartDeletion) {
+      issues.push(chartDeletionRestricted(`mediaElements.delete[${index}]`));
+    }
+  }
+}
+
 /** Stable issue for a policy check that cannot read the current chart. */
 function policyUnavailable(path?: string): TransactionIssue {
   return Object.freeze({
@@ -667,6 +696,8 @@ export function aiTransactionIssues(
       }
     }
   }
+
+  checkMediaElementOperations(request.mediaElements, allowed, allowLineDeletion, issues);
 
   if (isRecord(request.events)) {
     if (operations(request.events.delete).length > 0 && !allowLineDeletion) {
