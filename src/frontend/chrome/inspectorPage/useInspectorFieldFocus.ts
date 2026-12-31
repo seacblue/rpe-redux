@@ -15,7 +15,6 @@ import {
 
 const INSPECTOR_FOCUS_TARGET_SELECTOR =
   "button, input, select, textarea, a[href], [contenteditable='true'], [tabindex]";
-const INSPECTOR_LIST_SURFACE_SELECTOR = "[data-redux-listbox='true'], [role='tree']";
 const INSPECTOR_AUTO_FOCUS_ATTRIBUTE = "data-inspector-auto-focus";
 const INSPECTOR_AUTO_FOCUS_SELECTOR = `[${INSPECTOR_AUTO_FOCUS_ATTRIBUTE}="true"]`;
 const NON_FOCUSABLE_INPUT_TYPES = new Set(["hidden"]);
@@ -78,12 +77,6 @@ export function readInspectorFocusTargets(root: HTMLElement): HTMLElement[] {
 
 /** Resolve the first real control route activation should enter. */
 function readInspectorEntryTarget(root: HTMLElement): HTMLElement | null {
-  const listSurface = Array.from(
-    root.querySelectorAll<HTMLElement>(INSPECTOR_LIST_SURFACE_SELECTOR),
-  ).find((element) => !isUnavailableFocusTarget(element) && !isLocalKeyboardSurface(element));
-  if (listSurface) {
-    return listSurface;
-  }
   return readInspectorFocusTargets(root)[0] ?? null;
 }
 

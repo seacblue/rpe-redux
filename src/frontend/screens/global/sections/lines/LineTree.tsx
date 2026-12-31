@@ -444,8 +444,8 @@ export const LineTree = memo(function LineTree({
 
   return (
     <>
-      {/* The page scope enters the whole tree before native Tab reaches its
-          folder disclosure and individual line rows. */}
+      {/* The tree itself is the list surface; rows remain available to native
+          traversal after the surface receives focus. */}
       <div
         ref={listRef}
         className="line-tree"

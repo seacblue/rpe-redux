@@ -574,11 +574,11 @@ export function LineSelectionPicker({
               options={[
                 {
                   value: "lines",
-                  label: t("editorPanels.multiLine.judgeLines"),
+                  label: t("editorPanels.multiLine.lines"),
                 },
                 {
                   value: "noise",
-                  label: t("editorPanels.multiLine.noiseFields"),
+                  label: t("editorPanels.multiLine.noise"),
                 },
               ]}
               onChange={(target) => {

@@ -29,8 +29,8 @@
   overflow: hidden;
 }
 
-// The page scope enters the tree as one second-level surface before native Tab
-// reaches the folder disclosure and individual line rows.
+// The tree is a single focusable list surface. Its content height is allowed to
+// shrink to the rows, then caps at the available column height for scrolling.
 .line-tree:focus-visible {
   .focus-ring(-2px);
 }
@@ -93,8 +93,9 @@
 }
 
 .line-panel-list-column .line-tree {
-  flex: 1 1 auto;
-  max-height: none;
+  flex: 0 1 auto;
+  height: fit-content;
+  max-height: 100%;
   min-height: 0;
   margin-right: calc(-1 * var(--inspector-gutter));
   padding: 0 var(--inspector-gutter) 0 0;
