@@ -20,6 +20,8 @@ export interface InspectorPageSplitProps {
   bottomLabel: string;
   /** Optional surface class for pages with a full-bleed detail editor. */
   className?: string;
+  /** Make each face one Tab-level target that Enter can open into. */
+  focusScope?: boolean;
 }
 
 /** A fixed list/properties split for a compact inspector page. */
@@ -29,6 +31,7 @@ export function InspectorPageSplit({
   topLabel,
   bottomLabel,
   className,
+  focusScope = true,
 }: InspectorPageSplitProps) {
   const topRef = useRetainedInspectorScroll<HTMLElement>();
   const bottomRef = useRetainedInspectorScroll<HTMLElement>();
@@ -39,6 +42,8 @@ export function InspectorPageSplit({
         className="inspector-page-split-face inspector-page-split-top"
         aria-label={topLabel}
         role="region"
+        data-inspector-focus-scope={focusScope ? "true" : undefined}
+        tabIndex={focusScope ? 0 : undefined}
       >
         <div className="inspector-page-content">{top}</div>
       </section>
@@ -48,6 +53,8 @@ export function InspectorPageSplit({
         className="inspector-page-split-face inspector-page-split-bottom"
         aria-label={bottomLabel}
         role="region"
+        data-inspector-focus-scope={focusScope ? "true" : undefined}
+        tabIndex={focusScope ? 0 : undefined}
       >
         <div className="inspector-page-content">{bottom}</div>
       </section>

@@ -20,6 +20,7 @@
 .curve-preview-layer {
   position: absolute;
   inset: 0;
+  container-type: inline-size;
   // The free-camera underlay is raised to --z-content-overlay (200); the curve
   // canvas must stay above it so paths and handles remain visible.
   z-index: calc(var(--z-content-overlay) + 1);
@@ -63,18 +64,7 @@
 /* ------------------------------------------------------------ tool rail */
 
 .curve-tool-dock {
-  position: absolute;
   z-index: 3;
-  display: flex;
-  flex-direction: column;
-  width: 96px;
-  padding: 3px 0 var(--space-1);
-  overflow: hidden;
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-panel);
-  background: var(--surface-raised);
-  color: var(--foreground);
-  box-shadow: var(--shadow-overlay);
   pointer-events: auto;
 }
 
@@ -82,37 +72,34 @@
   display: grid;
   flex: none;
   place-items: center;
-  height: 10px;
+  width: 100%;
+  height: var(--control-height-compact);
   cursor: grab;
   touch-action: none;
-}
-
-.curve-tool-grip::before {
-  content: "⠿";
   color: var(--foreground-muted);
-  font-size: var(--type-micro);
-  letter-spacing: -2px;
-  line-height: 1;
 }
 
 .curve-tool-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 0 var(--space-1);
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 0 var(--space-0-5);
 }
 
 .curve-tool-row {
   flex: none;
   gap: var(--space-1-5);
   width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
 }
 
-.curve-tool-divider {
-  width: calc(100% - 8px);
-  height: 1px;
-  margin: 3px auto;
-  background: var(--edge-divider);
+.curve-tool-row .design-floating-tool-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ------------------------------------------------ curve Inspector panel */

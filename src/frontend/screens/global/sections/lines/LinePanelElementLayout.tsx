@@ -42,17 +42,17 @@ export function LinePanelElementLayout({
       {
         value: "judgeLines",
         label: t("editorPanels.linePanel.elementKind.judgeLines"),
-        title: t("editorPanels.linePanel.elementKind.judgeLinesHint"),
+        ariaLabel: t("editorPanels.linePanel.elementKind.judgeLines"),
       },
       {
         value: "noiseAreas",
         label: t("editorPanels.linePanel.elementKind.noiseAreas"),
-        title: t("editorPanels.linePanel.elementKind.noiseAreasHint"),
+        ariaLabel: t("editorPanels.linePanel.elementKind.noiseAreas"),
       },
       {
         value: "mediaElements",
         label: t("editorPanels.linePanel.elementKind.mediaElements"),
-        title: t("editorPanels.linePanel.elementKind.mediaElementsHint"),
+        ariaLabel: t("editorPanels.linePanel.elementKind.mediaElements"),
       },
     ],
     [],

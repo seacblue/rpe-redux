@@ -20,9 +20,9 @@ import {
   easingDirections,
   easingId,
   easingParts,
-  isEasingId,
   rotateEasingDirection,
   rotateEasingFamily,
+  resolveEasingInput,
   stepEasingId,
   type EasingDirection,
   type EasingFamily,
@@ -74,16 +74,16 @@ export function EasingField({ value, onChange, label, disabled = false }: Easing
     setDraft({ source: value, text: String(value) });
   }
   const text = draft.source === value ? draft.text : String(value);
-  const entered = text.trim() === "" ? Number.NaN : Number(text);
-  const valid = isEasingId(entered);
+  const resolved = resolveEasingInput(text, value);
+  const valid = resolved !== null;
   const { family, direction } = easingParts(value);
   const directions = easingDirections(family);
   const directionControl = easingDirectionControlState(directions.length > 0, disabled);
 
   /** The one place the id is written: valid text only, never a clamped value. */
   const commit = (candidate: string) => {
-    const number = candidate.trim() === "" ? Number.NaN : Number(candidate);
-    if (!isEasingId(number)) {
+    const number = resolveEasingInput(candidate, value);
+    if (number === null) {
       // Keep the rejected text so it can be corrected; the value is untouched.
       return;
     }
@@ -134,8 +134,7 @@ export function EasingField({ value, onChange, label, disabled = false }: Easing
     };
 
     const removeIdWheel = listen(id, (step) => {
-      const enteredValue = text.trim() === "" ? Number.NaN : Number(text);
-      const next = stepEasingId(isEasingId(enteredValue) ? enteredValue : value, step);
+      const next = stepEasingId(resolved ?? value, step);
       setDraft({ source: value, text: String(next) });
       if (next !== value) {
         onChange(next);
@@ -158,7 +157,7 @@ export function EasingField({ value, onChange, label, disabled = false }: Easing
       removeFamilyWheel();
       removeDirectionWheel();
     };
-  }, [disabled, direction, directions, family, onChange, setFamily, text, value]);
+  }, [disabled, direction, directions, family, onChange, resolved, setFamily, text, value]);
 
   return (
     <FieldRow
@@ -173,9 +172,10 @@ export function EasingField({ value, onChange, label, disabled = false }: Easing
             ref={idInput}
             id={id}
             className="easing-field-id"
-            type="number"
-            // The easing id is the single keyboard entry point for this
-            // composite field; the selects remain available to pointer users.
+            type="text"
+            inputMode="text"
+            // This is the only keyboard entry point. It accepts either an id or
+            // a name query; the two selects below are derived pointer controls.
             tabIndex={0}
             textAlign="center"
             min={EASING_MIN}

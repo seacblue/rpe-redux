@@ -9,6 +9,7 @@
   flex: 1 0 auto;
   flex-direction: column;
   gap: var(--space-3);
+  min-height: 0;
 }
 
 .redux-ai-switch.redux-segmented {
@@ -28,28 +29,10 @@
   text-align: center;
 }
 
-.redux-ai-switch .redux-segmented-option::after {
-  position: absolute;
-  right: 34%;
-  bottom: 0;
-  left: 34%;
-  height: 2px;
-  border-radius: var(--radius-control);
-  background: var(--accent);
-  content: "";
-  opacity: 0;
-  transform: scaleX(0.35);
-  transition:
-    opacity var(--design-dur-tint) ease,
-    transform var(--design-dur-overlay) var(--design-ease-settle);
-}
-
-.redux-ai-switch .redux-segmented-option.is-selected::after {
-  opacity: 1;
-  transform: scaleX(0.5);
-}
-
 .redux-ai-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
   animation: redux-ai-view-enter var(--design-dur-overlay) var(--design-ease-enter) both;
@@ -68,7 +51,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .redux-ai-switch .redux-segmented-option::after,
   .redux-ai-view {
     animation: none;
     transition: none;
@@ -86,6 +68,7 @@
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
+  min-height: 0;
 }
 
 .redux-ai-history {
@@ -378,6 +361,7 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+  min-height: 0;
 }
 
 .redux-ai-calls-head {

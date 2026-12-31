@@ -18,7 +18,7 @@ If an existing primitive cannot express a new pattern, extend that primitive and
 - New user-visible strings go through `src/i18n/` with English and Chinese keys.
 - Every new shared pattern needs a component test or source contract test, and the design README or this contract must be updated when its public API changes.
 - Bottom-docked surfaces read their vertical spacing from `--design-floating-gap` (surface-to-next-region gap) and `--design-footer-inset` (footer-to-outer-edge inset). Feature sheets do not copy or redefine those gaps.
-- `Segmented` keeps its measured selected thumb by default; use its semantic `selectionIndicator="underline"` variant for a selected mode that also needs a short accent marker on the capsule's lower edge.
+- `Segmented` uses the measured selected thumb plus the shared short accent marker on the capsule's lower edge by default. Its selected option is the first keyboard target, and the primitive owns the visible focus ring; do not recreate either treatment in a feature sheet. Pass `selectionIndicator="thumb"` only for a deliberate legacy capsule without the marker.
 
 `npm run check:style` enforces the raw-button, raw-dialog, raw-details, and raw-pattern-class rules above. Passing the gate is the minimum, not a reason to keep a local visual workaround.
 
@@ -79,6 +79,8 @@ If an existing primitive cannot express a new pattern, extend that primitive and
 3. Split pages use `InspectorPageSplit` with `top`, `bottom`, `topLabel`, and `bottomLabel`. The upper face is the list, the lower face is the selected object's properties. The 42/58 split is fixed; do not add a draggable seam.
 4. Compose sections with `Section` / `SectionHeading`, controls with `FieldRows` / `FieldRow`, full or inline empty states with `EmptyState`, and pane-level hints with `InspectorEmpty`. Use `TreeFolder` / `ListRow` for trees and lists instead of local row shells.
 5. The Inspector gutter and field-row geometry belong to `inspectorPage.less` and `inspectorDesign.less`. A feature sheet may choose a layout prop but must not redeclare row padding, gap, min-height, or margin.
+
+Inspector pages use two keyboard levels. `InspectorPage` and each face of `InspectorPageSplit` are first-level targets (`tabIndex=0` with the shared blue focus ring). The Inspector field-focus hook keeps their descendants out of the outer Tab loop. Press Enter or Space on a page target to focus its first usable control; after that, native form Tab order and a listbox's roving Arrow/Home/End and Enter/Space behavior remain in charge. A listbox exposes the shared `data-redux-listbox="true"` marker and receives the same focus ring. Empty Inspector navigation opts out with `focusScope={false}` so its navigation buttons remain direct Tab targets. Complex tree pages may expose a focusable `role="tree"` as that first inner surface, making the whole list visible before native Tab proceeds to its disclosure buttons and rows.
 
 ```tsx
 <InspectorPage

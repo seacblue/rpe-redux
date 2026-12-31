@@ -64,6 +64,12 @@ export function isShortcutBlockingSurface(target: ShortcutTarget | null | undefi
   if (target?.closest?.('dialog[open],[role="dialog"]')) {
     return true;
   }
+  // Inspector controls own their local field order, including the Tab route
+  // between form fields and resource rows. Keep editor shortcuts from claiming
+  // those keys before the Inspector boundary can handle them.
+  if (target?.closest?.(".inspector")) {
+    return true;
+  }
   if (target?.closest?.("[data-owns-shortcut-keys]")) {
     return true;
   }

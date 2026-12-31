@@ -74,16 +74,41 @@ export function easedPathProgress(progress: number, tEasing: number): number {
   return Math.min(1, Math.max(0, easing(amount, type)));
 }
 
+/** Return whether a path parameter range is finite, ordered, and normalized. */
+export function isValidPathTRange(tStart: number, tEnd: number): boolean {
+  return (
+    Number.isFinite(tStart) && Number.isFinite(tEnd) && tStart >= 0 && tStart < tEnd && tEnd <= 1
+  );
+}
+
+/** Map eased transport progress into a normalized sub-range of the authored path. */
+export function easedPathProgressInRange(
+  progress: number,
+  tEasing: number,
+  tStart = 0,
+  tEnd = 1,
+): number {
+  if (!isValidPathTRange(tStart, tEnd)) {
+    return easedPathProgress(progress, tEasing);
+  }
+  return tStart + (tEnd - tStart) * easedPathProgress(progress, tEasing);
+}
+
 /**
  * Compute normalized path positions for `count` evenly spaced beat intervals.
  *
  * Overshooting easings clamp to the endpoints so every sampled point remains
  * on the authored curve.
  */
-export function easedSampleProgresses(count: number, tEasing: number): number[] {
+export function easedSampleProgresses(
+  count: number,
+  tEasing: number,
+  tStart = 0,
+  tEnd = 1,
+): number[] {
   const intervals = Number.isInteger(count) && count > 0 ? count : 1;
   return Array.from({ length: intervals + 1 }, (unused, index) =>
-    easedPathProgress(index / intervals, tEasing),
+    easedPathProgressInRange(index / intervals, tEasing, tStart, tEnd),
   );
 }
 

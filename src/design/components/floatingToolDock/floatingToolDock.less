@@ -1,4 +1,4 @@
-// Shared frame geometry and text-only cells for Inspector tool docks.
+// Shared frame geometry and compact cells for Inspector tool docks.
 //
 // The dock is a sibling of the Inspector footer, never a child of its flex row.
 // That keeps its width, height, and bottom offset identical across single and
@@ -32,6 +32,29 @@
   }
 }
 
+// Floating feature docks opt into the same frame while owning their layer-local
+// position. Existing sticky docks keep the default horizontal layout above.
+.design-floating-tool-dock[data-placement="floating"] {
+  position: absolute;
+  bottom: auto;
+  width: min(10rem, calc(100% - (2 * var(--space-2))));
+  max-width: calc(100% - (2 * var(--space-2)));
+  margin: 0;
+  padding: var(--space-1);
+  overflow: hidden;
+}
+
+.design-floating-tool-dock[data-axis="y"] {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.design-floating-tool-dock[data-axis="y"] .design-floating-tool-button {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
 .design-floating-tool-dock .design-floating-tool-button {
   flex: 1 1 0;
   width: auto;
@@ -51,6 +74,25 @@
   justify-content: center;
   min-width: 0;
   white-space: nowrap;
+}
+
+// Overlay docks collapse to their glyphs when the host stage becomes narrow.
+// Keeping this variant here lets the primitive win the cascade over feature CSS.
+@container (max-width: 560px) {
+  .design-floating-tool-dock[data-placement="floating"] {
+    width: calc(var(--control-height-compact) + (2 * var(--space-2)));
+    min-width: calc(var(--control-height-compact) + (2 * var(--space-2)));
+  }
+
+  .design-floating-tool-dock[data-placement="floating"] .design-floating-tool-button {
+    justify-content: center;
+    min-width: var(--control-height-compact);
+    padding-inline: 0;
+  }
+
+  .design-floating-tool-dock[data-placement="floating"] .design-floating-tool-label {
+    display: none;
+  }
 }
 
 .design-floating-tool-dock > .redux-divider-y {

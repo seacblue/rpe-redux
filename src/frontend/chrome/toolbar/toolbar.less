@@ -22,7 +22,9 @@
   --chrome-progress-inset: var(--space-2);
   --chrome-progress-column: calc(var(--chrome-progress-width) + 2 * var(--chrome-progress-inset));
   --tool-gap: var(--theme-toolbar-gap, var(--space-1));
-  --toolbar-leading-space: var(--space-3);
+  // The scrolling rail's leading inset is one inter-control gap, so the first
+  // cell sits on the same rhythm as the rest of the row.
+  --toolbar-leading-space: var(--tool-gap);
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--chrome-progress-column);
@@ -32,16 +34,11 @@
   min-width: 0;
   height: var(--layout-toolbar-height);
   min-height: var(--layout-toolbar-height);
-  // Horizontal inset belongs to the individual controls, not the scroll frame.
-  // The top toolbar keeps a leading inset inside its content box while the row
-  // still owns horizontal scrolling and the right edge stays flush with transport.
+  // Horizontal inset belongs to the controls and the scrolling rail, never the
+  // frame: the row owns horizontal scrolling and both edges stay flush.
   padding: var(--space-1-5) 0;
   background: var(--panel-header);
   border-bottom: 1px solid var(--edge-divider);
-}
-
-.redux-toolbar[data-surface-variant="top"] {
-  padding-inline-start: var(--space-3);
 }
 
 // The seam that resizes the transport card. The primitive is absolutely positioned,
@@ -222,6 +219,9 @@
   flex: 0 0 var(--toolbar-leading-space);
   width: var(--toolbar-leading-space);
   min-width: var(--toolbar-leading-space);
+  // The row gap also falls between this spacer and the first control; cancel
+  // it so the resting inset before the first control equals the leading space.
+  margin-inline-end: calc(var(--tool-gap) * -1);
   height: 1px;
   pointer-events: none;
 }

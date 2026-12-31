@@ -49,6 +49,12 @@ const FAMILY_IDS: Record<Exclude<EasingFamily, "Linear">, FamilyIds> = {
   Bounce: { out: 26, in: 27, inOut: 28 },
 };
 
+const DIRECTION_ALIASES: Record<EasingDirection, readonly string[]> = {
+  In: ["in", "i"],
+  Out: ["out", "o"],
+  InOut: ["inout", "io"],
+};
+
 /** The easing id range the chart format defines. */
 export const EASING_MIN = 1;
 /** Highest valid easing id. */
@@ -82,6 +88,115 @@ export function easingParts(value: number): {
     }
   }
   return { family: "Linear", direction: "Out" };
+}
+
+interface EasingOption {
+  id: number;
+  family: EasingFamily;
+  direction: EasingDirection;
+}
+
+/** The chart's stable matching order; ties deliberately resolve to the first id. */
+const EASING_OPTIONS: readonly EasingOption[] = Array.from(
+  { length: EASING_MAX - EASING_MIN + 1 },
+  (_, index) => {
+    const id = EASING_MIN + index;
+    return { id, ...easingParts(id) };
+  },
+);
+
+/** Remove separators so `out expo`, `out-expo`, and `outexpo` share one query. */
+function normalizeEasingInput(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** Whether a normalized query describes one option or a prefix of its family. */
+function matchesEasingOption(query: string, option: EasingOption): boolean {
+  const family = option.family.toLowerCase();
+  if (family.startsWith(query)) {
+    return true;
+  }
+  return DIRECTION_ALIASES[option.direction].some((alias) => {
+    if (query.startsWith(alias)) {
+      return family.startsWith(query.slice(alias.length));
+    }
+    if (query.endsWith(alias)) {
+      return family.startsWith(query.slice(0, -alias.length));
+    }
+    return false;
+  });
+}
+
+/** Resolve one exact direction alias, or return `null` for a family/mixed query. */
+function directionForQuery(query: string): EasingDirection | null {
+  for (const direction of Object.keys(DIRECTION_ALIASES) as EasingDirection[]) {
+    if (DIRECTION_ALIASES[direction].includes(query)) {
+      return direction;
+    }
+  }
+  return null;
+}
+
+/** Resolve a family prefix using the chart's visible family order. */
+function familyForQuery(query: string): EasingFamily | null {
+  return EASING_FAMILIES.find((family) => family.toLowerCase().startsWith(query)) ?? null;
+}
+
+/**
+ * Update only the component named by a single-part query.
+ *
+ * Direction-only input keeps the current family; family-only input keeps the
+ * current direction when that pair exists. Unsupported pairs fall back to the
+ * family's first available direction, matching the family select's behavior.
+ */
+function resolveIncrementalEasingInput(query: string, current: number): number | null {
+  if (!isEasingId(current)) {
+    return null;
+  }
+  const currentParts = easingParts(current);
+  const direction = directionForQuery(query);
+  if (direction !== null) {
+    return easingId(currentParts.family, direction);
+  }
+  const family = familyForQuery(query);
+  if (family === null) {
+    return null;
+  }
+  if (family === "Linear") {
+    return easingId(family, "Out");
+  }
+  const directions = easingDirections(family);
+  const nextDirection = directions.includes(currentParts.direction)
+    ? currentParts.direction
+    : directions[0];
+  return nextDirection ? easingId(family, nextDirection) : null;
+}
+
+/**
+ * Resolve a numeric id or easing name, keeping the chart's id order as the
+ * tie-breaker. A single direction or family prefix updates only that component
+ * when `current` is provided, preserving the other component where possible.
+ */
+export function resolveEasingInput(value: string, current?: number): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const numeric = Number(trimmed);
+  if (isEasingId(numeric)) {
+    return numeric;
+  }
+  const query = normalizeEasingInput(trimmed);
+  if (!query) {
+    return null;
+  }
+  if (current !== undefined) {
+    const incremental = resolveIncrementalEasingInput(query, current);
+    if (incremental !== null) {
+      return incremental;
+    }
+  }
+  return EASING_OPTIONS.find((option) => matchesEasingOption(query, option))?.id ?? null;
 }
 
 /** The id for a family/direction pair, or `null` when that pair does not exist. */

@@ -95,10 +95,13 @@
   box-shadow: var(--shadow-overlay);
   transform: translateX(-50%);
   pointer-events: auto;
+  box-sizing: border-box;
+  max-width: calc(100% - (2 * var(--space-2)));
 }
 
 .free-camera-field {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: var(--space-1);
   color: var(--foreground-muted);
@@ -107,9 +110,12 @@
 }
 
 .free-camera-field > .redux-input {
-  width: 7ch;
-  min-width: 7ch;
-  min-height: var(--control-height);
+  flex: 0 1 6ch;
+  width: 6ch;
+  min-width: 0;
+  max-width: 6ch;
+  height: var(--control-height-compact);
+  min-height: var(--control-height-compact);
   padding-inline: var(--space-1);
   font-variant-numeric: tabular-nums;
 }
@@ -124,7 +130,8 @@
   }
 
   .free-camera-field > .redux-input {
+    flex-basis: 5ch;
     width: 5ch;
-    min-width: 5ch;
+    max-width: 5ch;
   }
 }

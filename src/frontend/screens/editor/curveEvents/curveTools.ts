@@ -20,7 +20,7 @@ export const CURVE_CREATION_TOOLS = [
 /** Editing tools, in dock order. `label` is an i18n message key. */
 export const CURVE_EDIT_TOOLS = [
   { id: "select", icon: "select", label: "editorPanels.curvePreview.tool.select" },
-  { id: "connect", icon: "external", label: "editorPanels.curvePreview.tool.connect" },
+  { id: "connect", icon: "magnet", label: "editorPanels.curvePreview.tool.connect" },
   { id: "subdivide", icon: "subdivide", label: "editorPanels.curvePreview.tool.subdivide" },
 ] as const satisfies readonly {
   id: CurveTool;

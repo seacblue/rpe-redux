@@ -173,19 +173,10 @@ function metronomeLabel(bpm: number): string {
 
 /**
  * A real metronome: the pendulum follows the playback beat and the click is
- * generated only while audio is playing. The interactive view toggles the
- * shared editor transport instead of creating a second clock.
+ * generated only while audio is playing. It is a readout of the shared editor
+ * transport, never a control for starting or stopping it.
  */
-export function Metronome({
-  chart,
-  enabled,
-  interactive = false,
-}: {
-  chart: Chart;
-  enabled: boolean;
-  /** Makes the pendulum surface toggle the shared editor transport. */
-  interactive?: boolean;
-}) {
+export function Metronome({ chart, enabled }: { chart: Chart; enabled: boolean }) {
   const { t } = useTranslation();
   const runtime = useEditorRuntime();
   const pendulum = useRef<HTMLDivElement>(null);
@@ -195,7 +186,6 @@ export function Metronome({
   const bpmEntries = chart.BPMList;
   const entries = useMemo(() => sortedMetronomeEntries(bpmEntries), [bpmEntries]);
   const [bpm, setBpm] = useState(chart.BPMList[0]?.bpm ?? 120);
-  const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
     if (!enabled) {
@@ -249,7 +239,6 @@ export function Metronome({
         return;
       }
       const playing = playback.playback.audio.playing;
-      setPlaying((previous) => (previous === playing ? previous : playing));
       const beat = (() => {
         try {
           // The source is stable, but its TempoMap is swapped after a commit.
@@ -295,13 +284,6 @@ export function Metronome({
     };
   }, [enabled, entries, runtime]);
 
-  const togglePlayback = () => {
-    if (!interactive || !runtime) {
-      return;
-    }
-    void runtime.providers.playback.togglePlayback();
-  };
-
   const stage = (
     <div
       className="bpm-metronome-stage"
@@ -325,24 +307,7 @@ export function Metronome({
 
   return (
     <div className="bpm-metronome">
-      {interactive ? (
-        <Button
-          type="button"
-          variant="plain"
-          className="bpm-metronome-toggle"
-          aria-label={
-            playing
-              ? t("editorPanels.inspector.metronome.pause")
-              : t("editorPanels.inspector.metronome.resume")
-          }
-          aria-pressed={playing}
-          onClick={togglePlayback}
-        >
-          {stage}
-        </Button>
-      ) : (
-        stage
-      )}
+      {stage}
       <div className="bpm-metronome-readout">
         <span>{t("editorPanels.inspector.metronome.hint")}</span>
         <strong>{metronomeLabel(bpm)}</strong>

@@ -20,6 +20,7 @@ import {
 import { Button } from "../../design/components/button/Button.tsx";
 import { IconButton } from "../../design/components/button/IconButton.tsx";
 import { WizardNav } from "../../design/components/wizardNav/WizardNav.tsx";
+import { StepTransition } from "../../design/components/stepTransition/StepTransition.tsx";
 import {
   getModalScrimSnapshot,
   Modal,
@@ -334,7 +335,6 @@ export function OnboardingHost() {
     applyTimelineGridColorPreset(quickGridPreset);
     writeOnboardingRecord({ completed: true, choice: null });
     setPreferenceOpen(false);
-    setPreferenceStep("preferences");
     setTour(null);
     setChoice(null);
   };
@@ -425,13 +425,15 @@ export function OnboardingHost() {
           />
         }
       >
-        {preferenceStep === "preferences" ? (
-          <QuickPreferencesForm value={quickPreferences} onChange={setQuickPreferences} />
-        ) : preferenceStep === "theme" ? (
-          <QuickThemeForm value={quickTheme} onChange={setQuickTheme} />
-        ) : (
-          <QuickGridColorForm value={quickGridPreset} onChange={setQuickGridPreset} />
-        )}
+        <StepTransition stepKey={preferenceStep} index={wizardStepIndex}>
+          {preferenceStep === "preferences" ? (
+            <QuickPreferencesForm value={quickPreferences} onChange={setQuickPreferences} />
+          ) : preferenceStep === "theme" ? (
+            <QuickThemeForm value={quickTheme} onChange={setQuickTheme} />
+          ) : (
+            <QuickGridColorForm value={quickGridPreset} onChange={setQuickGridPreset} />
+          )}
+        </StepTransition>
       </Modal>
       {tour && activeStep && (
         <CoachCard

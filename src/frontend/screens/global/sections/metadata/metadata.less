@@ -74,7 +74,7 @@
   padding: 0;
 }
 
-.redux-app-root button.metadata-resource-image {
+.metadata-resource-image {
   position: relative;
   display: grid;
   place-items: center;
@@ -88,20 +88,6 @@
   background: var(--surface-sunken);
   color: var(--foreground-muted);
   aspect-ratio: 16 / 9;
-  cursor: var(--app-cursor-pointer);
-
-  &:hover:not(:disabled) {
-    color: var(--foreground);
-  }
-
-  &:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
-  }
-
-  &[aria-invalid="true"] {
-    box-shadow: inset 0 0 0 1px var(--danger);
-  }
 
   img {
     position: absolute;
@@ -131,18 +117,47 @@
   background: var(--surface-muted);
 }
 
-.metadata-resource-audio .metadata-resource-footer {
+.metadata-resource-audio .metadata-resource-row {
   border-top: 0;
   background: transparent;
 }
 
-.metadata-resource-footer {
+.redux-app-root .redux-button.metadata-resource-row:has(> .redux-icon) {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-width: 0;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--edge-divider);
+  border-radius: 0;
   background: var(--surface-muted);
+  color: var(--foreground);
+  text-align: start;
+  touch-action: manipulation;
+
+  &:hover:not(:disabled) {
+    background: var(--design-fill-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  &[aria-invalid="true"] {
+    box-shadow: inset 0 0 0 1px var(--danger);
+  }
+
+  &:disabled {
+    cursor: var(--app-cursor-disabled);
+  }
+
+  > .redux-icon {
+    flex: none;
+    --icon-color: currentColor;
+  }
 }
 
 .metadata-resource-copy {
@@ -173,31 +188,6 @@
 .metadata-resource-error {
   color: var(--danger);
   font-size: var(--type-caption);
-}
-
-.redux-app-root button.metadata-resource-pick:has(> .redux-icon) {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  min-width: 34px;
-  min-height: 34px;
-  padding: 0;
-  border: 1px solid var(--edge-divider);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--foreground-muted);
-  cursor: var(--app-cursor-pointer);
-
-  &:hover:not(:disabled) {
-    border-color: var(--edge-emphasis);
-    color: var(--foreground);
-  }
-
-  .redux-icon {
-    --icon-color: currentColor;
-  }
 }
 
 @media (max-width: 1050px) {

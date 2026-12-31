@@ -1,5 +1,5 @@
 /**
- * The quantity prompt for a new line batch or noise-area batch.
+ * The quantity prompt for a new judge-line batch.
  *
  * It is a pure Popconfirm form: the tree owns the draft value and the commit
  * handler, so this file only maps the draft to labels and the input control.
@@ -10,10 +10,10 @@ import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Popconfirm } from "../../../../../design/components/popconfirm/Popconfirm.tsx";
 import { t } from "../../../../../i18n/index.ts";
 
-/** One create action must add at least this many lines, groups, or noise areas. */
+/** One create action must add at least this many judge lines. */
 export const MIN_BATCH_COUNT = 1;
 
-/** One create action may add at most this many lines, groups, or noise areas. */
+/** One create action may add at most this many judge lines. */
 export const MAX_BATCH_COUNT = 100;
 
 /** Whether the open create form lacks a valid batch count. */
@@ -27,8 +27,8 @@ export function createPromptIncomplete(prompt: CreatePrompt | null): boolean {
 
 /** The in-progress quantity dialog: kind, target folder, anchor, and draft value. */
 export interface CreatePrompt {
-  kind: "line" | "noise";
-  /** The folder new lines go into; ignored for noise areas. */
+  kind: "line";
+  /** The folder new lines go into. */
   group: number;
   anchor: HTMLElement;
   value: string;
@@ -60,18 +60,10 @@ export function LineTreeCreatePrompt({
     <Popconfirm
       open={prompt !== null}
       anchor={prompt?.anchor ?? null}
-      title={t(
-        prompt?.kind === "line"
-          ? "editorPanels.linePanel.addLinesTitle"
-          : "editorPanels.linePanel.addNoiseAreasTitle",
-      )}
-      description={
-        prompt?.kind === "line"
-          ? t("editorPanels.linePanel.addLinesDescription", {
-              group: labels[prompt.group] ?? "",
-            })
-          : t("editorPanels.linePanel.addNoiseAreasDescription")
-      }
+      title={t("editorPanels.linePanel.addLinesTitle")}
+      description={t("editorPanels.linePanel.addLinesDescription", {
+        group: labels[prompt?.group ?? 0] ?? "",
+      })}
       confirmLabel={t("common.action.confirm")}
       confirmRef={confirmRef}
       confirmIncomplete={confirmIncomplete}
@@ -80,11 +72,7 @@ export function LineTreeCreatePrompt({
     >
       <FieldRow
         density="compact"
-        label={t(
-          prompt?.kind === "line"
-            ? "editorPanels.linePanel.addLinesCount"
-            : "editorPanels.linePanel.addNoiseAreasCount",
-        )}
+        label={t("editorPanels.linePanel.addLinesCount")}
         control={(id) => (
           <Input
             id={id}

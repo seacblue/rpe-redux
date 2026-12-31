@@ -107,7 +107,10 @@ dialog.redux-keyboard-capture {
   margin: 0;
   // The action row is part of the content, not a separate band: keep the
   // dialog's own surface and rely on spacing instead of a divider.
-  padding: var(--space-4) var(--space-5) var(--space-5);
+  // The footer owns one identical inset on every edge of its own box. When a
+  // scroll region precedes it, that region's bottom padding supplies the gap
+  // above the buttons, so the footer's top inset is dropped below.
+  padding: var(--space-5);
   border-top: 0;
   background: transparent;
 
@@ -127,6 +130,13 @@ dialog.redux-keyboard-capture {
     text-align: center;
     overflow-wrap: anywhere;
   }
+}
+
+// The content region already ends with its own bottom inset. Letting the
+// footer add a top inset again would make the gap above the buttons larger
+// than the gap below them.
+.modal-content + .modal-actions {
+  padding-top: 0;
 }
 
 // A prompt with three short answers keeps them on one decision row. The answers
@@ -200,22 +210,68 @@ dialog[data-redux-modal="true"] {
   inset: 0;
   margin: auto;
   max-height: calc(100vh - 2 * var(--space-6));
-  opacity: 1;
-  transform: translateY(0) scale(1);
+  opacity: 0;
+  transform: translateY(var(--space-2)) scale(0.96);
   // Set by `openModal` from the trigger's centre when one is focused. When
   // there is no meaningful source, the surface breathes from its own heading.
   transform-origin: var(--modal-origin-x, 50%) var(--modal-origin-y, 38%);
   // Keep elevation out of the entrance animation. Opacity and scale also
   // animate the dialog's shadow, which makes the covered background flicker.
-  transition: transform var(--design-dur-enter) var(--design-ease-enter);
+  transition:
+    opacity var(--design-dur-enter) var(--design-ease-enter),
+    transform var(--design-dur-enter) var(--design-ease-enter);
+  &[open] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(var(--space-2)) scale(0.96);
+    }
+  }
   &[data-closing="true"] {
-    transform: translateY(2px);
+    opacity: 0;
+    transform: translateY(var(--space-1)) scale(0.98);
     transition-duration: var(--design-dur-exit);
     transition-timing-function: var(--design-ease-exit);
   }
-  &[open] {
-    @starting-style {
-      transform: translateY(5px);
-    }
+}
+
+// The dialog frame fades and scales as one surface. Its body and footer then
+// lift in behind the heading on separate beats, so a large modal opens as
+// layered zones instead of one flat slab.
+.redux-app-root dialog[data-redux-modal] > :is(.modal-description, .modal-content, .modal-actions) {
+  animation: redux-modal-zone-in var(--design-dur-enter) var(--design-ease-enter) backwards;
+}
+
+.redux-app-root dialog[data-redux-modal] > :is(.modal-description, .modal-content) {
+  animation-delay: calc(var(--design-dur-tint) * 0.25);
+}
+
+.redux-app-root dialog[data-redux-modal] > .modal-actions {
+  animation-delay: calc(var(--design-dur-tint) * 0.5);
+}
+
+@keyframes redux-modal-zone-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .redux-app-root dialog[data-redux-modal],
+  .redux-app-root dialog[data-redux-modal][data-closing="true"] {
+    transition-duration: 1ms;
+  }
+
+  .redux-app-root
+    dialog[data-redux-modal]
+    > :is(.modal-description, .modal-content, .modal-actions) {
+    animation: none;
   }
 }

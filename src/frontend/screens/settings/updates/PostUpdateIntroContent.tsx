@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { Button } from "../../../../design/components/button/Button.tsx";
 import { Icon } from "../../../../design/components/icon/Icon.tsx";
 import { WizardNav } from "../../../../design/components/wizardNav/WizardNav.tsx";
+import { StepTransition } from "../../../../design/components/stepTransition/StepTransition.tsx";
 import {
   activeTheme,
   setActiveTheme,
@@ -115,17 +116,19 @@ export function PostUpdateIntroContent({
     return <div className="redux-post-update" />;
   }
   return (
-    <div className="redux-post-update redux-post-update-slide" data-slide={item.kind}>
-      <div className="redux-post-update-copy">
-        <h3>{t(item.titleKey)}</h3>
-        <p>{t(item.bodyKey)}</p>
+    <StepTransition stepKey={`${index}:${item.kind}`} index={index}>
+      <div className="redux-post-update redux-post-update-slide" data-slide={item.kind}>
+        <div className="redux-post-update-copy">
+          <h3>{t(item.titleKey)}</h3>
+          <p>{t(item.bodyKey)}</p>
+        </div>
+        {item.kind === "theme" ? (
+          <ThemeChoiceCards value={themeChoice} onChange={setActiveTheme} />
+        ) : (
+          <GridColorChoiceCards value={gridChoice} onChange={applyTimelineGridColorPreset} />
+        )}
       </div>
-      {item.kind === "theme" ? (
-        <ThemeChoiceCards value={themeChoice} onChange={setActiveTheme} />
-      ) : (
-        <GridColorChoiceCards value={gridChoice} onChange={applyTimelineGridColorPreset} />
-      )}
-    </div>
+    </StepTransition>
   );
 }
 

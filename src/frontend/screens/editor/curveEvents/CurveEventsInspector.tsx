@@ -49,6 +49,7 @@ import { EquationEditorModal } from "./EquationEditorModal.tsx";
 import {
   generateCurveEvents,
   generateNoiseCurveEvents,
+  isValidPathTRange,
   previewNoiseCurvePlan,
 } from "./generation.ts";
 import {
@@ -135,6 +136,9 @@ export function CurveEventsInspector() {
   const equationInvalid = state.editMode === "equation" && state.equationInvalid;
   const cutDensityValue = Number(state.cutDensity);
   const fitToleranceValue = Number(state.fitPrecision);
+  const pathTStartValue = state.editMode === "draw" ? Number(state.pathTStart) : 0;
+  const pathTEndValue = state.editMode === "draw" ? Number(state.pathTEnd) : 1;
+  const pathTRangeValid = isValidPathTRange(pathTStartValue, pathTEndValue);
   const chart = session?.chart;
   const contentRevision = session?.contentRevision ?? 0;
   const chartSnapshot = useMemo(
@@ -204,7 +208,8 @@ export function CurveEventsInspector() {
       !Number.isInteger(cutDensityValue) ||
       cutDensityValue < 1 ||
       cutDensityValue > 16 ||
-      (state.fitEnabled && (!Number.isFinite(fitToleranceValue) || fitToleranceValue <= 0))
+      (state.fitEnabled && (!Number.isFinite(fitToleranceValue) || fitToleranceValue <= 0)) ||
+      !pathTRangeValid
     ) {
       return null;
     }
@@ -215,6 +220,8 @@ export function CurveEventsInspector() {
       endBeat: state.endBeat,
       cutStepBeats: 1 / (cutDensityValue * division),
       tEasing: state.tEasing,
+      tStart: pathTStartValue,
+      tEnd: pathTEndValue,
       fit: state.fitEnabled,
       fitTolerance: fitToleranceValue,
     });
@@ -231,6 +238,9 @@ export function CurveEventsInspector() {
     state.fitEnabled,
     state.startBeat,
     state.tEasing,
+    pathTRangeValid,
+    pathTEndValue,
+    pathTStartValue,
   ]);
 
   // Read-only diagnostics shown below the range fields; warnings never hide each other.
@@ -297,6 +307,7 @@ export function CurveEventsInspector() {
     cutDensityValue < 1 ||
     cutDensityValue > 16 ||
     (state.fitEnabled && (!Number.isFinite(fitToleranceValue) || fitToleranceValue <= 0)) ||
+    !pathTRangeValid ||
     !activeComponent;
 
   const controlsFor = (...selectors: string[]): HTMLElement[] =>
@@ -375,6 +386,14 @@ export function CurveEventsInspector() {
       );
       return;
     }
+    if (!pathTRangeValid) {
+      reportGenerateIssue(
+        anchor,
+        t("editorPanels.curvePreview.tRangeInvalid"),
+        controlsFor(".curve-path-t-start", ".curve-path-t-end"),
+      );
+      return;
+    }
     const cutDensity = Number(state.cutDensity);
     if (!Number.isInteger(cutDensity) || cutDensity < 1 || cutDensity > 16) {
       reportGenerateIssue(
@@ -414,6 +433,8 @@ export function CurveEventsInspector() {
           endBeat: state.endBeat,
           cutStepBeats: 1 / (cutDensity * division),
           tEasing: state.tEasing,
+          tStart: pathTStartValue,
+          tEnd: pathTEndValue,
           fit: state.fitEnabled,
           fitTolerance,
           label: t("editorPanels.curvePreview.noise.commitGenerate"),
@@ -434,6 +455,8 @@ export function CurveEventsInspector() {
         lineIndex: resolvedTarget.lineIndex,
         cutStepBeats: 1 / (cutDensity * division),
         tEasing: state.tEasing,
+        tStart: pathTStartValue,
+        tEnd: pathTEndValue,
         fit: state.fitEnabled,
         fitTolerance,
         replace: true,
@@ -456,6 +479,7 @@ export function CurveEventsInspector() {
         "curve.cut.invalid": "editorPanels.curvePreview.cutInvalid",
         "curve.cut.tooFine": "editorPanels.curvePreview.cutTooFine",
         "curve.fit.invalid": "editorPanels.curvePreview.fitInvalid",
+        "curve.tRange.invalid": "editorPanels.curvePreview.tRangeInvalid",
         "curve.noise.empty": "editorPanels.curvePreview.authoring.error.noiseMissing",
         "curve.noise.missing": "editorPanels.curvePreview.authoring.error.noiseMissing",
         "curve.noise.tooManyEvents": "editorPanels.curvePreview.authoring.error.noiseTooManyEvents",
@@ -478,9 +502,11 @@ export function CurveEventsInspector() {
             ? controlsFor(".curve-cut-density")
             : message === "curve.fit.invalid"
               ? controlsFor(".curve-fit-precision")
-              : message === "curve.noise.empty" || message === "curve.noise.missing"
-                ? controlsFor(".curve-target")
-                : [];
+              : message === "curve.tRange.invalid"
+                ? controlsFor(".curve-path-t-start", ".curve-path-t-end")
+                : message === "curve.noise.empty" || message === "curve.noise.missing"
+                  ? controlsFor(".curve-target")
+                  : [];
       reportGenerateIssue(anchor, localized, controls);
     }
   };
@@ -583,6 +609,44 @@ export function CurveEventsInspector() {
             <SectionHeading as="strong" className="curve-section-head">
               {t("editorPanels.curvePreview.section.canvas")}
             </SectionHeading>
+            <FieldRow
+              layout="inline"
+              density="compact"
+              label={t("editorPanels.curvePreview.draw.tStart")}
+              control={(id) => (
+                <Input
+                  id={id}
+                  className="curve-path-t-start"
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={state.pathTStart}
+                  aria-invalid={!pathTRangeValid || undefined}
+                  onChange={(event) =>
+                    updateCurvePreview({ pathTStart: event.currentTarget.value })
+                  }
+                />
+              )}
+            />
+            <FieldRow
+              layout="inline"
+              density="compact"
+              label={t("editorPanels.curvePreview.draw.tEnd")}
+              control={(id) => (
+                <Input
+                  id={id}
+                  className="curve-path-t-end"
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={state.pathTEnd}
+                  aria-invalid={!pathTRangeValid || undefined}
+                  onChange={(event) => updateCurvePreview({ pathTEnd: event.currentTarget.value })}
+                />
+              )}
+            />
             <FieldRow
               layout="inline"
               density="compact"

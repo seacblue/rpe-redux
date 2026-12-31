@@ -1,0 +1,7 @@
+// Shared focus feedback for listbox containers. The listbox is the second-level
+// target after an Inspector page is entered, so it needs the same blue ring as
+// every other design-system keyboard surface.
+
+[data-redux-listbox="true"]:focus-visible {
+  .focus-ring(-2px);
+}

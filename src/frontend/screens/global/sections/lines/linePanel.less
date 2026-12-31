@@ -22,14 +22,27 @@
 
 .line-element-tree {
   display: flex;
+  flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
   gap: var(--tree-folder-gap);
+  overflow: hidden;
+}
+
+// The page scope enters the tree as one second-level surface before native Tab
+// reaches the folder disclosure and individual line rows.
+.line-tree:focus-visible {
+  .focus-ring(-2px);
+}
+
+.line-element-tree-list {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-gutter: stable;
 }
 
-.line-element-tree > .line-folder {
+.line-element-tree-list > .line-folder {
   flex: none;
 }
 

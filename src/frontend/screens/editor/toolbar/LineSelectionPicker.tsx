@@ -20,6 +20,7 @@ import {
 import { createPortal } from "react-dom";
 import { IconButton } from "../../../../design/components/button/IconButton.tsx";
 import { ListRow } from "../../../../design/components/list/ListRow.tsx";
+import { Segmented } from "../../../../design/components/segmented/Segmented.tsx";
 import { useAnchoredPopover } from "../../../../design/patterns/useAnchoredPopover.ts";
 import { usePresence } from "../../../../design/patterns/usePresence.ts";
 import { useTranslation } from "../../../../i18n/react.ts";
@@ -73,6 +74,7 @@ import type {
 type RowKeys = ListSelectionModifiers;
 
 type LineGroup = LineGroupEntries<EditorLineOption>;
+type SelectionTarget = "lines" | "noise";
 
 const EMPTY_OPTIONS: readonly EditorLineOption[] = Object.freeze([]);
 const EMPTY_GROUP_NAMES: readonly string[] = Object.freeze([]);
@@ -157,6 +159,7 @@ export function LineSelectionPicker({
     }
     return next;
   }, [currentNoiseIndex, noiseSelection]);
+  const [selectionTarget, setSelectionTarget] = useState<SelectionTarget>("lines");
   const current = Number(
     useSyncExternalStore(
       (listener) => values.byId.subscribe("editor.line", listener),
@@ -259,9 +262,11 @@ export function LineSelectionPicker({
       if (!container) {
         return;
       }
-      const targetIndex = initialScrollIndex.current;
-      const row = targetIndex === null ? null : rowRefs.current.get(targetIndex);
-      const focusTarget = row ?? rowRefs.current.values().next().value;
+      const targetIndex =
+        selectionTarget === "noise" ? currentNoiseIndex : initialScrollIndex.current;
+      const targetRefs = selectionTarget === "noise" ? noiseRowRefs.current : rowRefs.current;
+      const row = targetIndex === null ? null : targetRefs.get(targetIndex);
+      const focusTarget = row ?? targetRefs.values().next().value;
       focusTarget?.focus({ preventScroll: true });
       if (!row) {
         return;
@@ -273,7 +278,7 @@ export function LineSelectionPicker({
       container.scrollTop = Math.max(0, Math.min(maximum, offset - container.clientHeight * 0.3));
     });
     return () => cancelAnimationFrame(frame);
-  }, [open]);
+  }, [currentNoiseIndex, open, selectionTarget]);
 
   /** Commit a selection and make sure the current line is one of its members. */
   const applySelection = (
@@ -562,6 +567,25 @@ export function LineSelectionPicker({
             data-line-selection-popover
             data-closing={presence.closing ? "true" : undefined}
           >
+            <Segmented
+              className="line-selection-target-switch"
+              ariaLabel={t("editorPanels.multiLine.selectionTarget")}
+              value={selectionTarget}
+              options={[
+                {
+                  value: "lines",
+                  label: t("editorPanels.multiLine.judgeLines"),
+                },
+                {
+                  value: "noise",
+                  label: t("editorPanels.multiLine.noiseFields"),
+                },
+              ]}
+              onChange={(target) => {
+                marquee.stop();
+                setSelectionTarget(target);
+              }}
+            />
             <div
               ref={list}
               className="line-selection-list"
@@ -583,7 +607,9 @@ export function LineSelectionPicker({
                     !target.closest("[data-noise-index]") &&
                     !target.closest(".line-folder-header"))
                 ) {
-                  beginMarquee(event, -1);
+                  if (selectionTarget === "lines") {
+                    beginMarquee(event, -1);
+                  }
                 }
               }}
             >
@@ -603,92 +629,97 @@ export function LineSelectionPicker({
                   aria-hidden="true"
                 />
               )}
-              {groups.map((group) => {
-                const activeSet = marqueePreview ?? selectedSet;
-                const picked = group.entries.filter((entry) => activeSet.has(entry.index)).length;
-                const all = group.entries.length > 0 && picked === group.entries.length;
-                const name = group.name || t("chrome.toolbar.lineSelectionDefaultGroup");
-                const folded = collapsed.has(group.name);
-                const groupAction = t(
-                  all
-                    ? "chrome.toolbar.lineSelectionGroupClearAll"
-                    : "chrome.toolbar.lineSelectionGroupSelectAll",
-                  { name },
-                );
-                return (
-                  <LineSelectionFolder
-                    key={group.name || "default"}
-                    name={name}
-                    folded={folded}
-                    all={all}
-                    picked={picked}
-                    groupAction={groupAction}
-                    onToggle={() => toggleGroup(group.name)}
-                    onSelect={() => selectGroup(group)}
-                  >
-                    {!folded &&
-                      group.entries.length > 0 &&
-                      group.entries.map((entry) => {
-                        const previewing = marqueePreview !== null;
-                        const previewed = marqueePreview?.has(entry.index) ?? false;
-                        const committed = selectedSet.has(entry.index);
-                        const touched = marqueeTouched?.has(entry.index) ?? false;
-                        // Only rows whose committed state would change get the
-                        // dashed preview edge. Already-selected rows stay solid
-                        // and untouched rows keep their normal surface.
-                        const changing = previewing && touched && previewed !== committed;
-                        const removing = changing && committed;
-                        return (
-                          <ListRow
-                            as="button"
-                            type="button"
-                            ref={(row) => {
-                              if (row) {
-                                rowRefs.current.set(entry.index, row);
-                              } else {
-                                rowRefs.current.delete(entry.index);
-                              }
-                            }}
-                            selected={previewing ? committed && !changing : committed}
-                            current={entry.index === current}
-                            className={`line-row line-selection-item${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
-                            key={entry.index}
-                            data-line-index={entry.index}
-                            aria-pressed={previewing ? previewed : committed}
-                            aria-current={entry.index === current ? "true" : undefined}
-                            onPointerDown={(event) => beginMarquee(event, entry.index)}
-                            onClick={(event) => {
-                              if (marquee.consumeSuppressedClick()) {
-                                return;
-                              }
-                              pick(entry.index, event);
-                            }}
-                          >
-                            <span className="line-list-index line-selection-index">
-                              {entry.index}
-                            </span>
-                            <span className="line-list-name line-selection-name">{entry.name}</span>
-                          </ListRow>
-                        );
-                      })}
-                  </LineSelectionFolder>
-                );
-              })}
-              <NoiseSelectionFolder
-                items={noiseOptions}
-                folded={collapsed.has(NOISE_FOLDER_FOLD_KEY)}
-                selectedIndices={selectedNoiseSet}
-                currentIndex={currentNoiseIndex}
-                rowHint={t("chrome.toolbar.noiseOpenHint")}
-                rowRefs={noiseRowRefs}
-                marqueePreview={marqueeNoisePreview}
-                marqueeTouched={marqueeNoiseTouched}
-                onRowPointerDown={(event, item) => beginNoiseMarquee(event, item.index)}
-                consumeSuppressedClick={() => marquee.consumeSuppressedClick()}
-                onToggle={() => toggleGroup(NOISE_FOLDER_FOLD_KEY)}
-                onToggleSelectAll={toggleSelectAllNoise}
-                onSelectItem={pickNoise}
-              />
+              {selectionTarget === "lines" &&
+                groups.map((group) => {
+                  const activeSet = marqueePreview ?? selectedSet;
+                  const picked = group.entries.filter((entry) => activeSet.has(entry.index)).length;
+                  const all = group.entries.length > 0 && picked === group.entries.length;
+                  const name = group.name || t("chrome.toolbar.lineSelectionDefaultGroup");
+                  const folded = collapsed.has(group.name);
+                  const groupAction = t(
+                    all
+                      ? "chrome.toolbar.lineSelectionGroupClearAll"
+                      : "chrome.toolbar.lineSelectionGroupSelectAll",
+                    { name },
+                  );
+                  return (
+                    <LineSelectionFolder
+                      key={group.name || "default"}
+                      name={name}
+                      folded={folded}
+                      all={all}
+                      picked={picked}
+                      groupAction={groupAction}
+                      onToggle={() => toggleGroup(group.name)}
+                      onSelect={() => selectGroup(group)}
+                    >
+                      {!folded &&
+                        group.entries.length > 0 &&
+                        group.entries.map((entry) => {
+                          const previewing = marqueePreview !== null;
+                          const previewed = marqueePreview?.has(entry.index) ?? false;
+                          const committed = selectedSet.has(entry.index);
+                          const touched = marqueeTouched?.has(entry.index) ?? false;
+                          // Only rows whose committed state would change get the
+                          // dashed preview edge. Already-selected rows stay solid
+                          // and untouched rows keep their normal surface.
+                          const changing = previewing && touched && previewed !== committed;
+                          const removing = changing && committed;
+                          return (
+                            <ListRow
+                              as="button"
+                              type="button"
+                              ref={(row) => {
+                                if (row) {
+                                  rowRefs.current.set(entry.index, row);
+                                } else {
+                                  rowRefs.current.delete(entry.index);
+                                }
+                              }}
+                              selected={previewing ? committed && !changing : committed}
+                              current={entry.index === current}
+                              className={`line-row line-selection-item${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
+                              key={entry.index}
+                              data-line-index={entry.index}
+                              aria-pressed={previewing ? previewed : committed}
+                              aria-current={entry.index === current ? "true" : undefined}
+                              onPointerDown={(event) => beginMarquee(event, entry.index)}
+                              onClick={(event) => {
+                                if (marquee.consumeSuppressedClick()) {
+                                  return;
+                                }
+                                pick(entry.index, event);
+                              }}
+                            >
+                              <span className="line-list-index line-selection-index">
+                                {entry.index}
+                              </span>
+                              <span className="line-list-name line-selection-name">
+                                {entry.name}
+                              </span>
+                            </ListRow>
+                          );
+                        })}
+                    </LineSelectionFolder>
+                  );
+                })}
+              {selectionTarget === "noise" && (
+                <NoiseSelectionFolder
+                  items={noiseOptions}
+                  folded={collapsed.has(NOISE_FOLDER_FOLD_KEY)}
+                  selectedIndices={selectedNoiseSet}
+                  currentIndex={currentNoiseIndex}
+                  rowHint={t("chrome.toolbar.noiseOpenHint")}
+                  rowRefs={noiseRowRefs}
+                  marqueePreview={marqueeNoisePreview}
+                  marqueeTouched={marqueeNoiseTouched}
+                  onRowPointerDown={(event, item) => beginNoiseMarquee(event, item.index)}
+                  consumeSuppressedClick={() => marquee.consumeSuppressedClick()}
+                  onToggle={() => toggleGroup(NOISE_FOLDER_FOLD_KEY)}
+                  onToggleSelectAll={toggleSelectAllNoise}
+                  onSelectItem={pickNoise}
+                />
+              )}
             </div>
           </div>,
           document.body,

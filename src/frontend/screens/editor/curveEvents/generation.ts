@@ -10,7 +10,9 @@ import type { Chart } from "../../../../core/global/chart/chart.ts";
 import { beatValue, toBeat, type Beat } from "../../../../core/global/chart/timing/beat.ts";
 import {
   easedPathProgress,
+  easedPathProgressInRange,
   easedSampleProgresses,
+  isValidPathTRange,
   MAX_CURVE_CUT_INTERVALS,
   type TrackSpliceMode,
 } from "../../../../core/global/chart/trajectory/curvePathPieces.ts";
@@ -25,7 +27,7 @@ import {
 import type { EditorSession } from "../../../../core/edit/session/session.ts";
 import { sampleComponentAt, type CurvePathComponent } from "./pathModel.ts";
 
-export { easedPathProgress, easedSampleProgresses };
+export { easedPathProgress, easedPathProgressInRange, easedSampleProgresses, isValidPathTRange };
 
 /** Inputs for one judge-line curve generation commit. */
 export interface GenerateOptions {
@@ -38,6 +40,9 @@ export interface GenerateOptions {
   cutStepBeats: number;
   /** Easing applied to the path parameter while events walk the curve. */
   tEasing: number;
+  /** Normalized authored-path sub-range used by draw mode. */
+  tStart?: number;
+  tEnd?: number;
   /** Fit sampled values into eased event pieces when true. */
   fit: boolean;
   /** Allowed value error when fitting. */
@@ -55,6 +60,9 @@ export interface GenerateNoiseOptions {
   readonly cutStepBeats: number;
   /** Easing applied to the path parameter while events walk the curve. */
   readonly tEasing: number;
+  /** Normalized authored-path sub-range used by draw mode. */
+  readonly tStart?: number;
+  readonly tEnd?: number;
   /** Fit sampled values into eased event pieces when true. */
   readonly fit: boolean;
   /** Allowed value error when fitting. */
@@ -77,6 +85,8 @@ function sampleComponentForRange(
   endBeat: Beat | number,
   cutStepBeats: number,
   tEasing: number,
+  tStart = 0,
+  tEnd = 1,
 ) {
   let start: Beat;
   let end: Beat;
@@ -93,11 +103,17 @@ function sampleComponentForRange(
   if (!Number.isFinite(cutStepBeats) || cutStepBeats <= 0) {
     throw new Error("curve.cut.invalid");
   }
+  if (!isValidPathTRange(tStart, tEnd)) {
+    throw new Error("curve.tRange.invalid");
+  }
   const intervals = Math.max(1, Math.ceil(span / cutStepBeats));
   if (intervals > MAX_CURVE_CUT_INTERVALS) {
     throw new Error("curve.cut.tooFine");
   }
-  const points = sampleComponentAt(component, easedSampleProgresses(intervals, tEasing));
+  const points = sampleComponentAt(
+    component,
+    easedSampleProgresses(intervals, tEasing, tStart, tEnd),
+  );
   if (points.length < 2) {
     throw new Error("curve.path.empty");
   }
@@ -124,6 +140,8 @@ export function generateCurveEvents(
     options.endBeat,
     options.cutStepBeats,
     options.tEasing,
+    options.tStart,
+    options.tEnd,
   );
   const result = commitJudgeLineCurveEvents(session, {
     samples: points,
@@ -150,6 +168,8 @@ export function previewNoiseCurvePlan(
       options.endBeat,
       options.cutStepBeats,
       options.tEasing,
+      options.tStart,
+      options.tEnd,
     );
     return planNoiseCurveWrite(chart, {
       targets: options.targets,
@@ -182,6 +202,8 @@ export function generateNoiseCurveEvents(
     options.endBeat,
     options.cutStepBeats,
     options.tEasing,
+    options.tStart,
+    options.tEnd,
   );
   return commitNoiseCurveEvents(session, {
     targets: options.targets,

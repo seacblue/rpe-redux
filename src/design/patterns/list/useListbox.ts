@@ -22,6 +22,7 @@ export interface ListboxController {
   listProps: {
     tabIndex: 0;
     "aria-activedescendant": string | undefined;
+    "data-redux-listbox": "true";
     onKeyDown(event: KeyboardEvent<HTMLElement>): void;
   };
   optionProps(index: number): ListboxOptionProps;
@@ -89,6 +90,7 @@ export function useListbox({
     listProps: {
       tabIndex: 0,
       "aria-activedescendant": count ? `${idPrefix}-${active}` : undefined,
+      "data-redux-listbox": "true",
       onKeyDown,
     },
     optionProps: (index) => ({

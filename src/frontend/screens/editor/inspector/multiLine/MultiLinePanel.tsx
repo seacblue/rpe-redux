@@ -1,5 +1,4 @@
 /** Multi-line pane with an expression field, line list, and timeline window. */
-import { flushSync } from "react-dom";
 import {
   useEffect,
   useMemo,
@@ -16,7 +15,6 @@ import { ListRow } from "../../../../../design/components/list/ListRow.tsx";
 import { Segmented } from "../../../../../design/components/segmented/Segmented.tsx";
 import { SliderField } from "../../../../../design/components/slider/SliderField.tsx";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
-import type { Timeline } from "../../workspace/timeline/surface/timeline.ts";
 import { readTimelineNoteMarqueeColors } from "../../canvas/palette.ts";
 import { formatNoiseAreaLabel } from "../../../../../core/global/chart/noise/blockAreaTracks.ts";
 import { getLanguage, t } from "../../../../../i18n/index.ts";
@@ -27,7 +25,6 @@ import {
 } from "../../../../../core/edit/timeline/timelineCoordinates.ts";
 import { displayValues } from "../../../settings/editorDisplaySettings.ts";
 import { MultiLineEventTracks } from "./MultiLineEventTracks.tsx";
-import { MultiLineNoiseTracks } from "./MultiLineNoiseTracks.tsx";
 import {
   editorLine,
   editorLineGroups,
@@ -82,15 +79,11 @@ import {
   type ListSelectionModifiers,
   type ListSelectionState,
 } from "../../../../../design/patterns/list/listSelection.ts";
-import type { MultiLinePanelState } from "./model.ts";
+export { MultiLinePanel } from "./MultiLinePanelRuntime.ts";
+import type { MultiLineTimeline } from "./MultiLinePanelRuntime.ts";
 const NOISE_FOLDER_FOLD_KEY = "__noise_areas__";
+type MultiLineSelectionTarget = "lines" | "noise";
 
-type MultiLineTimeline = Pick<Timeline, "changed" | "cancelPlacement">;
-interface MultiLinePanelOptions {
-  state: MultiLinePanelState;
-  render?: () => void;
-  timeline?: MultiLineTimeline | null;
-}
 export interface MultiLinePanelProps {
   session: EditorSession;
   timeline: MultiLineTimeline | null;
@@ -142,6 +135,8 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     () => new Set(effectiveNoiseSelection),
     [effectiveNoiseSelection],
   );
+  const selectionTarget: MultiLineSelectionTarget =
+    session.multiLineMode === "noise" ? "noise" : "lines";
   const noiseAnchorRef = useRef<number | null>(null);
   const selectedSet = useMemo(() => {
     const next = new Set(lineSelection);
@@ -216,16 +211,39 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     effectiveNoiseSelection,
     availableNoise,
   );
-  const lineText = formatMultiLineFieldText({
-    lineTokens: authoredTokens,
-    lineIndices: session.multiLineIndices,
-    activeLine: session.lineIndex,
-    groups: selectionGroups,
-    noiseTokens: authoredNoiseTokens,
-    noiseIndices: effectiveNoiseSelection,
-    activeNoiseIndex,
-  });
-  /** Applies a parsed judge-line and/or `#` noise-area expression to the session. */
+  const lineText =
+    selectionTarget === "noise" && effectiveNoiseSelection.length === 0
+      ? ""
+      : formatMultiLineFieldText({
+          lineTokens: selectionTarget === "lines" ? authoredTokens : [],
+          lineIndices: selectionTarget === "lines" ? session.multiLineIndices : [],
+          activeLine: session.lineIndex,
+          groups: selectionGroups,
+          noiseTokens: selectionTarget === "noise" ? authoredNoiseTokens : [],
+          noiseIndices: selectionTarget === "noise" ? effectiveNoiseSelection : [],
+          activeNoiseIndex,
+        });
+  /** Switches the shared selector between judge-line events and native noise areas. */
+  const changeSelectionTarget = (target: MultiLineSelectionTarget) => {
+    if (target === "noise") {
+      session.setMultiLineEnabled(true, "noise");
+      if (effectiveNoiseSelection.length > 0) {
+        viewControls.setMultiLineNoiseSelection(effectiveNoiseSelection, {
+          tokens: session.multiLineNoiseTokens,
+          enable: true,
+        });
+      }
+    } else {
+      if (session.multiLineIndices.length < 2) {
+        clearBlockAreaSelection();
+      }
+      session.setMultiLineMode("events");
+    }
+    timeline?.cancelPlacement();
+    timeline?.changed();
+    renderSession();
+  };
+  /** Applies a parsed expression for the currently selected target kind. */
   const commitLines = (raw: string, input: HTMLInputElement) => {
     const parsed = parseLineSelectionInput(raw, available, selectionGroups, availableNoise);
     if (!parsed) {
@@ -234,6 +252,13 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     }
     const hasLines = parsed.lines.length > 0;
     const hasNoise = parsed.noiseIndices.length > 0;
+    if (
+      (selectionTarget === "lines" && (!hasLines || hasNoise)) ||
+      (selectionTarget === "noise" && (!hasNoise || hasLines))
+    ) {
+      input.value = lineText;
+      return;
+    }
     if (hasLines) {
       const lineOnlyTokens = parsed.tokens.filter((token) => !isNoiseSelectionToken(token));
       // Keep the active line when it remains selected; otherwise focus the last
@@ -260,11 +285,11 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     } else if (hasNoise || session.multiLineMode !== "noise") {
       clearBlockAreaSelection();
     }
-    session.setMultiLineNoiseIndices(noisePlan.indices, {
-      tokens: noisePlan.tokens,
-      enable: noisePlan.enableNoise,
-    });
-    if (noisePlan.enableNoise) {
+    if (selectionTarget === "noise") {
+      session.setMultiLineNoiseIndices(noisePlan.indices, {
+        tokens: noisePlan.tokens,
+        enable: true,
+      });
       viewControls.setMultiLineNoiseSelection(noisePlan.indices, {
         tokens: noisePlan.tokens,
         enable: true,
@@ -286,14 +311,14 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
       activeNoiseIndex,
     });
     noiseAnchorRef.current = result.nextAnchor;
-    if (session.multiLineMode === "noise" && result.focusKey) {
+    if (selectionTarget === "noise" && result.focusKey) {
       selectBlockArea(result.focusKey);
     } else {
       clearBlockAreaSelection();
     }
     session.setMultiLineNoiseIndices(result.indices, {
       tokens: result.tokens,
-      enable: session.multiLineMode === "noise",
+      enable: selectionTarget === "noise",
     });
     timeline?.changed();
     renderSession();
@@ -307,7 +332,7 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
     clearBlockAreaSelection();
     session.setMultiLineNoiseIndices(allSelected ? [] : availableNoise, {
       tokens: allSelected ? [] : [{ kind: "noiseAll" }],
-      enable: session.multiLineMode === "noise",
+      enable: selectionTarget === "noise",
     });
     timeline?.changed();
     renderSession();
@@ -423,14 +448,14 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
       items: noiseItems,
     });
     noiseSelectionRef.current = new Set(result.indices);
-    if (session.multiLineMode === "noise" && result.focusKey) {
+    if (selectionTarget === "noise" && result.focusKey) {
       selectBlockArea(result.focusKey);
     } else {
       clearBlockAreaSelection();
     }
     session.setMultiLineNoiseIndices(result.indices, {
       tokens: result.tokens,
-      enable: session.multiLineMode === "noise",
+      enable: selectionTarget === "noise",
     });
     timeline?.changed();
     renderSession();
@@ -512,14 +537,22 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
         layout="inline"
         density="compact"
         className="multi-line-lines-field"
-        label={t("editorPanels.multiLine.lines")}
+        label={
+          selectionTarget === "lines"
+            ? t("editorPanels.multiLine.judgeLines")
+            : t("editorPanels.multiLine.noiseFields")
+        }
         control={(id) => (
           <Input
             id={id}
             key={lineText}
             data-multi-line-lines="true"
             defaultValue={lineText}
-            placeholder={t("editorPanels.multiLine.linesPlaceholder")}
+            placeholder={
+              selectionTarget === "lines"
+                ? t("editorPanels.multiLine.linesPlaceholder")
+                : t("editorPanels.multiLine.noiseFieldsPlaceholder")
+            }
             onBlur={(event) => commitLines(event.currentTarget.value, event.currentTarget)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
@@ -530,7 +563,17 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
           />
         )}
       />
-      {lineItems.length > 0 || noiseItems.length > 0 ? (
+      <Segmented
+        className="multi-line-selection-target-field"
+        label={t("editorPanels.multiLine.selectionTarget")}
+        value={selectionTarget}
+        options={[
+          { value: "lines", label: t("editorPanels.multiLine.judgeLines") },
+          { value: "noise", label: t("editorPanels.multiLine.noiseFields") },
+        ]}
+        onChange={changeSelectionTarget}
+      />
+      {(selectionTarget === "lines" ? lineItems.length : noiseItems.length) > 0 ? (
         <div
           className="multi-line-line-list"
           ref={lineListRef}
@@ -552,7 +595,9 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
                 !target.closest("[data-noise-index]") &&
                 !target.closest(".line-folder-header"))
             ) {
-              beginMarquee(event, -1);
+              if (selectionTarget === "lines") {
+                beginMarquee(event, -1);
+              }
             }
           }}
         >
@@ -572,119 +617,115 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
               aria-hidden="true"
             />
           )}
-          {lineGroups.map((group) => {
-            const name = group.name || t("chrome.toolbar.lineSelectionDefaultGroup");
-            const folded = collapsedGroups.has(group.name);
-            const activeSelection = marqueePreview ?? selectedSet;
-            const picked = group.entries.filter((item) => activeSelection.has(item.index)).length;
-            const all = group.entries.length > 0 && picked === group.entries.length;
-            const groupAction = t(
-              all
-                ? "chrome.toolbar.lineSelectionGroupClearAll"
-                : "chrome.toolbar.lineSelectionGroupSelectAll",
-              { name },
-            );
-            return (
-              <LineSelectionFolder
-                key={group.name || "default"}
-                name={name}
-                folded={folded}
-                all={all}
-                picked={picked}
-                groupAction={groupAction}
-                onToggle={() => toggleGroupFold(group.name)}
-                onSelect={() =>
-                  commitGroupClick(
-                    group.index,
-                    group.name,
-                    group.entries.map((item) => item.index),
-                  )
+          {selectionTarget === "lines" &&
+            lineGroups.map((group) => {
+              const name = group.name || t("chrome.toolbar.lineSelectionDefaultGroup");
+              const folded = collapsedGroups.has(group.name);
+              const activeSelection = marqueePreview ?? selectedSet;
+              const picked = group.entries.filter((item) => activeSelection.has(item.index)).length;
+              const all = group.entries.length > 0 && picked === group.entries.length;
+              const groupAction = t(
+                all
+                  ? "chrome.toolbar.lineSelectionGroupClearAll"
+                  : "chrome.toolbar.lineSelectionGroupSelectAll",
+                { name },
+              );
+              return (
+                <LineSelectionFolder
+                  key={group.name || "default"}
+                  name={name}
+                  folded={folded}
+                  all={all}
+                  picked={picked}
+                  groupAction={groupAction}
+                  onToggle={() => toggleGroupFold(group.name)}
+                  onSelect={() =>
+                    commitGroupClick(
+                      group.index,
+                      group.name,
+                      group.entries.map((item) => item.index),
+                    )
+                  }
+                >
+                  {!folded &&
+                    group.entries.length > 0 &&
+                    group.entries.map((item) => {
+                      const previewing = marqueePreview !== null;
+                      const previewed = marqueePreview?.has(item.index) ?? false;
+                      const committed = selectedSet.has(item.index);
+                      const touched = marqueeTouched?.has(item.index) ?? false;
+                      const changing = previewing && touched && previewed !== committed;
+                      const removing = changing && committed;
+                      return (
+                        <ListRow
+                          as="button"
+                          type="button"
+                          ref={(row) => {
+                            if (row) {
+                              rowRefs.current.set(item.index, row);
+                            } else {
+                              rowRefs.current.delete(item.index);
+                            }
+                          }}
+                          key={item.index}
+                          className={`line-row line-selection-item multi-line-line-row${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
+                          selected={previewing ? committed && !changing : item.selected}
+                          current={item.current}
+                          aria-pressed={previewing ? previewed : item.selected}
+                          aria-current={item.current ? "true" : undefined}
+                          data-line-index={item.index}
+                          onPointerDown={(event) => handleLinePointerDown(event, item.index)}
+                          onClick={(event) => handleLineClick(event, item.index)}
+                        >
+                          <span className="line-list-index line-selection-index">{item.index}</span>
+                          <span className="line-list-name line-selection-name">{item.name}</span>
+                        </ListRow>
+                      );
+                    })}
+                </LineSelectionFolder>
+              );
+            })}
+          {selectionTarget === "noise" && (
+            <NoiseSelectionFolder
+              items={noiseItems}
+              folded={collapsedGroups.has(NOISE_FOLDER_FOLD_KEY)}
+              selectedIndices={selectedNoiseSet}
+              currentIndex={activeNoiseIndex}
+              rowRefs={noiseRowRefs}
+              marqueePreview={marqueeNoisePreview}
+              marqueeTouched={marqueeNoiseTouched}
+              onRowPointerDown={(event, item) => {
+                if (event.button === 0) {
+                  beginNoiseMarquee(event, item.index);
                 }
-              >
-                {!folded &&
-                  group.entries.length > 0 &&
-                  group.entries.map((item) => {
-                    const previewing = marqueePreview !== null;
-                    const previewed = marqueePreview?.has(item.index) ?? false;
-                    const committed = selectedSet.has(item.index);
-                    const touched = marqueeTouched?.has(item.index) ?? false;
-                    const changing = previewing && touched && previewed !== committed;
-                    const removing = changing && committed;
-                    return (
-                      <ListRow
-                        as="button"
-                        type="button"
-                        ref={(row) => {
-                          if (row) {
-                            rowRefs.current.set(item.index, row);
-                          } else {
-                            rowRefs.current.delete(item.index);
-                          }
-                        }}
-                        key={item.index}
-                        className={`line-row line-selection-item multi-line-line-row${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
-                        selected={previewing ? committed && !changing : item.selected}
-                        current={item.current}
-                        aria-pressed={previewing ? previewed : item.selected}
-                        aria-current={item.current ? "true" : undefined}
-                        data-line-index={item.index}
-                        onPointerDown={(event) => handleLinePointerDown(event, item.index)}
-                        onClick={(event) => handleLineClick(event, item.index)}
-                      >
-                        <span className="line-list-index line-selection-index">{item.index}</span>
-                        <span className="line-list-name line-selection-name">{item.name}</span>
-                      </ListRow>
-                    );
-                  })}
-              </LineSelectionFolder>
-            );
-          })}
-          <NoiseSelectionFolder
-            items={noiseItems}
-            folded={collapsedGroups.has(NOISE_FOLDER_FOLD_KEY)}
-            selectedIndices={selectedNoiseSet}
-            currentIndex={activeNoiseIndex}
-            rowRefs={noiseRowRefs}
-            marqueePreview={marqueeNoisePreview}
-            marqueeTouched={marqueeNoiseTouched}
-            onRowPointerDown={(event, item) => {
-              if (event.button === 0) {
-                beginNoiseMarquee(event, item.index);
-              }
-            }}
-            consumeSuppressedClick={() => marquee.consumeSuppressedClick()}
-            onToggle={() => toggleGroupFold(NOISE_FOLDER_FOLD_KEY)}
-            onToggleSelectAll={commitNoiseGroupToggle}
-            onSelectItem={commitNoiseClick}
-          />
+              }}
+              consumeSuppressedClick={() => marquee.consumeSuppressedClick()}
+              onToggle={() => toggleGroupFold(NOISE_FOLDER_FOLD_KEY)}
+              onToggleSelectAll={commitNoiseGroupToggle}
+              onSelectItem={commitNoiseClick}
+            />
+          )}
         </div>
       ) : null}
       <Segmented
         className="multi-line-mode-field"
         label={t("editorPanels.multiLine.mode")}
-        value={session.multiLineMode}
+        value={session.multiLineMode === "noise" ? "events" : session.multiLineMode}
         options={[
           { value: "notes", label: t("editorPanels.multiLine.notes") },
           { value: "events", label: t("editorPanels.multiLine.events") },
-          { value: "noise", label: t("editorPanels.multiLine.noise") },
         ]}
         onChange={(mode) => {
-          if (mode === "noise") {
-            session.setMultiLineEnabled(true, "noise");
-            viewControls.applyRegionVisibility();
-          } else {
-            if (session.multiLineIndices.length < 2) {
-              clearBlockAreaSelection();
-            }
-            session.setMultiLineMode(mode);
+          if (session.multiLineIndices.length < 2) {
+            clearBlockAreaSelection();
           }
+          session.setMultiLineMode(mode);
           timeline?.cancelPlacement();
           timeline?.changed();
           renderSession();
         }}
       />
       <MultiLineEventTracks session={session} timeline={timeline} renderSession={renderSession} />
-      <MultiLineNoiseTracks session={session} timeline={timeline} renderSession={renderSession} />
       {session.multiLineMode === "notes" || (timeline && session.multiLineActive) ? (
         <FieldRows>
           {session.multiLineMode === "notes" ? (
@@ -749,47 +790,4 @@ export function MultiLinePanelView({ session, timeline, renderSession }: MultiLi
       ) : null}
     </>
   );
-}
-/** Publishes the multi-line form snapshot for the host to mount. */
-export class MultiLinePanel {
-  private readonly state: MultiLinePanelState;
-  private readonly getSession: () => EditorSession;
-  private readonly renderSession: () => void;
-  private readonly timeline: MultiLineTimeline | null;
-  private renderVersion = 0;
-  private disposed = false;
-  /** Binds the panel to the live session and its render callback. */
-  constructor(getSession: () => EditorSession, options: MultiLinePanelOptions) {
-    this.state = options.state;
-    this.getSession = getSession;
-    this.renderSession = options.render ?? (() => {});
-    this.timeline = options.timeline ?? null;
-  }
-  /** Publishes a new snapshot revision for the current session. */
-  render(): void {
-    if (this.disposed) {
-      return;
-    }
-    const session = this.getSession();
-    if (!session) {
-      return;
-    }
-    this.renderVersion += 1;
-    this.state.set({
-      revision: this.renderVersion,
-      props: {
-        session,
-        timeline: this.timeline,
-        renderSession: this.renderSession,
-      },
-    });
-  }
-  /** Clears the snapshot and rejects later renders. */
-  dispose(): void {
-    if (this.disposed) {
-      return;
-    }
-    this.disposed = true;
-    flushSync(() => this.state.set(null));
-  }
 }

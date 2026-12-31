@@ -41,8 +41,7 @@
 - 新增或修改共享界面模式时，补组件/源码测试，并更新
   `src/design/README.md` 或本文档。
 - 底部停靠表面的纵向间距由设计系统统一：浮层与下一区域之间读取 `--design-floating-gap`，footer 到外框底边读取 `--design-footer-inset`；功能样式表不要复制或自行重定义这些间距。
-- `Segmented` 默认保留测量后的选中填充；需要在胶囊下缘再显示一条短强调线时，使用语义化
-  的 `selectionIndicator="underline"` 变体，不要在功能目录里另写一套选中样式。
+- `Segmented` 默认使用测量后的选中填充，并在胶囊下缘显示设计库统一的短强调线；选中项也是键盘 Tab 顺序里的第一个目标，焦点环由该组件统一绘制。只有确实需要不带强调线的旧式胶囊时才传入 `selectionIndicator="thumb"`，功能目录不得另写这两套选中样式。
 
 `npm run check:style` 会拒绝功能 TSX 里的原生 `button`、`dialog`、`details`
 和上述手写布局类名。门禁通过只是最低要求，不代表可以保留局部视觉特例。
@@ -121,6 +120,16 @@
 5. 内容 gutter 和 FieldRow 几何属于 `inspectorPage.less` 和
    `inspectorDesign.less`。功能样式表可以选 layout，但不能重新声明行内边距、
    间距、最小高度或 margin。
+
+Inspector 页面采用两级键盘导航。`InspectorPage` 和
+`InspectorPageSplit` 的每个 face 都是一级目标（`tabIndex=0`，使用统一蓝色
+焦点环），页面内部控件不会被拼进外层 Tab 链。一级目标获得焦点后按 Enter
+或空格，会进入该页面的第一个可用控件；进入后由原生表单 Tab 顺序和
+listbox 自己的方向键/Home/End、Enter/空格行为负责。listbox 会带上统一的
+`data-redux-listbox="true"` 标记并显示相同焦点环。空 Inspector 导航通过
+`focusScope={false}` 退出一级目标，让导航按钮继续直接参与 Tab 导航。
+复杂树页面可以把可聚焦的 `role="tree"` 作为第一个内部表面：这样 Enter
+后先强调整个列表，再由原生 Tab 进入下拉按钮和具体行。
 
 ```tsx
 <InspectorPage
