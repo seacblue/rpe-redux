@@ -9,6 +9,7 @@
 import {
   useCallback,
   useLayoutEffect,
+  useRef,
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
@@ -80,18 +81,18 @@ function readInspectorEntryTarget(root: HTMLElement): HTMLElement | null {
   return readInspectorFocusTargets(root)[0] ?? null;
 }
 
-/** Whether focus may be moved automatically without interrupting an Inspector control. */
-function mayAutofocus(root: HTMLElement): boolean {
+/** Whether focus may be moved automatically without interrupting an active surface. */
+function mayAutofocus(root: HTMLElement, outsidePointerInteraction: boolean): boolean {
   const active = document.activeElement;
   const activeElement = active instanceof Element ? active : null;
   return (
-    active === null ||
-    active === document.body ||
-    active === document.documentElement ||
-    active === root ||
-    !root.contains(active) ||
-    activeElement?.closest("[hidden], [inert]") !== null ||
-    activeElement?.closest(".inspector-navigation-item") !== null
+    !outsidePointerInteraction &&
+    (active === null ||
+      active === document.body ||
+      active === document.documentElement ||
+      active === root ||
+      activeElement?.closest("[hidden], [inert]") !== null ||
+      activeElement?.closest(".inspector-navigation-item") !== null)
   );
 }
 
@@ -165,13 +166,15 @@ export function useInspectorFieldFocus({
   scopeKey,
   disabled = false,
 }: InspectorFieldFocusOptions): InspectorFieldFocusHandlers {
+  const outsidePointerInteraction = useRef(false);
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || disabled || root.hidden) {
       return undefined;
     }
     let firstTarget = readInspectorEntryTarget(root);
-    if (firstTarget && mayAutofocus(root)) {
+    const shouldAutofocus = mayAutofocus(root, outsidePointerInteraction.current);
+    if (firstTarget && shouldAutofocus) {
       focusInspectorField(firstTarget, true, true);
     }
     let focusFrame = 0;
@@ -186,7 +189,12 @@ export function useInspectorFieldFocus({
       cancelFocusFrame();
       focusFrame = window.requestAnimationFrame(() => {
         focusFrame = 0;
-        if (target === firstTarget && !pointerInteraction && !root.hidden && mayAutofocus(root)) {
+        if (
+          target === firstTarget &&
+          !pointerInteraction &&
+          !root.hidden &&
+          mayAutofocus(root, outsidePointerInteraction.current)
+        ) {
           focusInspectorField(target, true, true);
         }
       });
@@ -224,6 +232,7 @@ export function useInspectorFieldFocus({
     // the Inspector, otherwise a pointer press on a later field can be followed
     // by a stale refocus of the first field before the browser completes click.
     const markPointerInteraction = () => {
+      outsidePointerInteraction.current = false;
       pointerInteraction = true;
       cancelFocusFrame();
       clearInspectorAutoFocus(root);
@@ -231,22 +240,38 @@ export function useInspectorFieldFocus({
     const finishPointerInteraction = () => {
       pointerInteraction = false;
     };
+    const markOutsidePointerInteraction = (event: Event) => {
+      const target = event.target;
+      outsidePointerInteraction.current = !(target instanceof Element) || !root.contains(target);
+    };
     const cancelPendingAutofocus = () => {
+      outsidePointerInteraction.current = false;
       cancelFocusFrame();
       clearInspectorAutoFocus(root);
     };
+    const markKeyboardInteraction = () => {
+      outsidePointerInteraction.current = false;
+    };
+    document.addEventListener("pointerdown", markOutsidePointerInteraction, true);
+    document.addEventListener("mousedown", markOutsidePointerInteraction, true);
+    document.addEventListener("click", markOutsidePointerInteraction, true);
     root.addEventListener("pointerdown", markPointerInteraction, true);
     root.addEventListener("mousedown", markPointerInteraction, true);
     root.addEventListener("click", finishPointerInteraction, true);
     root.addEventListener("pointercancel", finishPointerInteraction, true);
+    root.addEventListener("keydown", markKeyboardInteraction, true);
     root.addEventListener("focusin", cancelPendingAutofocus, true);
     return () => {
       observer?.disconnect();
       cancelFocusFrame();
+      document.removeEventListener("pointerdown", markOutsidePointerInteraction, true);
+      document.removeEventListener("mousedown", markOutsidePointerInteraction, true);
+      document.removeEventListener("click", markOutsidePointerInteraction, true);
       root.removeEventListener("pointerdown", markPointerInteraction, true);
       root.removeEventListener("mousedown", markPointerInteraction, true);
       root.removeEventListener("click", finishPointerInteraction, true);
       root.removeEventListener("pointercancel", finishPointerInteraction, true);
+      root.removeEventListener("keydown", markKeyboardInteraction, true);
       root.removeEventListener("focusin", cancelPendingAutofocus, true);
     };
   }, [disabled, rootRef, scopeKey]);
