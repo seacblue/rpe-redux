@@ -96,6 +96,7 @@ export default {
   "settings.keywords.editing-line-anchor-enabled": "锚点 判定线锚点 偏移锚点 anchor",
   "settings.keywords.editing-line-bpmfactor-enabled":
     "BPM 倍率 Hold 特效 打击特效速率 判定线特效 BPM 速率",
+  "settings.keywords.editing-media-elements-enabled": "媒体素材 媒体元素 图片 舞台媒体",
   // 搜索同义词：仅参与快捷键搜索，不在界面上显示。
   "shortcuts.keywords.timelineZoomIn":
     "时间轴缩放 时间轴拉伸 缩放时间轴 拉近 镜头拉近 视野放大 扩大 时间轴变长 轨道缩放 放大时间轴",

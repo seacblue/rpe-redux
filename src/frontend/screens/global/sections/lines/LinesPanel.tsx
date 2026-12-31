@@ -13,9 +13,10 @@
  *
  * The selection itself is shared with the toolbar (`editor.lineSelection`); a
  * selected folder uses `editor.lineFolderGroup` instead and leaves the line
- * selection empty. The two modes are mutually exclusive. A multi-line selection
- * is only a set of lines; it does not enable multi-line timeline editing. That
- * switch stays in the multi-line inspector.
+ * selection empty. Media selection uses a separate stable-id value. The modes
+ * are mutually exclusive. A multi-line selection is only a set of lines; it does
+ * not enable multi-line timeline editing. That switch stays in the multi-line
+ * inspector.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LinePanelView, type ChartElementKind } from "./LinePanel.tsx";
@@ -30,6 +31,7 @@ import {
 } from "./lineSelectionMode.ts";
 import { lineGroupLabels } from "../../../editor/workspace/lineLabels.ts";
 import { values } from "../../../../../core/state/values.ts";
+import { editorMediaElementSelection } from "../../../../../core/edit/state/publishedValues.ts";
 import { OPEN_LINE_PROPERTIES_EVENT } from "../../../../../core/shell/shellEventNames.ts";
 import {
   blockAreaSelectionKey,
@@ -41,6 +43,7 @@ import {
 import { viewControls } from "../../../editor/workspace/runtime/commands/viewControls.ts";
 import type { GlobalView } from "../../globalView.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import { useEditingFeature } from "../../../settings/editingCapabilities.ts";
 
 const EMPTY_SELECTION: readonly number[] = Object.freeze([]);
 const EMPTY_ID_SELECTION: ReadonlySet<string> = Object.freeze(new Set<string>());
@@ -75,6 +78,15 @@ function useSharedBlockAreaSelection(): string | null {
   );
 }
 
+/** The media elements selected through the toolbar, or an empty selection. */
+function useSharedMediaElementSelection(): readonly ChartObjectId[] {
+  return useSyncExternalStore(
+    editorMediaElementSelection.subscribe,
+    editorMediaElementSelection.get,
+    editorMediaElementSelection.get,
+  );
+}
+
 /** Mounts the line list/detail page for the current snapshot and keeps the toolbar selection in sync. */
 export function LinesPanel() {
   const activeInspector = useEditorRuntimeValue((runtime) => runtime.ui.activeInspector, "");
@@ -85,7 +97,7 @@ export function LinesPanel() {
   );
   const [lineView, setLineView] = useState<LineInspectorView>("lines");
   const [elementKind, setElementKind] = useState<ChartElementKind>("judgeLines");
-  const [selectedMediaElementId, setSelectedMediaElementId] = useState<ChartObjectId | null>(null);
+  const mediaElementsEnabled = useEditingFeature("mediaElements");
   const layout: GlobalView = "list";
   const [collapsedLineGroups, setCollapsedLineGroups] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -102,18 +114,42 @@ export function LinesPanel() {
   const lineIndex = linePanel?.props.session.lineIndex ?? 0;
   const lines = chart?.judgeLineList ?? [];
   const blockAreas = chart?.blockAreaList ?? [];
+  const mediaElementsPresent = (chart?.mediaElementList?.length ?? 0) > 0;
+  const mediaElementsAvailable = mediaElementsEnabled || mediaElementsPresent;
   const labels = lineGroupLabels(chart);
   const existing = new Set(lines.map((unused, index) => lineTreeKey(lines, index)));
   const primary = lineTreeKey(lines, lineIndex);
   const sharedSelection = useSharedLineSelection();
   const sharedFolderGroup = useSharedLineFolderGroup();
   const sharedBlockAreaId = useSharedBlockAreaSelection();
+  const sharedMediaElementSelection = useSharedMediaElementSelection();
+  const selectedMediaElementId = sharedMediaElementSelection[0] ?? null;
+  const activeLineView =
+    selectedMediaElementId && mediaElementsAvailable
+      ? "properties"
+      : mediaElementsAvailable
+        ? lineView
+        : "lines";
+  const activeElementKind =
+    selectedMediaElementId && mediaElementsAvailable
+      ? "mediaElements"
+      : mediaElementsAvailable
+        ? elementKind
+        : "judgeLines";
   const resolvedBlockAreaIndex =
     sharedBlockAreaId !== null ? resolveBlockAreaIndex(chart, sharedBlockAreaId) : -1;
   const selectedBlockAreaKey =
     resolvedBlockAreaIndex >= 0 && blockAreas[resolvedBlockAreaIndex]
       ? blockAreaSelectionKey(blockAreas[resolvedBlockAreaIndex], resolvedBlockAreaIndex)
       : null;
+  useEffect(() => {
+    if (mediaElementsAvailable) {
+      return;
+    }
+    if (editorMediaElementSelection.get().length > 0) {
+      editorMediaElementSelection.set([]);
+    }
+  }, [mediaElementsAvailable]);
   const selectedFromToolbar = new Set(
     sharedSelection
       .filter((index) => Number.isInteger(index) && index >= 0 && index < lines.length)
@@ -203,11 +239,19 @@ export function LinesPanel() {
     setElementKind(kind);
     setLineView("lines");
     if (kind !== "mediaElements") {
-      setSelectedMediaElementId(null);
+      editorMediaElementSelection.set([]);
     }
     if (kind !== "noiseAreas") {
       clearBlockAreaSelection();
     }
+  };
+  const selectMediaElement = (id: ChartObjectId) => {
+    editorMediaElementSelection.set([id]);
+  };
+  const onMediaBack = () => {
+    editorMediaElementSelection.set([]);
+    setElementKind("mediaElements");
+    setLineView("lines");
   };
 
   if (!linePanel) {
@@ -238,12 +282,14 @@ export function LinesPanel() {
       onLineSelectionChange={changeLineSelection}
       onSelectFolder={selectFolder}
       onSelectBlockArea={selectNoiseArea}
-      lineView={lineView}
+      lineView={activeLineView}
       onLineViewChange={setLineView}
-      elementKind={elementKind}
+      onMediaBack={onMediaBack}
+      elementKind={activeElementKind}
       onElementKindChange={changeElementKind}
       selectedMediaElementId={selectedMediaElementId}
-      onSelectMediaElement={setSelectedMediaElementId}
+      onSelectMediaElement={selectMediaElement}
+      mediaElementsAvailable={mediaElementsAvailable}
       treeLayout={layout}
     />
   );

@@ -405,7 +405,7 @@ export const LineTree = memo(function LineTree({
     const lineDigits = lines.length > 0 ? String(lines.length - 1).length : 1;
     const areaCount = chart.blockAreaList?.length ?? 0;
     const noiseChars = areaCount > 0 ? String(areaCount - 1).length + 1 : 0;
-    return `${Math.max(3, lineDigits, noiseChars)}ch`;
+    return `${Math.max(1, lineDigits, noiseChars)}ch`;
   }, [lines.length, chart.blockAreaList]);
   /** Renders one line row with its stable id and current selection state. */
   const renderRow = (index: number, line: JudgeLine, group: number) => {
@@ -444,8 +444,8 @@ export const LineTree = memo(function LineTree({
 
   return (
     <>
-      {/* The page scope enters the whole tree before native Tab reaches its
-          folder disclosure and individual line rows. */}
+      {/* The tree itself is the list surface; rows remain available to native
+          traversal after the surface receives focus. */}
       <div
         ref={listRef}
         className="line-tree"

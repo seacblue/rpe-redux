@@ -21,11 +21,12 @@ import { settingText } from "../settingsCatalog.ts";
 import { registerSettingControl, registerSettingGroupColumns } from "../settingsContributions.ts";
 import { useSetting } from "../useSetting.ts";
 
-/** The three groups whose rows share the AI and display columns. */
+/** The four groups whose rows share the AI and display columns. */
 const EDITING_ACCESS_GROUPS = [
   "settings.group.editingNoteFeatures",
   "settings.group.editingEventFeatures",
   "settings.group.editingLineFeatures",
+  "settings.group.editingMediaFeatures",
 ] as const;
 
 /** Column headings shared by one advanced-editing group. */

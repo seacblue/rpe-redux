@@ -121,15 +121,14 @@
    `inspectorDesign.less`。功能样式表可以选 layout，但不能重新声明行内边距、
    间距、最小高度或 margin。
 
-Inspector 页面采用两级键盘导航。`InspectorPage` 和
-`InspectorPageSplit` 的每个 face 都是一级目标（`tabIndex=0`，使用统一蓝色
-焦点环），页面内部控件不会被拼进外层 Tab 链。一级目标获得焦点后按 Enter
-或空格，会进入该页面的第一个可用控件；进入后由原生表单 Tab 顺序和
-listbox 自己的方向键/Home/End、Enter/空格行为负责。listbox 会带上统一的
-`data-redux-listbox="true"` 标记并显示相同焦点环。空 Inspector 导航通过
-`focusScope={false}` 退出一级目标，让导航按钮继续直接参与 Tab 导航。
-复杂树页面可以把可聚焦的 `role="tree"` 作为第一个内部表面：这样 Enter
-后先强调整个列表，再由原生 Tab 进入下拉按钮和具体行。
+Inspector 页面只是布局和滚动容器，绝不能成为焦点目标。它们不设置
+`tabIndex=0`、焦点 scope 标记，也不显示焦点环。路由选择页面时，Inspector
+焦点 hook 按 DOM 顺序直接聚焦页面内部第一个真实控件。高密度列表表面——使用
+`data-redux-listbox="true"` 的 listbox，或可聚焦的 `role="tree"`——自身就是焦点目标，
+因此列表行不会越过前面的 Segmented 或字段，路由也不会直接跳到第一行。列表表面
+获得焦点后，由列表自己的方向键/Home/End、Enter/空格行为负责；之后再继续原生表单
+Tab 顺序。外层页面壳不能作为中间的 Enter/空格目标；如果功能需要键盘入口，应直接
+暴露真实控件或列表表面。
 
 ```tsx
 <InspectorPage

@@ -65,10 +65,10 @@ export function isShortcutBlockingSurface(target: ShortcutTarget | null | undefi
     return true;
   }
   // Inspector controls own their local field order, including the Tab route
-  // between form fields and resource rows. The page scope itself must remain a
-  // transparent keyboard target: after a chart edit the Inspector may hold
-  // focus while Arrow/Q/R/Ctrl+Z still belong to the editor. Only block real
-  // controls inside the page so their native activation and roving keys win.
+  // between form fields and resource rows. The Inspector shell itself is only a
+  // layout container: after a chart edit it may surround the active control
+  // while Arrow/Q/R/Ctrl+Z still belong to the editor. Only block real controls
+  // inside the page so their native activation and roving keys win.
   if (
     target?.closest?.(".inspector") &&
     target?.closest?.(

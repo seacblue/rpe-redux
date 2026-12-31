@@ -412,15 +412,15 @@ export function AssetLibraryView({
         hidden
         onChange={(event) => onFiles(event.currentTarget.files)}
       />
-      {blank ? (
-        <EmptyState
-          icon="folder"
-          title={t("editorPanels.assetLibrary.emptyState.title")}
-          description={t("editorPanels.assetLibrary.emptyState.description")}
-        />
-      ) : (
-        <div className="asset-tree" data-layout={view}>
-          {orderedFolders.map((folder) => (
+      <div
+        className="asset-tree"
+        data-layout={view}
+        role="tree"
+        aria-label={t("editorPanels.assetLibrary.title")}
+        tabIndex={0}
+      >
+        {!blank &&
+          orderedFolders.map((folder) => (
             <AssetFolderView
               key={folder.path || "root"}
               folder={folder}
@@ -433,8 +433,14 @@ export function AssetLibraryView({
               empty={folder.path === "" ? empty : false}
             />
           ))}
-        </div>
-      )}
+        {blank && (
+          <EmptyState
+            icon="folder"
+            title={t("editorPanels.assetLibrary.emptyState.title")}
+            description={t("editorPanels.assetLibrary.emptyState.description")}
+          />
+        )}
+      </div>
       {importDragging && (
         <div className="asset-drop-overlay" role="status" aria-live="polite">
           <div className="asset-drop-card">

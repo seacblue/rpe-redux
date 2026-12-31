@@ -8,6 +8,7 @@ import test from "node:test";
 import { redux } from "../../core/api/index.ts";
 import { createChart } from "../../core/global/chart/chart.ts";
 import { createChartIdentityFactory } from "../../core/global/chart/identity.ts";
+import { createMediaElement } from "../../core/global/chart/media/mediaElementFactory.ts";
 import { createChartApi } from "../../core/edit/chart/api.ts";
 import { connectPlaybackApi } from "../../core/edit/playback/api.ts";
 import { normalizePreviewFrameRequest } from "../../core/edit/preview/frame.ts";
@@ -133,7 +134,7 @@ function buildFixtureChart() {
   return chart;
 }
 
-/** Disable all 17 AI editing feature toggles in preferences and return a restorer. */
+/** Disable all 18 AI editing feature toggles in preferences and return a restorer. */
 function disableAllAiEditingFeatures() {
   const section = PREFERENCE_SECTIONS.settings;
   const previous = readPreference(section, {});
@@ -145,7 +146,7 @@ function disableAllAiEditingFeatures() {
   return () => writePreference(section, previous);
 }
 
-test("all 17 AI editing features, curveNotes policy, and chart deletion setting are enforced consistently", () => {
+test("all 18 AI editing features, curveNotes policy, and chart deletion setting are enforced consistently", () => {
   const restore = disableAllAiEditingFeatures();
   const chart = buildFixtureChart();
   const line0Id = chart.judgeLineList[0].id;
@@ -382,9 +383,17 @@ test("all 17 AI editing features, curveNotes policy, and chart deletion setting 
       ["parentLines", { lines: { update: [{ lineIndex: 0, patch: { father: 1 } }] } }],
       ["lineExtended", { lines: { update: [{ lineIndex: 0, patch: { zOrder: 5 } }] } }],
       ["lineAnchor", { lines: { update: [{ lineIndex: 0, patch: { anchor: [0.5, 0.2] } }] } }],
+      [
+        "mediaElements",
+        {
+          mediaElements: {
+            insert: [{ mediaElement: createMediaElement({ assetName: "poster.png" }) }],
+          },
+        },
+      ],
     ];
 
-    assert.equal(featureCases.length, 17);
+    assert.equal(featureCases.length, 18);
     for (const [featureName, request] of featureCases) {
       const issues = aiTransactionIssues(request, chart);
       assert.equal(

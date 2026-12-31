@@ -9,13 +9,13 @@
 import {
   useCallback,
   useLayoutEffect,
+  useRef,
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
 
 const INSPECTOR_FOCUS_TARGET_SELECTOR =
-  "button, input, select, textarea, a[href], [contenteditable='true'], [tabindex], [data-inspector-focus-scope='true']";
-const INSPECTOR_FOCUS_SCOPE_SELECTOR = "[data-inspector-focus-scope='true']";
+  "button, input, select, textarea, a[href], [contenteditable='true'], [tabindex]";
 const INSPECTOR_AUTO_FOCUS_ATTRIBUTE = "data-inspector-auto-focus";
 const INSPECTOR_AUTO_FOCUS_SELECTOR = `[${INSPECTOR_AUTO_FOCUS_ATTRIBUTE}="true"]`;
 const NON_FOCUSABLE_INPUT_TYPES = new Set(["hidden"]);
@@ -27,11 +27,6 @@ const INSPECTOR_CHROME_SELECTOR =
 /** Whether an element is inside a pane or control that owns its own keyboard loop. */
 function isLocalKeyboardSurface(element: Element): boolean {
   return element.closest(LOCAL_KEYBOARD_SURFACE_SELECTOR) !== null;
-}
-
-/** Whether an element is the outer Tab-level boundary of one Inspector page. */
-function isInspectorFocusScope(element: Element): boolean {
-  return element.matches(INSPECTOR_FOCUS_SCOPE_SELECTOR);
 }
 
 /** Remove the temporary visual marker from every Inspector target. */
@@ -77,48 +72,27 @@ function isUnavailableFocusTarget(element: HTMLElement): boolean {
 /** Return available Inspector controls in their DOM/tab order. */
 export function readInspectorFocusTargets(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(INSPECTOR_FOCUS_TARGET_SELECTOR)).filter(
-    (element) => {
-      if (isUnavailableFocusTarget(element) || isLocalKeyboardSurface(element)) {
-        return false;
-      }
-      const scope = element.closest(INSPECTOR_FOCUS_SCOPE_SELECTOR);
-      // A page is one outer target. Its descendants become available after the
-      // page receives Enter/Space, so they do not flatten the Inspector Tab path.
-      return scope === null || scope === element;
-    },
+    (element) => !isUnavailableFocusTarget(element) && !isLocalKeyboardSurface(element),
   );
 }
 
-/** Return usable controls inside a page scope, keeping nested scopes atomic. */
-function readInspectorScopeTargets(scope: HTMLElement): HTMLElement[] {
-  const targets = Array.from(
-    scope.querySelectorAll<HTMLElement>(INSPECTOR_FOCUS_TARGET_SELECTOR),
-  ).filter((element) => {
-    if (isUnavailableFocusTarget(element) || isLocalKeyboardSurface(element)) {
-      return false;
-    }
-    const owner = element.closest(INSPECTOR_FOCUS_SCOPE_SELECTOR);
-    return owner === null || owner === scope || owner === element;
-  });
-  // A page header usually contains a back/navigation action. Entering a page
-  // should open its editing surface first, while the header action stays
-  // reachable through native reverse traversal from the first body control.
-  const bodyTargets = targets.filter((element) => element.closest("header") === null);
-  return bodyTargets.length > 0 ? bodyTargets : targets;
+/** Resolve the first real control route activation should enter. */
+function readInspectorEntryTarget(root: HTMLElement): HTMLElement | null {
+  return readInspectorFocusTargets(root)[0] ?? null;
 }
 
-/** Whether focus may be moved automatically without interrupting an Inspector control. */
-function mayAutofocus(root: HTMLElement): boolean {
+/** Whether focus may be moved automatically without interrupting an active surface. */
+function mayAutofocus(root: HTMLElement, outsidePointerInteraction: boolean): boolean {
   const active = document.activeElement;
   const activeElement = active instanceof Element ? active : null;
   return (
-    active === null ||
-    active === document.body ||
-    active === document.documentElement ||
-    active === root ||
-    !root.contains(active) ||
-    activeElement?.closest("[hidden], [inert]") !== null ||
-    activeElement?.closest(".inspector-navigation-item") !== null
+    !outsidePointerInteraction &&
+    (active === null ||
+      active === document.body ||
+      active === document.documentElement ||
+      active === root ||
+      activeElement?.closest("[hidden], [inert]") !== null ||
+      activeElement?.closest(".inspector-navigation-item") !== null)
   );
 }
 
@@ -192,13 +166,15 @@ export function useInspectorFieldFocus({
   scopeKey,
   disabled = false,
 }: InspectorFieldFocusOptions): InspectorFieldFocusHandlers {
+  const outsidePointerInteraction = useRef(false);
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root || disabled || root.hidden) {
       return undefined;
     }
-    let firstTarget = readInspectorFocusTargets(root)[0] ?? null;
-    if (firstTarget && mayAutofocus(root)) {
+    let firstTarget = readInspectorEntryTarget(root);
+    const shouldAutofocus = mayAutofocus(root, outsidePointerInteraction.current);
+    if (firstTarget && shouldAutofocus) {
       focusInspectorField(firstTarget, true, true);
     }
     let focusFrame = 0;
@@ -213,7 +189,12 @@ export function useInspectorFieldFocus({
       cancelFocusFrame();
       focusFrame = window.requestAnimationFrame(() => {
         focusFrame = 0;
-        if (target === firstTarget && !pointerInteraction && !root.hidden && mayAutofocus(root)) {
+        if (
+          target === firstTarget &&
+          !pointerInteraction &&
+          !root.hidden &&
+          mayAutofocus(root, outsidePointerInteraction.current)
+        ) {
           focusInspectorField(target, true, true);
         }
       });
@@ -222,13 +203,14 @@ export function useInspectorFieldFocus({
       typeof MutationObserver === "undefined"
         ? null
         : new MutationObserver(() => {
-            const nextFirst = readInspectorFocusTargets(root)[0] ?? null;
-            if (nextFirst === firstTarget) {
+            const nextTarget = readInspectorEntryTarget(root);
+            if (nextTarget === firstTarget) {
               return;
             }
-            firstTarget = nextFirst;
-            if (nextFirst) {
-              scheduleFocus(nextFirst);
+            const shouldAutofocus = firstTarget === null;
+            firstTarget = nextTarget;
+            if (nextTarget && shouldAutofocus) {
+              scheduleFocus(nextTarget);
             }
           });
     observer?.observe(root, {
@@ -250,6 +232,7 @@ export function useInspectorFieldFocus({
     // the Inspector, otherwise a pointer press on a later field can be followed
     // by a stale refocus of the first field before the browser completes click.
     const markPointerInteraction = () => {
+      outsidePointerInteraction.current = false;
       pointerInteraction = true;
       cancelFocusFrame();
       clearInspectorAutoFocus(root);
@@ -257,22 +240,38 @@ export function useInspectorFieldFocus({
     const finishPointerInteraction = () => {
       pointerInteraction = false;
     };
+    const markOutsidePointerInteraction = (event: Event) => {
+      const target = event.target;
+      outsidePointerInteraction.current = !(target instanceof Element) || !root.contains(target);
+    };
     const cancelPendingAutofocus = () => {
+      outsidePointerInteraction.current = false;
       cancelFocusFrame();
       clearInspectorAutoFocus(root);
     };
+    const markKeyboardInteraction = () => {
+      outsidePointerInteraction.current = false;
+    };
+    document.addEventListener("pointerdown", markOutsidePointerInteraction, true);
+    document.addEventListener("mousedown", markOutsidePointerInteraction, true);
+    document.addEventListener("click", markOutsidePointerInteraction, true);
     root.addEventListener("pointerdown", markPointerInteraction, true);
     root.addEventListener("mousedown", markPointerInteraction, true);
     root.addEventListener("click", finishPointerInteraction, true);
     root.addEventListener("pointercancel", finishPointerInteraction, true);
+    root.addEventListener("keydown", markKeyboardInteraction, true);
     root.addEventListener("focusin", cancelPendingAutofocus, true);
     return () => {
       observer?.disconnect();
       cancelFocusFrame();
+      document.removeEventListener("pointerdown", markOutsidePointerInteraction, true);
+      document.removeEventListener("mousedown", markOutsidePointerInteraction, true);
+      document.removeEventListener("click", markOutsidePointerInteraction, true);
       root.removeEventListener("pointerdown", markPointerInteraction, true);
       root.removeEventListener("mousedown", markPointerInteraction, true);
       root.removeEventListener("click", finishPointerInteraction, true);
       root.removeEventListener("pointercancel", finishPointerInteraction, true);
+      root.removeEventListener("keydown", markKeyboardInteraction, true);
       root.removeEventListener("focusin", cancelPendingAutofocus, true);
     };
   }, [disabled, rootRef, scopeKey]);
@@ -289,20 +288,6 @@ export function useInspectorFieldFocus({
         return;
       }
       if (isLocalKeyboardSurface(target) || target.closest(INSPECTOR_CHROME_SELECTOR) !== null) {
-        return;
-      }
-      const scope = target.closest(INSPECTOR_FOCUS_SCOPE_SELECTOR);
-      // Once inside a page, its controls own their own Tab order. This keeps
-      // native form traversal and listbox roving keys intact.
-      if (scope && scope !== target) {
-        return;
-      }
-      if (isInspectorFocusScope(target) && (event.key === "Enter" || event.key === " ")) {
-        const firstTarget = readInspectorScopeTargets(target as HTMLElement)[0];
-        if (firstTarget) {
-          event.preventDefault();
-          focusInspectorField(firstTarget, false);
-        }
         return;
       }
       if (event.key !== "Tab") {

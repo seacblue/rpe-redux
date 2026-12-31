@@ -27,7 +27,12 @@ import { useTranslation } from "../../../../i18n/react.ts";
 import { values } from "../../../../core/state/values.ts";
 import type {
   EditorLineOption,
+  EditorMediaElementOption,
   EditorNoiseOption,
+} from "../../../../core/edit/state/publishedValues.ts";
+import {
+  editorMediaElementOptions,
+  editorMediaElementSelection,
 } from "../../../../core/edit/state/publishedValues.ts";
 import {
   clearBlockAreaSelection,
@@ -66,6 +71,9 @@ import {
   type LineSelectionToken,
 } from "../../../../core/edit/state/lineSelectionTokens.ts";
 import { resolveMarqueeFocusLine, type MarqueePreview } from "./lineSelectionMarquee.ts";
+import { openInspector } from "../inspector/controller.ts";
+import { useEditingFeature } from "../../settings/editingCapabilities.ts";
+import { MediaSelectionList } from "./MediaSelectionList.tsx";
 import type {
   ListSelectionModifiers,
   ListSelectionState,
@@ -74,7 +82,7 @@ import type {
 type RowKeys = ListSelectionModifiers;
 
 type LineGroup = LineGroupEntries<EditorLineOption>;
-type SelectionTarget = "lines" | "noise";
+type SelectionTarget = "lines" | "noise" | "media";
 
 const EMPTY_OPTIONS: readonly EditorLineOption[] = Object.freeze([]);
 const EMPTY_GROUP_NAMES: readonly string[] = Object.freeze([]);
@@ -101,6 +109,7 @@ export function LineSelectionPicker({
   const list = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<number, HTMLElement>());
   const noiseRowRefs = useRef(new Map<number, HTMLElement>());
+  const mediaRowRefs = useRef(new Map<string, HTMLElement>());
   const initialScrollIndex = useRef<number | null>(null);
   const selectionStateRef = useRef<ListSelectionState<number> | null>(null);
   const noiseAnchorRef = useRef<number | null>(null);
@@ -140,6 +149,18 @@ export function LineSelectionPicker({
     () => values.byId.get<readonly number[]>("editor.multiLineNoiseIndices") ?? EMPTY_SELECTION,
     () => values.byId.get<readonly number[]>("editor.multiLineNoiseIndices") ?? EMPTY_SELECTION,
   );
+  const mediaOptions = useSyncExternalStore(
+    editorMediaElementOptions.subscribe,
+    editorMediaElementOptions.get,
+    editorMediaElementOptions.get,
+  );
+  const mediaSelection = useSyncExternalStore(
+    editorMediaElementSelection.subscribe,
+    editorMediaElementSelection.get,
+    editorMediaElementSelection.get,
+  );
+  const mediaElementsEnabled = useEditingFeature("mediaElements");
+  const mediaTargetAvailable = mediaElementsEnabled || mediaOptions.length > 0;
   const activeNoiseKey = useSyncExternalStore(
     selectedBlockAreaId.subscribe,
     selectedBlockAreaId.get,
@@ -160,6 +181,8 @@ export function LineSelectionPicker({
     return next;
   }, [currentNoiseIndex, noiseSelection]);
   const [selectionTarget, setSelectionTarget] = useState<SelectionTarget>("lines");
+  const activeSelectionTarget =
+    selectionTarget === "media" && !mediaTargetAvailable ? "lines" : selectionTarget;
   const current = Number(
     useSyncExternalStore(
       (listener) => values.byId.subscribe("editor.line", listener),
@@ -205,16 +228,18 @@ export function LineSelectionPicker({
       })),
     [groups, t],
   );
-  // Inspector line rows reserve a three-character number column. Keep the
-  // picker on that same tab stop so names line up across both surfaces, while
-  // expanding only when an unusually long index needs more room.
+  // Keep every visible row on one tab stop sized to the longest label in the
+  // picker. Include each target's visible prefix because noise and media rows
+  // render `#i` and `$i` rather than a bare numeric index.
   const indexColumn = useMemo(() => {
-    let highest = 0;
-    for (const option of options) {
-      highest = Math.max(highest, option.index);
-    }
-    return `${Math.max(3, String(highest).length)}ch`;
-  }, [options]);
+    const widths =
+      activeSelectionTarget === "noise"
+        ? noiseOptions.map((item) => `#${item.index}`.length)
+        : activeSelectionTarget === "media"
+          ? mediaOptions.map((item) => `$${item.index}`.length)
+          : options.map((option) => String(option.index).length);
+    return `${Math.max(1, ...widths)}ch`;
+  }, [activeSelectionTarget, mediaOptions, noiseOptions, options]);
 
   /** Open the popover anchored to the line input and remember the current row. */
   const show = () => {
@@ -262,11 +287,24 @@ export function LineSelectionPicker({
       if (!container) {
         return;
       }
-      const targetIndex =
-        selectionTarget === "noise" ? currentNoiseIndex : initialScrollIndex.current;
-      const targetRefs = selectionTarget === "noise" ? noiseRowRefs.current : rowRefs.current;
-      const row = targetIndex === null ? null : targetRefs.get(targetIndex);
-      const focusTarget = row ?? targetRefs.values().next().value;
+      let row: HTMLElement | null;
+      let first: HTMLElement | undefined;
+      if (activeSelectionTarget === "noise") {
+        row =
+          currentNoiseIndex === null ? null : (noiseRowRefs.current.get(currentNoiseIndex) ?? null);
+        first = noiseRowRefs.current.values().next().value;
+      } else if (activeSelectionTarget === "media") {
+        const selectedId = mediaSelection[0] ?? null;
+        row = selectedId === null ? null : (mediaRowRefs.current.get(selectedId) ?? null);
+        first = mediaRowRefs.current.values().next().value;
+      } else {
+        row =
+          initialScrollIndex.current === null
+            ? null
+            : (rowRefs.current.get(initialScrollIndex.current) ?? null);
+        first = rowRefs.current.values().next().value;
+      }
+      const focusTarget = row ?? first;
       focusTarget?.focus({ preventScroll: true });
       if (!row) {
         return;
@@ -278,7 +316,7 @@ export function LineSelectionPicker({
       container.scrollTop = Math.max(0, Math.min(maximum, offset - container.clientHeight * 0.3));
     });
     return () => cancelAnimationFrame(frame);
-  }, [currentNoiseIndex, open, selectionTarget]);
+  }, [activeSelectionTarget, currentNoiseIndex, mediaSelection, open]);
 
   /** Commit a selection and make sure the current line is one of its members. */
   const applySelection = (
@@ -341,6 +379,14 @@ export function LineSelectionPicker({
       tokens: tokensFromNoiseIndices(next),
       enable: next.length > 0,
     });
+  };
+
+  /** Select one placed media element and reveal its Inspector properties. */
+  const pickMedia = (item: EditorMediaElementOption) => {
+    editorMediaElementSelection.set([item.id]);
+    openInspector("lines");
+    marquee.stop();
+    setOpen(false);
   };
 
   /** Ctrl-click on the noise folder header: select all noise areas or clear filter. */
@@ -570,16 +616,24 @@ export function LineSelectionPicker({
             <Segmented
               className="line-selection-target-switch"
               ariaLabel={t("editorPanels.multiLine.selectionTarget")}
-              value={selectionTarget}
+              value={activeSelectionTarget}
               options={[
                 {
                   value: "lines",
-                  label: t("editorPanels.multiLine.judgeLines"),
+                  label: t("editorPanels.multiLine.lines"),
                 },
                 {
                   value: "noise",
-                  label: t("editorPanels.multiLine.noiseFields"),
+                  label: t("editorPanels.multiLine.noise"),
                 },
+                ...(mediaTargetAvailable
+                  ? [
+                      {
+                        value: "media" as const,
+                        label: t("editorPanels.linePanel.elementKind.mediaElements"),
+                      },
+                    ]
+                  : []),
               ]}
               onChange={(target) => {
                 marquee.stop();
@@ -605,9 +659,10 @@ export function LineSelectionPicker({
                   !(target instanceof HTMLElement) ||
                   (!target.closest("[data-line-index]") &&
                     !target.closest("[data-noise-index]") &&
+                    !target.closest("[data-media-element-id]") &&
                     !target.closest(".line-folder-header"))
                 ) {
-                  if (selectionTarget === "lines") {
+                  if (activeSelectionTarget === "lines") {
                     beginMarquee(event, -1);
                   }
                 }
@@ -629,7 +684,7 @@ export function LineSelectionPicker({
                   aria-hidden="true"
                 />
               )}
-              {selectionTarget === "lines" &&
+              {activeSelectionTarget === "lines" &&
                 groups.map((group) => {
                   const activeSet = marqueePreview ?? selectedSet;
                   const picked = group.entries.filter((entry) => activeSet.has(entry.index)).length;
@@ -703,7 +758,7 @@ export function LineSelectionPicker({
                     </LineSelectionFolder>
                   );
                 })}
-              {selectionTarget === "noise" && (
+              {activeSelectionTarget === "noise" && (
                 <NoiseSelectionFolder
                   items={noiseOptions}
                   folded={collapsed.has(NOISE_FOLDER_FOLD_KEY)}
@@ -718,6 +773,19 @@ export function LineSelectionPicker({
                   onToggle={() => toggleGroup(NOISE_FOLDER_FOLD_KEY)}
                   onToggleSelectAll={toggleSelectAllNoise}
                   onSelectItem={pickNoise}
+                />
+              )}
+              {activeSelectionTarget === "media" && (
+                <MediaSelectionList
+                  options={mediaOptions}
+                  selection={mediaSelection}
+                  rowRefs={mediaRowRefs}
+                  onSelect={(id) => {
+                    const item = mediaOptions.find((option) => option.id === id);
+                    if (item) {
+                      pickMedia(item);
+                    }
+                  }}
                 />
               )}
             </div>

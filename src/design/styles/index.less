@@ -124,6 +124,7 @@
     [data-redux-listbox="true"],
     [role="tree"],
     .redux-tree-folder-disclosure,
+    .redux-segmented-option,
     [data-inspector-auto-focus="true"]
   ):focus-visible,
 :root[data-input-mode="keyboard"]
@@ -133,6 +134,7 @@
     [data-redux-listbox="true"],
     [role="tree"],
     .redux-tree-folder-disclosure,
+    .redux-segmented-option,
     [data-inspector-auto-focus="true"]
   ):focus-visible {
   outline: none;
@@ -144,6 +146,14 @@
 // visible immediately; later pointer or keyboard focus clears the marker.
 .redux-app-root.redux-app-root [data-inspector-auto-focus="true"]:focus {
   .focus-ring(-2px);
+}
+
+// Focused list surfaces inherit the active theme's control radius. Feature
+// sheets may make a list fill its available scroll region, but the focus answer
+// still uses that surface's own measured box rather than the Inspector shell.
+.redux-app-root.redux-app-root
+  :is([data-redux-listbox="true"], [role="tree"]):is(:focus, :focus-visible) {
+  border-radius: var(--radius-control);
 }
 
 // Popups portal outside `.redux-app-root`, so the activation rule above cannot reach
