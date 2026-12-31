@@ -3,7 +3,6 @@
 import { createCanonical } from "./journeySupport.mjs";
 import {
   boundsOf,
-  clickExpression,
   clickPoint,
   clickSelector,
   dragPoint,
@@ -36,25 +35,22 @@ async function replaceInput(runner, selector, value) {
   await settle(180);
 }
 
-/** Add one native noise area through the visible line-tree menu. */
+/** Add one native noise area through the visible chart-element face. */
 async function addNoiseArea(runner) {
   await openLineList(runner);
+  // Chart elements now have separate list faces: switch to the noise-area face
+  // first, then use its direct create action. Keep the journey on the visible
+  // product path instead of reaching into the chart API.
   await clickSelector(
     runner,
-    ".line-tree-footer button",
-    `Boolean(document.querySelector('.line-tree-add-menu[popover]:popover-open'))`,
-  );
-  await clickExpression(
-    runner,
-    `document.querySelectorAll('.line-tree-add-menu [role="menuitem"]')[1]`,
-    `Boolean(document.querySelector('.line-tree-add-menu .redux-menu-submenu'))`,
+    '.line-panel-element-kind [role="radio"]:nth-of-type(2)',
+    `Boolean(document.querySelector('.line-element-tree--noise'))`,
   );
   await clickSelector(
     runner,
-    '.line-tree-add-menu .redux-menu-submenu [role="menuitem"]',
-    `Boolean(document.querySelector('.redux-popconfirm[data-state="open"] input'))`,
+    ".line-element-tree--noise .line-tree-footer button",
+    `Boolean(document.querySelector('.noise-area-row[data-noise-area-key]'))`,
   );
-  await clickSelector(runner, ".redux-popconfirm-actions button:last-child");
   await runner.waitFor(
     "native noise area created",
     async () => (await readBlockAreas(runner)).length === 1,
