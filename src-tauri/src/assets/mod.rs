@@ -5,6 +5,7 @@
 //! Extension packages with their install, removal, and watchdog rules, and
 //! standalone user script folders.
 
+pub(crate) mod bundled_sync;
 pub(crate) mod extensions;
 pub(crate) mod scripts;
 pub(crate) mod skins;

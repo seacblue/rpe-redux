@@ -257,6 +257,12 @@ fn main() {
             update::local_update_worker::cleanup_finished_helper(app.handle());
             app::migration::run(app.handle());
             update::updater::refresh_installed_version(app.handle());
+            if let Err(error) = assets::bundled_sync::synchronize(app.handle()) {
+                // A locked or read-only deployment root must not make the
+                // editor unlaunchable; the resource roots remain available to
+                // the scanners and the next startup can retry the sync.
+                eprintln!("Could not synchronize bundled resources: {error}");
+            }
             if let Err(error) = storage::backup::promote_pending_import(app.handle()) {
                 eprintln!("{error}");
             }

@@ -44,7 +44,7 @@ const BUILTIN_SKIN_IDS: &[&str] = &["builtin_reducer_cells", "builtin_phiskin"];
 /// An upgrader can leave one of these behind in the portable install folder.
 /// They hold the pre-rename shipped skin, so the scanner skips them instead of
 /// listing a second built-in entry; only [`BUILTIN_SKIN_ID`] is the built-in.
-const LEGACY_BUILTIN_SKIN_IDS: &[&str] = &["default", "built_in_original"];
+pub(crate) const LEGACY_BUILTIN_SKIN_IDS: &[&str] = &["default", "built_in_original"];
 
 /// One note-skin package as the picker sees it.
 #[derive(Clone, Serialize)]
