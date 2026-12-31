@@ -228,16 +228,18 @@ export function LineSelectionPicker({
       })),
     [groups, t],
   );
-  // Inspector line rows reserve a three-character number column. Keep the
-  // picker on that same tab stop so names line up across both surfaces, while
-  // expanding only when an unusually long index needs more room.
+  // Keep every visible row on one tab stop sized to the longest label in the
+  // picker. Include each target's visible prefix because noise and media rows
+  // render `#i` and `$i` rather than a bare numeric index.
   const indexColumn = useMemo(() => {
-    let highest = 0;
-    for (const option of options) {
-      highest = Math.max(highest, option.index);
-    }
-    return `${Math.max(3, String(highest).length)}ch`;
-  }, [options]);
+    const widths =
+      activeSelectionTarget === "noise"
+        ? noiseOptions.map((item) => `#${item.index}`.length)
+        : activeSelectionTarget === "media"
+          ? mediaOptions.map((item) => `$${item.index}`.length)
+          : options.map((option) => String(option.index).length);
+    return `${Math.max(1, ...widths)}ch`;
+  }, [activeSelectionTarget, mediaOptions, noiseOptions, options]);
 
   /** Open the popover anchored to the line input and remember the current row. */
   const show = () => {
