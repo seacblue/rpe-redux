@@ -16,6 +16,7 @@ import {
 const INSPECTOR_FOCUS_TARGET_SELECTOR =
   "button, input, select, textarea, a[href], [contenteditable='true'], [tabindex], [data-inspector-focus-scope='true']";
 const INSPECTOR_FOCUS_SCOPE_SELECTOR = "[data-inspector-focus-scope='true']";
+const INSPECTOR_LIST_SURFACE_SELECTOR = "[data-redux-listbox='true'], [role='tree']";
 const INSPECTOR_AUTO_FOCUS_ATTRIBUTE = "data-inspector-auto-focus";
 const INSPECTOR_AUTO_FOCUS_SELECTOR = `[${INSPECTOR_AUTO_FOCUS_ATTRIBUTE}="true"]`;
 const NON_FOCUSABLE_INPUT_TYPES = new Set(["hidden"]);
@@ -105,6 +106,26 @@ function readInspectorScopeTargets(scope: HTMLElement): HTMLElement[] {
   // reachable through native reverse traversal from the first body control.
   const bodyTargets = targets.filter((element) => element.closest("header") === null);
   return bodyTargets.length > 0 ? bodyTargets : targets;
+}
+
+/** Resolve the control that route activation should enter without flattening the outer Tab path. */
+function readInspectorEntryTarget(
+  surfaceRoot: HTMLElement,
+  outerTarget: HTMLElement | null,
+): HTMLElement | null {
+  const listSurface = Array.from(
+    surfaceRoot.querySelectorAll<HTMLElement>(INSPECTOR_LIST_SURFACE_SELECTOR),
+  ).find((element) => !isUnavailableFocusTarget(element) && !isLocalKeyboardSurface(element));
+  if (listSurface) {
+    return listSurface;
+  }
+  if (!outerTarget) {
+    return null;
+  }
+  if (!isInspectorFocusScope(outerTarget)) {
+    return outerTarget;
+  }
+  return readInspectorScopeTargets(outerTarget)[0] ?? null;
 }
 
 /** Whether focus may be moved automatically without interrupting an Inspector control. */
@@ -197,7 +218,8 @@ export function useInspectorFieldFocus({
     if (!root || disabled || root.hidden) {
       return undefined;
     }
-    let firstTarget = readInspectorFocusTargets(root)[0] ?? null;
+    let firstScopeTarget = readInspectorFocusTargets(root)[0] ?? null;
+    let firstTarget = readInspectorEntryTarget(root, firstScopeTarget);
     if (firstTarget && mayAutofocus(root)) {
       focusInspectorField(firstTarget, true, true);
     }
@@ -222,13 +244,14 @@ export function useInspectorFieldFocus({
       typeof MutationObserver === "undefined"
         ? null
         : new MutationObserver(() => {
-            const nextFirst = readInspectorFocusTargets(root)[0] ?? null;
-            if (nextFirst === firstTarget) {
+            const nextScopeTarget = readInspectorFocusTargets(root)[0] ?? null;
+            if (nextScopeTarget === firstScopeTarget) {
               return;
             }
-            firstTarget = nextFirst;
-            if (nextFirst) {
-              scheduleFocus(nextFirst);
+            firstScopeTarget = nextScopeTarget;
+            firstTarget = readInspectorEntryTarget(root, nextScopeTarget);
+            if (firstTarget) {
+              scheduleFocus(firstTarget);
             }
           });
     observer?.observe(root, {
@@ -298,7 +321,7 @@ export function useInspectorFieldFocus({
         return;
       }
       if (isInspectorFocusScope(target) && (event.key === "Enter" || event.key === " ")) {
-        const firstTarget = readInspectorScopeTargets(target as HTMLElement)[0];
+        const firstTarget = readInspectorEntryTarget(target as HTMLElement, target as HTMLElement);
         if (firstTarget) {
           event.preventDefault();
           focusInspectorField(firstTarget, false);

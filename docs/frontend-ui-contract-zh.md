@@ -123,13 +123,13 @@
 
 Inspector 页面采用两级键盘导航。`InspectorPage` 和
 `InspectorPageSplit` 的每个 face 都是一级目标（`tabIndex=0`，使用统一蓝色
-焦点环），页面内部控件不会被拼进外层 Tab 链。一级目标获得焦点后按 Enter
-或空格，会进入该页面的第一个可用控件；进入后由原生表单 Tab 顺序和
-listbox 自己的方向键/Home/End、Enter/空格行为负责。listbox 会带上统一的
-`data-redux-listbox="true"` 标记并显示相同焦点环。空 Inspector 导航通过
+焦点环），页面内部控件不会被拼进外层 Tab 链。路由选择页面时会直接进入页面
+内部第一个可用控件；如果用户之后把焦点放回一级目标，按 Enter 或空格也会进入
+同一个内部控件。高密度列表表单必须先暴露列表表面——使用
+`data-redux-listbox="true"` 的 listbox，或可聚焦的 `role="tree"`——路由进入时
+不能跳到第一行或第一项。列表表面获得焦点后，由列表自己的方向键/Home/End、
+Enter/空格行为负责；之后再继续原生表单 Tab 顺序。空 Inspector 导航通过
 `focusScope={false}` 退出一级目标，让导航按钮继续直接参与 Tab 导航。
-复杂树页面可以把可聚焦的 `role="tree"` 作为第一个内部表面：这样 Enter
-后先强调整个列表，再由原生 Tab 进入下拉按钮和具体行。
 
 ```tsx
 <InspectorPage
