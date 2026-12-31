@@ -148,7 +148,6 @@ export function MultiEditPane({
           className="multi-edit-mode"
           ariaLabel={t("editorPanels.multiEdit.mode")}
           value={mode}
-          selectionIndicator="underline"
           options={[
             { value: "edit", label: t("editorPanels.multiEdit.mode.edit") },
             { value: "clone", label: t("editorPanels.multiEdit.mode.clone") },

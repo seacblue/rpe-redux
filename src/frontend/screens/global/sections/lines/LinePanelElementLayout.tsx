@@ -70,7 +70,6 @@ export function LinePanelElementLayout({
       <Segmented<ChartElementKind>
         ariaLabel={t("editorPanels.linePanel.elementKind")}
         className="is-block line-panel-element-kind"
-        selectionIndicator="underline"
         value={elementKind}
         options={elementKindOptions}
         onChange={onElementKindChange}
