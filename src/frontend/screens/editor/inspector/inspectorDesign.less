@@ -98,6 +98,16 @@
   animation: redux-empty-state-in var(--design-dur-enter) var(--design-ease-enter) both;
 }
 
+// A folder-owned empty hint is one compact line inside the folder body. It must
+// not inherit the pane-level flex growth or reserve the entire Inspector body.
+.inspector-empty-hint-inline {
+  display: block;
+  flex: 0 0 auto;
+  min-height: 0;
+  padding: var(--space-1) var(--space-2);
+  text-align: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .inspector-empty-hint {
     animation: none;
