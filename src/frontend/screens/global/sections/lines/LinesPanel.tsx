@@ -18,7 +18,15 @@
  * not enable multi-line timeline editing. That switch stays in the multi-line
  * inspector.
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { LinePanelView, type ChartElementKind } from "./LinePanel.tsx";
 import type { LineInspectorView } from "./LinePanel.tsx";
 import { useEditorRuntimeValue } from "../../../editor/workspace/runtime/composition/EditorRuntime.tsx";
@@ -43,7 +51,13 @@ import {
 import { viewControls } from "../../../editor/workspace/runtime/commands/viewControls.ts";
 import type { GlobalView } from "../../globalView.ts";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
+import { elementGroupNames } from "../../../../../core/global/chart/elementGroups.ts";
 import { useEditingFeature } from "../../../settings/editingCapabilities.ts";
+
+type ElementFolderSelection = {
+  readonly kind: "noiseAreas" | "mediaElements";
+  readonly group: number;
+};
 
 const EMPTY_SELECTION: readonly number[] = Object.freeze([]);
 const EMPTY_ID_SELECTION: ReadonlySet<string> = Object.freeze(new Set<string>());
@@ -102,7 +116,17 @@ export function LinesPanel() {
   const [collapsedLineGroups, setCollapsedLineGroups] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [noiseGroupFolded, setNoiseGroupFolded] = useState(false);
+  const [collapsedNoiseFolders, setCollapsedNoiseFolders] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
+  const [collapsedMediaFolders, setCollapsedMediaFolders] = useState<ReadonlySet<number>>(
+    () => new Set(),
+  );
+  const [noiseFolderGroup, setNoiseFolderGroup] = useState(0);
+  const [mediaFolderGroup, setMediaFolderGroup] = useState(0);
+  const [selectedElementFolder, setSelectedElementFolder] = useState<ElementFolderSelection | null>(
+    null,
+  );
   useEffect(() => {
     const previous = previousActiveInspector.current;
     previousActiveInspector.current = activeInspector;
@@ -221,6 +245,7 @@ export function LinesPanel() {
   };
 
   const selectNoiseArea = (areaKey: string) => {
+    setSelectedElementFolder(null);
     const session = linePanel?.props.session;
     if (session && (session.multiLineActive || session.multiLineNoiseIndices.length > 0)) {
       viewControls.setMultiLineNoiseSelection([], { tokens: [] });
@@ -231,11 +256,22 @@ export function LinesPanel() {
     setLineView("properties");
   };
 
-  const toggleNoiseGroup = () => {
-    setNoiseGroupFolded((previous) => !previous);
+  const toggleFolder = (setter: Dispatch<SetStateAction<ReadonlySet<number>>>, group: number) => {
+    setter((previous) => {
+      const next = new Set(previous);
+      if (next.has(group)) {
+        next.delete(group);
+      } else {
+        next.add(group);
+      }
+      return next;
+    });
   };
+  const toggleNoiseFolder = (group: number) => toggleFolder(setCollapsedNoiseFolders, group);
+  const toggleMediaFolder = (group: number) => toggleFolder(setCollapsedMediaFolders, group);
 
   const changeElementKind = (kind: ChartElementKind) => {
+    setSelectedElementFolder(null);
     setElementKind(kind);
     setLineView("lines");
     if (kind !== "mediaElements") {
@@ -246,6 +282,7 @@ export function LinesPanel() {
     }
   };
   const selectMediaElement = (id: ChartObjectId) => {
+    setSelectedElementFolder(null);
     editorMediaElementSelection.set([id]);
   };
   const onMediaBack = () => {
@@ -254,10 +291,28 @@ export function LinesPanel() {
     setLineView("lines");
   };
 
+  const addNoiseFolder = () => {
+    const created = linePanel?.props.onCreateNoiseFolder();
+    if (created !== null && created !== undefined) {
+      setNoiseFolderGroup(created);
+    }
+  };
+  const addMediaFolder = () => {
+    const created = linePanel?.props.onCreateMediaFolder();
+    if (created !== null && created !== undefined) {
+      setMediaFolderGroup(created);
+    }
+  };
+  const noiseFolderCount = elementGroupNames(chart, "noiseAreas").length;
+  const mediaFolderCount = elementGroupNames(chart, "mediaElements").length;
+  const activeNoiseFolderGroup = Math.min(noiseFolderGroup, Math.max(0, noiseFolderCount - 1));
+  const activeMediaFolderGroup = Math.min(mediaFolderGroup, Math.max(0, mediaFolderCount - 1));
+
   if (!linePanel) {
     return null;
   }
   const selectLine = (index: number, scrollTop: number) => {
+    setSelectedElementFolder(null);
     clearBlockAreaSelection();
     const session = linePanel.props.session;
     if (session.isMultiLineNoise) {
@@ -267,6 +322,19 @@ export function LinesPanel() {
     }
     linePanel.props.onSelectLine(index, scrollTop);
   };
+  const selectElementFolder = (kind: ElementFolderSelection["kind"], group: number) => {
+    setSelectedElementFolder({ kind, group });
+    setSelectedLineFolder(null);
+    clearBlockAreaSelection();
+    editorMediaElementSelection.set([]);
+    if (kind === "noiseAreas") {
+      setNoiseFolderGroup(group);
+    } else {
+      setMediaFolderGroup(group);
+    }
+    setElementKind(kind);
+    setLineView("properties");
+  };
   return (
     <LinePanelView
       {...linePanel.props}
@@ -275,10 +343,13 @@ export function LinesPanel() {
       selectedLineIds={selectedLineIds}
       selectedFolderGroup={folderGroup}
       selectedBlockAreaKey={selectedBlockAreaKey}
+      selectedElementFolder={selectedElementFolder}
       collapsedLineGroups={collapsedLineGroups}
-      noiseGroupFolded={noiseGroupFolded}
+      collapsedNoiseFolders={collapsedNoiseFolders}
+      collapsedMediaFolders={collapsedMediaFolders}
       onToggleLineGroup={toggleLineGroup}
-      onToggleNoiseGroup={toggleNoiseGroup}
+      onToggleNoiseFolder={toggleNoiseFolder}
+      onToggleMediaFolder={toggleMediaFolder}
       onLineSelectionChange={changeLineSelection}
       onSelectFolder={selectFolder}
       onSelectBlockArea={selectNoiseArea}
@@ -290,6 +361,12 @@ export function LinesPanel() {
       selectedMediaElementId={selectedMediaElementId}
       onSelectMediaElement={selectMediaElement}
       mediaElementsAvailable={mediaElementsAvailable}
+      noiseFolderGroup={activeNoiseFolderGroup}
+      mediaFolderGroup={activeMediaFolderGroup}
+      onSelectNoiseFolder={(group) => selectElementFolder("noiseAreas", group)}
+      onSelectMediaFolder={(group) => selectElementFolder("mediaElements", group)}
+      onAddNoiseFolder={addNoiseFolder}
+      onAddMediaFolder={addMediaFolder}
       treeLayout={layout}
     />
   );

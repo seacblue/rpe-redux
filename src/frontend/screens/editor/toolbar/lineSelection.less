@@ -43,54 +43,20 @@
 .redux-app-root .redux-toolbar .line-picker-control .toolbar-field-line-input {
   width: 100%;
   padding-left: var(--space-1);
-  padding-right: var(--tool-cell);
+  padding-right: calc(var(--design-control-height-compact) + var(--space-2));
   border-radius: var(--radius-control);
   font-size: var(--type-body);
   font-variant-numeric: tabular-nums;
 }
 
-// The trigger is a compact pill inset in the field, not a full-height second
-// button: the field's border stays visible on every side, and the hover fill
-// keeps the same radius as the split-action chevrons.
+// The design-owned trigger is positioned inside the field. Its hit box and
+// chevron size come from DropdownTrigger; this sheet supplies placement only.
 .line-picker-toggle {
   position: absolute;
-  display: inline-grid;
-  place-items: center;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--field-ink);
-  --icon-color: var(--field-ink);
-  cursor: var(--app-cursor-pointer);
-  transition:
-    background-color var(--design-dur-tint) ease,
-    color var(--design-dur-tint) ease;
+  top: 50%;
+  right: var(--space-0-5);
   z-index: 1;
-}
-
-// The pill is centred in the trailing chevron cell. The component-qualified
-// selector outranks IconButton's `md` preset, whose fixed 32px box would
-// otherwise overflow the 34px field and leave the pill off-centre.
-.redux-app-root .redux-toolbar .line-picker-control .line-picker-toggle {
-  top: 3px;
-  right: 2px;
-  bottom: 3px;
-  width: var(--control-height-compact);
-  min-width: var(--control-height-compact);
-  height: auto;
-  min-height: 0;
-}
-
-.line-picker-toggle:hover,
-.line-picker-toggle[aria-expanded="true"] {
-  color: var(--field-ink);
-}
-
-.line-picker-toggle[aria-expanded="true"] .redux-icon {
-  transform: rotate(180deg);
+  transform: translateY(-50%);
 }
 
 .line-selection-popover {
@@ -129,7 +95,7 @@
   flex-direction: column;
   gap: var(--tree-folder-gap);
   min-height: 0;
-  padding: var(--space-2);
+  padding: 0 var(--space-2) var(--space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -142,7 +108,7 @@
   align-self: center;
   width: max-content;
   max-width: calc(100% - var(--space-4));
-  margin: var(--space-2) auto 0;
+  margin: var(--space-2) auto;
 }
 
 .line-selection-marquee {
@@ -170,11 +136,11 @@
 // A partial selection stays lighter than a full one. Full selection is owned by
 // TreeFolder's `.is-selected` state and therefore uses the Inspector's active
 // fill and hover treatment unchanged.
-.line-selection-folder[data-state="some"] > .line-folder-header {
+.line-selection-folder[data-state="some"] > .redux-tree-folder-header {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
-.line-selection-folder[data-state="some"] > .line-folder-header:hover {
+.line-selection-folder[data-state="some"] > .redux-tree-folder-header:hover {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 

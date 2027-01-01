@@ -78,6 +78,18 @@ test("createBlockArea appends a default area, selects it, and undoes in one step
   assert.equal(session.chart.blockAreaList, undefined);
 });
 
+test("noise areas reject notes on both create and update paths", () => {
+  const session = makeSession();
+  const created = createBlockArea(session, { notes: [] });
+  assert.equal(created.ok, false);
+  assert.equal(created.error, "notes_forbidden");
+  const valid = createBlockArea(session);
+  assert.equal(valid.ok, true);
+  const updated = updateBlockAreaProps(session, valid.id, { notes: [] });
+  assert.equal(updated.ok, false);
+  assert.equal(updated.error, "notes_forbidden");
+});
+
 test("duplicateBlockArea deep-clones unknown fields, advanced event fields, and assigns fresh IDs", () => {
   selectBlockArea(null);
   const session = makeSession();

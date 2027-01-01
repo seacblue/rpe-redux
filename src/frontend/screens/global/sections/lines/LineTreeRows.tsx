@@ -194,13 +194,9 @@ export function LineFolderSection({
   return (
     <TreeFolder
       label={label}
-      className="line-folder"
+      variant="list"
       selected={selected}
       folded={folded}
-      headerClassName="line-folder-header"
-      bodyClassName="line-folder-body"
-      rowsClassName="line-folder-rows"
-      reserveDragSpace={false}
       name={name}
       count={count}
       actions={actions}
@@ -228,7 +224,6 @@ export interface LineTreeGridProps {
   activeLineIndex: number;
   activeGroup: number;
   folderSelected: boolean;
-  noiseSelected: boolean;
   selectedIndices: ReadonlySet<number>;
   marqueeHits: ReadonlySet<string> | null;
   largeTree: boolean;
@@ -238,10 +233,9 @@ export interface LineTreeGridProps {
   onPointerDown(event: React.PointerEvent<HTMLElement>): void;
   onSelectLine(index: number, event?: ReactMouseEvent<HTMLElement>): void;
   onSelectGroup(group: number): void;
-  noiseSection: ReactNode;
 }
 
-/** Optional card-grid presentation for the judge-line tree and noise group. */
+/** Optional card-grid presentation for the judge-line tree. */
 export function LineTreeGrid({
   chart,
   lines,
@@ -250,7 +244,6 @@ export function LineTreeGrid({
   activeLineIndex,
   activeGroup,
   folderSelected,
-  noiseSelected,
   selectedIndices,
   marqueeHits,
   largeTree,
@@ -260,7 +253,6 @@ export function LineTreeGrid({
   onPointerDown,
   onSelectLine,
   onSelectGroup,
-  noiseSection,
 }: LineTreeGridProps) {
   return (
     <div className="line-grid">
@@ -273,21 +265,13 @@ export function LineTreeGrid({
         >
           <header
             className="line-grid-group-header"
-            data-selected={
-              !noiseSelected && folderSelected && group === activeGroup ? "true" : undefined
-            }
-            aria-current={
-              !noiseSelected && folderSelected && group === activeGroup ? "true" : undefined
-            }
+            data-selected={folderSelected && group === activeGroup ? "true" : undefined}
+            aria-current={folderSelected && group === activeGroup ? "true" : undefined}
             onClick={() => onSelectGroup(group)}
           >
             <Icon name="folder" size={15} />
             <span className="line-grid-group-label">{label}</span>
-            <small>
-              {t("editorPanels.linePanel.count", {
-                count: buckets[group]?.length ?? 0,
-              })}
-            </small>
+            <small>{buckets[group]?.length ?? 0}</small>
           </header>
           <div className="line-grid-cards">
             {buckets[group]?.length ? (
@@ -303,10 +287,8 @@ export function LineTreeGrid({
                     chart={chart}
                     line={line}
                     index={index}
-                    active={!noiseSelected && index === activeLineIndex}
-                    selected={
-                      !noiseSelected && (marqueeHits?.has(key) ?? selectedIndices.has(index))
-                    }
+                    active={index === activeLineIndex}
+                    selected={marqueeHits?.has(key) ?? selectedIndices.has(index)}
                     rowRef={(row) => registerRowRef(index, row)}
                     onPointerDown={onPointerDown}
                     onSelect={onSelectLine}
@@ -331,7 +313,6 @@ export function LineTreeGrid({
           </div>
         </FolderDropSection>
       ))}
-      {noiseSection}
     </div>
   );
 }

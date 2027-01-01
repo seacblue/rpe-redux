@@ -46,6 +46,8 @@ export interface BlockAreaInterval {
 export interface BlockArea {
   /** Editor-only stable object identity, stripped by export projection. */
   id?: ChartObjectId;
+  /** Redux-owned flat folder index; missing values belong to the default folder. */
+  Group?: number | string;
   Name?: string;
   /** Optional theme colour, retained in its original JSON representation. */
   color?: unknown;
@@ -60,6 +62,8 @@ export interface BlockArea {
   rotateEvents: BlockAreaEvent[];
   scaleXEvents: BlockAreaEvent[];
   scaleYEvents: BlockAreaEvent[];
+  /** Noise areas are stage regions and never own judge-line notes. */
+  notes?: never;
   [extra: string]: unknown;
 }
 

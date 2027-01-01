@@ -47,6 +47,18 @@ test("line shortcut moves the whole selection to the next line", () => {
   assert.equal(session.chart.judgeLineList[1].notes.length, 3);
 });
 
+test("line shortcut refuses a non-note target line", () => {
+  const session = noteSession();
+  session.chart.judgeLineList[1].Texture = "cover.png";
+  const before = session.chart.judgeLineList[0].notes.map((note) => note.id);
+  assert.equal(shiftSelectionLine(session, 1), false);
+  assert.deepEqual(
+    session.chart.judgeLineList[0].notes.map((note) => note.id),
+    before,
+  );
+  assert.equal(session.chart.judgeLineList[1].notes.length, 0);
+});
+
 test("event edge shortcuts move only one endpoint", () => {
   const chart = createChart();
   chart.judgeLineList[0].eventLayers[0].moveXEvents = [createEvent(0, 100, 0, 4)];

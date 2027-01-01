@@ -92,6 +92,23 @@ test("chart and transaction schemas document native blockAreas contracts", () =>
   assert.match(txNotes, /1000000,0,1/u);
 });
 
+test("chart and transaction schemas document media-element ownership", () => {
+  const chart = chartSchema("chart").jsonSchema;
+  assert.deepEqual(chart.properties.mediaElementList.items, { $ref: "#/$defs/MediaElement" });
+  assert.ok(chart.$defs.MediaElement);
+  assert.equal(chart.$defs.MediaElement.properties.Texture.type, "string");
+  assert.equal(chart.$defs.MediaElement.properties.attachUI.type, "string");
+  assert.equal(chart.$defs.MediaElement.properties.appear, undefined);
+  assert.equal(chart.$defs.MediaElement.properties.disappear, undefined);
+  assert.equal(chart.$defs.MediaElement.properties.lifetime, undefined);
+
+  const transaction = chartSchema("transaction").jsonSchema;
+  assert.ok(transaction.properties.mediaElements.properties.insert);
+  assert.ok(transaction.properties.mediaElements.properties.update);
+  assert.ok(transaction.properties.mediaElements.properties.delete);
+  assert.ok(transaction.$defs.MediaElementPatch);
+});
+
 test("the editor bridge exposes the chart schema without a document", async () => {
   const adapter = createMcpAdapter({
     state: () => ({

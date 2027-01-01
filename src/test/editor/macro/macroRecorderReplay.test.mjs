@@ -452,3 +452,62 @@ test("cross-chart replay skips mismatched targets without blind index fallback a
   assert.equal(targetSession.chart.judgeLineList[1].notes.length, 0);
   assert.equal(chartFingerprint(targetSession.chart), beforeFingerprint);
 });
+
+test("macro replay skips notes.create and cross-line notes.move on non-note lines", () => {
+  const targetSession = makeSessionWithSeedChart("non-note-macro-target");
+  targetSession.chart.judgeLineList[1].Texture = "cover.png";
+  targetSession.chart.judgeLineList[0].notes = [createNote(1, [1, 0, 1], 0)];
+  const before = chartFingerprint(targetSession.chart);
+  const createOutcome = replayMacro(
+    [
+      {
+        historyId: 1,
+        label: "create on texture line",
+        affectedCount: 1,
+        at: 1,
+        replayable: true,
+        payload: {
+          kind: "notes.create",
+          lineIndex: 1,
+          notes: [
+            {
+              id: "00000000-0000-7000-8000-000000000111",
+              type: 1,
+              startTime: [2, 0, 1],
+              endTime: [2, 0, 1],
+              positionX: 0,
+            },
+          ],
+        },
+      },
+    ],
+    targetSession,
+  );
+  assert.equal(createOutcome.appliedSteps, 0);
+  assert.equal(createOutcome.skippedSteps, 1);
+  assert.equal(chartFingerprint(targetSession.chart), before);
+
+  const moveOutcome = replayMacro(
+    [
+      {
+        historyId: 2,
+        label: "move onto texture line",
+        affectedCount: 1,
+        at: 2,
+        replayable: true,
+        payload: {
+          kind: "notes.move",
+          lineIndex: 0,
+          targetLineDelta: 1,
+          targets: [{ index: 0, startTime: [1, 0, 1], positionX: 0, type: 1 }],
+          deltaBeat: [0, 0, 1],
+          deltaX: 10,
+        },
+      },
+    ],
+    targetSession,
+  );
+  assert.equal(moveOutcome.appliedSteps, 0);
+  assert.equal(moveOutcome.skippedSteps, 1);
+  assert.equal(chartFingerprint(targetSession.chart), before);
+});

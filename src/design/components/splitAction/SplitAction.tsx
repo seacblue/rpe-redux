@@ -4,7 +4,7 @@
  * size; the popup and chosen action belong to the caller.
  */
 import { forwardRef, type CSSProperties, type ReactNode, type Ref } from "react";
-import { Icon } from "../icon/Icon.tsx";
+import { DropdownChevron } from "../select/DropdownTrigger.tsx";
 
 /** Props for the split action: one label, two handlers, and optional per-half overrides. */
 export interface SplitActionProps {
@@ -92,7 +92,7 @@ export const SplitAction = forwardRef<HTMLDivElement, SplitActionProps>(function
         disabled={toggleDisabled ?? disabled}
         onClick={onToggle}
       >
-        <Icon name="chevronDown" size={14} />
+        <DropdownChevron expanded={open} />
       </button>
     </div>
   );

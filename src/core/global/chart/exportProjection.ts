@@ -13,6 +13,7 @@ import {
   DEFAULT_BEZIER_POINTS,
   EVENT_TRACKS,
   HOOK_TAIL_FIELD,
+  NO_LINE_PARENT,
   serializeChart,
   type Chart,
   type ControlPoint,
@@ -25,6 +26,8 @@ import {
 import { CONTROL_TRACKS, type ControlTrackField } from "./chartTracks.ts";
 import { NOTE_ABOVE } from "./noteDirection.ts";
 import { BLOCK_AREA_EVENT_TRACKS, type BlockArea, type BlockAreaEvent } from "./noise/blockArea.ts";
+import { mediaElementAssetName, type MediaElement } from "./media/mediaElement.ts";
+import type { Beat } from "./timing/beat.ts";
 
 /** Range for the 16-digit numeric package ids native RPE uses. */
 const PACKAGE_ID_MODULUS = 10_000_000_000_000_000n;
@@ -34,6 +37,12 @@ const FNV_MASK = 0xffffffffffffffffn;
 
 /** Native RPE's end distance for the synthetic control tracks. */
 const CONTROL_X_END = 9_999_999;
+
+/** Finite chart beat used as the tail of a static media-element line. */
+const MEDIA_EXPORT_END: Beat = [1_000_000, 0, 1];
+
+/** Chart start beat shared by generated media-element tracks. */
+const CHART_START: Beat = [0, 0, 1];
 
 /** One entry of the shared control-track catalog. */
 type ControlTrack = (typeof CONTROL_TRACKS)[number];
@@ -309,6 +318,7 @@ function stripBlockAreaForExport(area: BlockArea): BlockArea {
   }
   const next: BlockArea = { ...area };
   delete next.id;
+  delete next.Group;
   for (const track of BLOCK_AREA_EVENT_TRACKS) {
     const events = area[track];
     if (!Array.isArray(events)) {
@@ -329,6 +339,66 @@ function stripBlockAreaForExport(area: BlockArea): BlockArea {
   return next;
 }
 
+/** Create one flat native event without assigning an editor-only object id. */
+function mediaLineEvent(startTime: Beat, endTime: Beat, value: number): JudgeLineEvent {
+  return {
+    startTime: [...startTime],
+    endTime: [...endTime],
+    start: value,
+    end: value,
+    easingType: 1,
+    easingLeft: 0,
+    easingRight: 1,
+    bezier: 0,
+    bezierPoints: [...DEFAULT_BEZIER_POINTS],
+    linkgroup: 0,
+  };
+}
+
+/** Convert one editor-only media element into the native judge-line shape. */
+function mediaElementToJudgeLine(
+  element: MediaElement,
+  index: number,
+  fallbackZOrder: number,
+): JudgeLine {
+  const assetName = mediaElementAssetName(element) ?? "line.png";
+  const x = Number(element.position.x);
+  const y = Number(element.position.y);
+  const rotation = Number(element.rotation);
+  const scaleX = Number(element.scale.x);
+  const scaleY = Number(element.scale.y);
+  const positionZ = Number(element.position.z);
+  const zOrder = Number.isFinite(positionZ) ? positionZ : fallbackZOrder;
+  const displayName = String(element.Name ?? "").trim() || assetName || `Media ${index + 1}`;
+  const layer: LineEventLayer = {
+    moveXEvents: [mediaLineEvent(CHART_START, MEDIA_EXPORT_END, x)],
+    moveYEvents: [mediaLineEvent(CHART_START, MEDIA_EXPORT_END, y)],
+    rotateEvents: [mediaLineEvent(CHART_START, MEDIA_EXPORT_END, rotation)],
+    alphaEvents: [mediaLineEvent(CHART_START, MEDIA_EXPORT_END, 1)],
+    speedEvents: [mediaLineEvent(CHART_START, MEDIA_EXPORT_END, 10)],
+  };
+  return {
+    Name: displayName,
+    Group: element.Group ?? 0,
+    Texture: assetName,
+    ...(element.attachUI ? { attachUI: element.attachUI } : {}),
+    bpmfactor: 1,
+    father: NO_LINE_PARENT,
+    rotateWithFather: false,
+    isCover: 1,
+    zOrder,
+    anchor: [0.5, 0.5],
+    isGif: /\.gif$/iu.test(assetName),
+    eventLayers: [layer],
+    extended: {
+      scaleXEvents: [mediaLineEvent(CHART_START, MEDIA_EXPORT_END, scaleX)],
+      scaleYEvents: [mediaLineEvent(CHART_START, MEDIA_EXPORT_END, scaleY)],
+    },
+    notes: [],
+    numOfNotes: 0,
+  };
+}
+
 /**
  * Write the export marker and the native RPE package defaults directly.
  *
@@ -343,9 +413,18 @@ function projectChartForExportCore(chart: Chart, chartName = ""): Chart {
   const judgeLineGroup = Array.isArray(projected.judgeLineGroup)
     ? projected.judgeLineGroup
     : ["Default"];
-  const sourceLines = projected.judgeLineList;
+  const sourceLines = Array.isArray(projected.judgeLineList) ? projected.judgeLineList : [];
+  const mediaElements = Array.isArray(projected.mediaElementList) ? projected.mediaElementList : [];
+  const existingZOrder = sourceLines.reduce(
+    (maximum, line) =>
+      Math.max(maximum, Number.isFinite(Number(line.zOrder)) ? Number(line.zOrder) : 0),
+    0,
+  );
+  const mediaLines = mediaElements.map((element, index) =>
+    mediaElementToJudgeLine(element, index, existingZOrder + index + 1),
+  );
   const controlDefaults = createControlDefaults();
-  const lines = sourceLines?.map((line) => {
+  const lines = [...sourceLines, ...mediaLines].map((line) => {
     const normalized = normalizeLine(line, controlDefaults).line;
     delete normalized.id;
     return normalized;
@@ -372,6 +451,12 @@ function projectChartForExportCore(chart: Chart, chartName = ""): Chart {
     judgeLineList: lines,
     ...(blockAreaList !== undefined ? { blockAreaList } : {}),
   };
+  // Media elements and folder names are editor-owned working-chart fields. The
+  // export contract has only native judge lines and noise fields, so media rows
+  // are emitted above as judge lines and the source collections stay private.
+  delete fileChart.mediaElementList;
+  delete fileChart.reduxMediaElementGroups;
+  delete fileChart.reduxNoiseAreaGroups;
   return fileChart;
 }
 

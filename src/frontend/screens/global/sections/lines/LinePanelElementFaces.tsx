@@ -15,22 +15,28 @@ import { NoiseAreaSection } from "./NoiseAreaSection.tsx";
 interface NoiseElementTreeFaceProps {
   chart: Chart;
   selectedBlockAreaKey: string | null;
-  folded: boolean;
-  onToggleFold(): void;
+  activeGroup: number;
+  onSelectGroup(group: number): void;
+  foldedGroups: ReadonlySet<number>;
+  onToggleGroup(group: number): void;
   onSelectBlockArea?(areaKey: string): void;
   onShowProperties(): void;
   onCreateNoiseArea(): void;
+  onCreateFolder(): void;
 }
 
 /** Render the native noise-area list and its direct create action. */
 export function NoiseElementTreeFace({
   chart,
   selectedBlockAreaKey,
-  folded,
-  onToggleFold,
+  activeGroup,
+  onSelectGroup,
+  foldedGroups,
+  onToggleGroup,
   onSelectBlockArea,
   onShowProperties,
   onCreateNoiseArea,
+  onCreateFolder,
 }: NoiseElementTreeFaceProps): React.JSX.Element {
   return (
     <div className="line-element-tree line-element-tree--noise">
@@ -38,8 +44,13 @@ export function NoiseElementTreeFace({
         <NoiseAreaSection
           chart={chart}
           selectedBlockAreaKey={selectedBlockAreaKey}
-          folded={folded}
-          onToggleFold={onToggleFold}
+          activeGroup={activeGroup}
+          onSelectGroup={(group) => {
+            onSelectGroup(group);
+            onShowProperties();
+          }}
+          foldedGroups={foldedGroups}
+          onToggleGroup={onToggleGroup}
           onSelectArea={(areaKey) => {
             onSelectBlockArea?.(areaKey);
             onShowProperties();
@@ -48,6 +59,8 @@ export function NoiseElementTreeFace({
       </div>
       <LineTreeFooter
         addLabel={t("editorPanels.noiseArea.add")}
+        folderLabel={t("editorPanels.linePanel.addFolder")}
+        onAddFolder={onCreateFolder}
         onAdd={() => {
           onCreateNoiseArea();
           onShowProperties();
@@ -60,20 +73,30 @@ export function NoiseElementTreeFace({
 interface MediaElementTreeFaceProps {
   chart: Chart;
   selectedMediaElementId: ChartObjectId | null;
+  activeGroup: number;
+  onSelectGroup(group: number): void;
   onSelectMediaElement(id: ChartObjectId): void;
   onShowProperties(): void;
   onCreateMediaElement(): void;
+  onCreateFolder(): void;
   canCreate: boolean;
+  foldedGroups: ReadonlySet<number>;
+  onToggleGroup(group: number): void;
 }
 
 /** Render the placed-media list and its direct create action. */
 export function MediaElementTreeFace({
   chart,
   selectedMediaElementId,
+  activeGroup,
+  onSelectGroup,
   onSelectMediaElement,
   onShowProperties,
   onCreateMediaElement,
+  onCreateFolder,
   canCreate,
+  foldedGroups,
+  onToggleGroup,
 }: MediaElementTreeFaceProps): React.JSX.Element {
   return (
     <div className="line-element-tree line-element-tree--media">
@@ -81,6 +104,13 @@ export function MediaElementTreeFace({
         <MediaElementSection
           chart={chart}
           selectedId={selectedMediaElementId}
+          activeGroup={activeGroup}
+          onSelectGroup={(group) => {
+            onSelectGroup(group);
+            onShowProperties();
+          }}
+          foldedGroups={foldedGroups}
+          onToggleGroup={onToggleGroup}
           onSelect={(element: MediaElement) => {
             if (element.id) {
               onSelectMediaElement(element.id);
@@ -91,6 +121,8 @@ export function MediaElementTreeFace({
       </div>
       <LineTreeFooter
         addLabel={t("editorPanels.mediaElement.add")}
+        folderLabel={t("editorPanels.linePanel.addFolder")}
+        onAddFolder={onCreateFolder}
         addDisabled={!canCreate}
         onAdd={onCreateMediaElement}
       />

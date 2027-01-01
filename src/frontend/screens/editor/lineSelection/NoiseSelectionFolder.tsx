@@ -11,6 +11,7 @@ import type {
   CSSProperties,
   MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent,
+  ReactNode,
   RefObject,
 } from "react";
 import { noiseAreaSwatchHex } from "../../../../core/global/chart/noise/blockAreaTracks.ts";
@@ -60,6 +61,8 @@ export interface NoiseSelectionFolderProps {
   onToggleSelectAll(): void;
   /** Click one noise-area row with keyboard modifiers. */
   onSelectItem(item: NoiseSelectionItem, modifiers: ListSelectionModifiers): void;
+  /** Optional compact content shown inside an empty folder body. */
+  readonly emptyContent?: ReactNode;
 }
 
 /** Resolve an authored noise colour to uppercase `#RRGGBB`, falling back to the preview default. */
@@ -82,11 +85,9 @@ export function NoiseSelectionFolder({
   onToggle,
   onToggleSelectAll,
   onSelectItem,
+  emptyContent,
 }: NoiseSelectionFolderProps) {
   const { t } = useTranslation();
-  if (items.length === 0) {
-    return null;
-  }
   const title = t("editorPanels.noiseArea.groupTitle");
   const activeSelection = marqueePreview ?? selectedIndices;
   const picked = items.filter((item) => activeSelection.has(item.index)).length;
@@ -100,14 +101,11 @@ export function NoiseSelectionFolder({
   return (
     <TreeFolder
       label={title}
-      className="line-folder line-selection-folder line-selection-noise-folder"
+      variant="list"
+      className="line-selection-folder line-selection-noise-folder"
       selected={all}
       folded={folded}
-      headerClassName="line-folder-header"
-      bodyClassName="line-folder-body"
-      rowsClassName="line-folder-rows line-selection-children"
-      reserveDragSpace={false}
-      icon="layers"
+      rowsClassName="line-selection-children"
       name={
         <Button
           type="button"
@@ -127,68 +125,70 @@ export function NoiseSelectionFolder({
       collapseLabel={t("editorPanels.noiseArea.collapseGroup")}
       data-state={all ? "all" : picked > 0 ? "some" : "none"}
     >
-      {!folded &&
-        items.map((item) => {
-          const previewing = marqueePreview !== null && marqueePreview !== undefined;
-          const previewed = marqueePreview?.has(item.index) ?? false;
-          const committed = selectedIndices.has(item.index);
-          const touched = marqueeTouched?.has(item.index) ?? false;
-          const changing = previewing && touched && previewed !== committed;
-          const removing = changing && committed;
-          const isCurrent = currentIndex === item.index;
-          const swatchHex = noiseSelectionSwatchHex(item.color);
-          return (
-            <ListRow
-              as="button"
-              type="button"
-              ref={(row) => {
-                if (!rowRefs) {
-                  return;
-                }
-                if (row) {
-                  rowRefs.current.set(item.index, row);
-                } else {
-                  rowRefs.current.delete(item.index);
-                }
-              }}
-              key={item.key}
-              className={`line-row line-selection-item line-selection-noise-item${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
-              selected={previewing ? committed && !changing : committed}
-              current={isCurrent}
-              aria-pressed={previewing ? previewed : committed}
-              aria-current={isCurrent ? "true" : undefined}
-              data-noise-index={item.index}
-              data-noise-key={item.key}
-              data-tip-desc={rowHint}
-              onPointerDown={(event) => onRowPointerDown?.(event, item)}
-              onClick={(event) => {
-                if (consumeSuppressedClick?.()) {
-                  return;
-                }
-                onSelectItem(item, {
-                  ctrlKey: event.ctrlKey,
-                  metaKey: event.metaKey,
-                  shiftKey: event.shiftKey,
-                });
-              }}
-            >
-              <span className="line-list-index line-selection-index line-selection-noise-index">
-                #{item.index}
-              </span>
-              <span
-                className="line-selection-noise-swatch"
-                style={{ "--noise-selection-swatch": swatchHex } as CSSProperties}
-                aria-hidden="true"
-              />
-              <span className="line-list-name line-selection-name">{item.name}</span>
-              {item.isInvert && (
-                <span className="line-selection-noise-badge">
-                  {t("editorPanels.noiseArea.invertBadge")}
+      {!folded && items.length === 0
+        ? emptyContent
+        : !folded &&
+          items.map((item) => {
+            const previewing = marqueePreview !== null && marqueePreview !== undefined;
+            const previewed = marqueePreview?.has(item.index) ?? false;
+            const committed = selectedIndices.has(item.index);
+            const touched = marqueeTouched?.has(item.index) ?? false;
+            const changing = previewing && touched && previewed !== committed;
+            const removing = changing && committed;
+            const isCurrent = currentIndex === item.index;
+            const swatchHex = noiseSelectionSwatchHex(item.color);
+            return (
+              <ListRow
+                as="button"
+                type="button"
+                ref={(row) => {
+                  if (!rowRefs) {
+                    return;
+                  }
+                  if (row) {
+                    rowRefs.current.set(item.index, row);
+                  } else {
+                    rowRefs.current.delete(item.index);
+                  }
+                }}
+                key={item.key}
+                className={`line-row line-selection-item line-selection-noise-item${changing && !removing ? " is-marquee-preview" : ""}${removing ? " is-marquee-remove" : ""}`}
+                selected={previewing ? committed && !changing : committed}
+                current={isCurrent}
+                aria-pressed={previewing ? previewed : committed}
+                aria-current={isCurrent ? "true" : undefined}
+                data-noise-index={item.index}
+                data-noise-key={item.key}
+                data-tip-desc={rowHint}
+                onPointerDown={(event) => onRowPointerDown?.(event, item)}
+                onClick={(event) => {
+                  if (consumeSuppressedClick?.()) {
+                    return;
+                  }
+                  onSelectItem(item, {
+                    ctrlKey: event.ctrlKey,
+                    metaKey: event.metaKey,
+                    shiftKey: event.shiftKey,
+                  });
+                }}
+              >
+                <span className="line-list-index line-selection-index line-selection-noise-index">
+                  #{item.index}
                 </span>
-              )}
-            </ListRow>
-          );
-        })}
+                <span
+                  className="line-selection-noise-swatch"
+                  style={{ "--noise-selection-swatch": swatchHex } as CSSProperties}
+                  aria-hidden="true"
+                />
+                <span className="line-list-name line-selection-name">{item.name}</span>
+                {item.isInvert && (
+                  <span className="line-selection-noise-badge">
+                    {t("editorPanels.noiseArea.invertBadge")}
+                  </span>
+                )}
+              </ListRow>
+            );
+          })}
     </TreeFolder>
   );
 }

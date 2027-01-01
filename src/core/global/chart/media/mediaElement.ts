@@ -6,7 +6,6 @@
  * deliberately has no `notes` collection.
  */
 import { isChartObjectId, type ChartObjectId } from "../identity.ts";
-import { compareBeats, isBeat, type Beat } from "../timing/beat.ts";
 
 /** Position of a media element in RPE stage coordinates. */
 export interface MediaElementPosition {
@@ -29,23 +28,25 @@ export interface MediaElementScale {
  * `assetName` is the canonical persisted resource field. `source` is accepted
  * as a forward-compatible alias while callers migrate; at least one must be
  * present and both must identify the same chart-relative image resource when
- * they are supplied together. Media elements intentionally do not own notes.
+ * they are supplied together. `Texture` is the editor-facing media texture
+ * alias and is kept in sync with the canonical resource by the Inspector.
+ * Media elements intentionally do not own notes.
  */
 export interface MediaElement {
   /** Editor-assigned stable identity; omitted only before chart normalization. */
   id?: ChartObjectId;
+  /** Redux-owned flat folder index; missing values belong to the default folder. */
+  Group?: number | string;
   Name?: string;
+  /** Editor-facing image texture alias; must identify the same resource as assetName/source. */
+  Texture?: string;
+  /** Optional game-UI binding owned by this media element. */
+  attachUI?: string;
   assetName?: string;
   source?: string;
   position: MediaElementPosition;
   rotation: number;
   scale: MediaElementScale;
-  /** Optional beat at which the element becomes visible. */
-  appear?: Beat;
-  /** Optional beat at which the element stops being visible. */
-  disappear?: Beat;
-  /** Optional finite lifetime in seconds. */
-  lifetime?: number;
   [extra: string]: unknown;
 }
 
@@ -97,23 +98,64 @@ export function normalizeMediaAssetName(value: unknown): string | null {
 
 /** Return the canonical asset name from the supported `assetName`/`source` aliases. */
 export function mediaElementAssetName(
-  element: Pick<MediaElement, "assetName" | "source">,
+  element: Pick<MediaElement, "assetName" | "source" | "Texture">,
 ): string | null {
   const assetName = normalizeMediaAssetName(element.assetName);
   const source = normalizeMediaAssetName(element.source);
+  const texture = normalizeMediaAssetName(element.Texture);
   if (element.assetName !== undefined && !assetName) {
     return null;
   }
   if (element.source !== undefined && !source) {
     return null;
   }
-  if (!assetName && !source) {
+  if (element.Texture !== undefined && !texture) {
     return null;
   }
-  if (assetName && source && assetName !== source) {
+  if (!assetName && !source && !texture) {
     return null;
   }
-  return assetName ?? source;
+  const aliases = [assetName, source, texture].filter((value): value is string => Boolean(value));
+  if (aliases.some((value) => value !== aliases[0])) {
+    return null;
+  }
+  return aliases[0] ?? null;
+}
+
+/**
+ * Keep the persisted asset aliases aligned when an edit changes one alias.
+ *
+ * A patch that supplies multiple conflicting aliases is left unchanged so the
+ * structural validator can reject it deterministically. A single changed alias
+ * updates the canonical field and any aliases already present on the element.
+ */
+export function syncMediaAssetAliases(
+  current: Pick<MediaElement, "assetName" | "source" | "Texture">,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const keys = ["assetName", "source", "Texture"] as const;
+  const supplied = keys
+    .filter((key) => Object.hasOwn(patch, key) && patch[key] !== undefined)
+    .map((key) => ({ key, value: normalizeMediaAssetName(patch[key]) }));
+  if (!supplied.length || supplied.some(({ value }) => value === null)) {
+    return patch;
+  }
+  const values = new Set(supplied.map(({ value }) => value));
+  if (values.size !== 1) {
+    return patch;
+  }
+  const assetName = supplied[0]?.value;
+  if (!assetName) {
+    return patch;
+  }
+  const next: Record<string, unknown> = { ...patch, assetName };
+  if (Object.hasOwn(current, "source") || supplied.some(({ key }) => key === "source")) {
+    next.source = assetName;
+  }
+  if (Object.hasOwn(current, "Texture") || supplied.some(({ key }) => key === "Texture")) {
+    next.Texture = assetName;
+  }
+  return next;
 }
 
 /** One structural validation failure returned by the pure media validator. */
@@ -199,7 +241,23 @@ export function mediaElementValidationIssues(
       `${path}.Name must be a string.`,
     );
   }
-  if (!mediaElementAssetName(element as Pick<MediaElement, "assetName" | "source">)) {
+  if (element.Texture !== undefined && typeof element.Texture !== "string") {
+    pushIssue(
+      issues,
+      "mediaElement.texture.invalid",
+      `${path}.Texture`,
+      `${path}.Texture must be an image resource name.`,
+    );
+  }
+  if (element.attachUI !== undefined && typeof element.attachUI !== "string") {
+    pushIssue(
+      issues,
+      "mediaElement.attachUI.invalid",
+      `${path}.attachUI`,
+      `${path}.attachUI must be a string.`,
+    );
+  }
+  if (!mediaElementAssetName(element as Pick<MediaElement, "assetName" | "source" | "Texture">)) {
     pushIssue(
       issues,
       "mediaElement.asset.invalid",
@@ -211,45 +269,6 @@ export function mediaElementValidationIssues(
   finiteField(element.rotation, `${path}.rotation`, issues, "mediaElement.transform.invalid");
   pointField(element.scale, `${path}.scale`, issues, true);
 
-  const appear = element.appear;
-  const disappear = element.disappear;
-  if (appear !== undefined && !isBeat(appear)) {
-    pushIssue(
-      issues,
-      "mediaElement.beat.invalid",
-      `${path}.appear`,
-      `${path}.appear must be a beat tuple.`,
-    );
-  }
-  if (disappear !== undefined && !isBeat(disappear)) {
-    pushIssue(
-      issues,
-      "mediaElement.beat.invalid",
-      `${path}.disappear`,
-      `${path}.disappear must be a beat tuple.`,
-    );
-  }
-  if (isBeat(appear) && isBeat(disappear) && compareBeats(disappear, appear) < 0) {
-    pushIssue(
-      issues,
-      "mediaElement.range.invalid",
-      path,
-      `${path}.disappear must not precede ${path}.appear.`,
-    );
-  }
-  if (
-    element.lifetime !== undefined &&
-    (typeof element.lifetime !== "number" ||
-      !Number.isFinite(element.lifetime) ||
-      element.lifetime < 0)
-  ) {
-    pushIssue(
-      issues,
-      "mediaElement.lifetime.invalid",
-      `${path}.lifetime`,
-      `${path}.lifetime must be a non-negative finite number.`,
-    );
-  }
   return Object.freeze(issues);
 }
 

@@ -297,8 +297,12 @@ export interface Chart {
   judgeLineList?: JudgeLine[];
   /** Noise areas, stored in RPE coordinates and beats. */
   blockAreaList?: BlockArea[];
+  /** Redux-owned flat folder names for noise areas; absent means one default folder. */
+  reduxNoiseAreaGroups?: string[];
   /** Placed chart-relative image or animated-image elements. */
   mediaElementList?: MediaElement[];
+  /** Redux-owned flat folder names for media elements; absent means one default folder. */
+  reduxMediaElementGroups?: string[];
   [extra: string]: unknown;
 }
 

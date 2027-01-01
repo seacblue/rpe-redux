@@ -42,6 +42,7 @@
   `src/design/README.md` 或本文档。
 - 底部停靠表面的纵向间距由设计系统统一：浮层与下一区域之间读取 `--design-floating-gap`，footer 到外框底边读取 `--design-footer-inset`；功能样式表不要复制或自行重定义这些间距。
 - `Segmented` 的所有实例都在选中项的胶囊下缘显示设计库统一的短强调线；选中项也是键盘 Tab 顺序里的第一个目标，焦点环由该组件统一绘制。功能目录不得另写选中或焦点样式。
+- 下拉控件统一使用 `DropdownChevron` 的箭头；不能使用原语的自定义下拉使用 `DropdownTrigger`，由它负责紧凑箭头触发区。功能目录可以把触发区定位到自己的字段内，但不能另选箭头尺寸、重画箭头或重新定义触发区几何。
 
 `npm run check:style` 会拒绝功能 TSX 里的原生 `button`、`dialog`、`details`
 和上述手写布局类名。门禁通过只是最低要求，不代表可以保留局部视觉特例。
@@ -116,7 +117,9 @@
    可拖拽分隔条。
 4. 页面内区块用 `Section`/`SectionHeading`，表单用
    `FieldRows`/`FieldRow`，整页或行内空态用 `EmptyState`，pane 级提示用
-   `InspectorEmpty`；树和列表用 `TreeFolder`/`ListRow`。
+   `InspectorEmpty`；树和列表用 `TreeFolder`/`ListRow`。紧凑文件夹树统一传
+   `TreeFolder variant="list"`，让原语统一拥有几何和视觉状态，不要在功能 CSS
+   里覆盖文件夹表面。
 5. 内容 gutter 和 FieldRow 几何属于 `inspectorPage.less` 和
    `inspectorDesign.less`。功能样式表可以选 layout，但不能重新声明行内边距、
    间距、最小高度或 margin。

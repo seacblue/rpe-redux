@@ -102,7 +102,10 @@ export function judgeLineTraits(line: JudgeLine | undefined): JudgeLineTraits {
   if (line.attachUI) {
     return UI;
   }
-  if (line.extended?.textEvents?.length) {
+  // Older charts can carry text events on a playable line. Once a line already
+  // owns notes, keep that legacy ownership instead of making existing content
+  // impossible to edit; an empty text-event line remains note-ineligible.
+  if (line.extended?.textEvents?.length && !(line.notes?.length ?? 0)) {
     return TEXT;
   }
   if (line.Texture && line.Texture !== "line.png") {

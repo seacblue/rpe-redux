@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- the planner keeps validation, assembly, and preview parity together. */
 /**
  * Plans a batch edit over a captured selection.
  *
@@ -17,6 +18,7 @@ import {
 } from "../../global/chart/timing/beat.ts";
 import { countScoringNotes, HOOK_TAIL_FIELD, pinHookedEvent } from "../../global/chart/chart.ts";
 import type { JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts";
+import { lineAllowsNotes } from "../../global/chart/line/lineTraits.ts";
 import { MAX_BASE_EVENT_LAYERS } from "../../global/chart/chartVocabulary.ts";
 import {
   NOTE_ABOVE,
@@ -285,6 +287,11 @@ export function validateChange(
       t("editor.commands.multiEdit.error.targetLineMissing", { index: change.lineIndex }),
     );
   }
+  if (kind === "notes" && !lineAllowsNotes(snapshot.chart.judgeLineList?.[change.lineIndex])) {
+    throw new Error(
+      t("editor.commands.multiEdit.error.targetLineUneditable", { index: change.lineIndex }),
+    );
+  }
   if (kind === "events" && change.eventLayer !== undefined) {
     if (
       !Number.isInteger(change.eventLayer) ||
@@ -396,6 +403,19 @@ export function assemble(
   removeSource = false,
   selectCopies = false,
 ): MultiEditResult {
+  if (
+    kind === "notes" &&
+    changes.some((change) => !lineAllowsNotes(snapshot.chart.judgeLineList?.[change.lineIndex]))
+  ) {
+    throw new Error(
+      t("editor.commands.multiEdit.error.targetLineUneditable", {
+        index:
+          changes.find(
+            (change) => !lineAllowsNotes(snapshot.chart.judgeLineList?.[change.lineIndex]),
+          )?.lineIndex ?? -1,
+      }),
+    );
+  }
   let chart = snapshot.chart;
   const selection = new Set<number>();
   const multiEventSelection = new Map<number, Set<string>>();

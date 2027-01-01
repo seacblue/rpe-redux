@@ -65,6 +65,8 @@ export interface CreateBlockAreaOptions {
   readonly activeIntervals?: readonly BlockAreaInterval[];
   readonly label?: string;
   readonly select?: boolean;
+  /** Redux-owned folder index for the created area. */
+  readonly group?: number;
 }
 
 /** Editable top-level properties patched by {@link updateBlockAreaProps}. */
@@ -109,6 +111,9 @@ export function createBlockArea(
   session: EditorSession,
   options: CreateBlockAreaOptions = {},
 ): BlockAreaMutationResult {
+  if (Object.hasOwn(options, "notes")) {
+    return failBlockAreaMutation("notes_forbidden");
+  }
   let color: unknown = undefined;
   if (Object.hasOwn(options, "color") && !isColorClearValue(options.color)) {
     if (blockAreaColor(options.color) === null) {
@@ -171,6 +176,9 @@ export function createBlockArea(
     topRight: options.topRight ? { x: options.topRight.x, y: options.topRight.y } : undefined,
     activeIntervals,
   });
+  if (Number.isInteger(options.group) && (options.group as number) >= 0) {
+    area.Group = options.group;
+  }
 
   const existing = session.chart.blockAreaList ?? [];
   const nextIndex = existing.length;
@@ -290,6 +298,9 @@ export function updateBlockAreaProps(
     return failBlockAreaMutation("not_found");
   }
   const areaId = located.area.id ?? null;
+  if (Object.hasOwn(patch, "notes")) {
+    return failBlockAreaMutation("notes_forbidden", located.index, areaId);
+  }
   const next: BlockArea = { ...located.area };
 
   if (Object.hasOwn(patch, "Name") && patch.Name !== undefined) {

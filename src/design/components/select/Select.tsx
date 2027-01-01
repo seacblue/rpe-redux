@@ -15,7 +15,7 @@ import {
 } from "react";
 import { editableSelect, openControlSelect } from "../../controls/controlActions.ts";
 import { getPopup, subscribePopup } from "../../controls/controlActions.ts";
-import { Icon } from "../icon/Icon.tsx";
+import { DropdownChevron } from "./DropdownTrigger.tsx";
 
 /** Where the selected value sits inside the closed control. */
 export type SelectTextAlign = "left" | "center" | "right";
@@ -147,7 +147,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
           }
         }}
       />
-      <Icon name="chevronDown" size={14} className="redux-select-chevron" />
+      <DropdownChevron className="redux-select-chevron" expanded={expanded} />
     </span>
   );
 });

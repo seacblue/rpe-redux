@@ -332,6 +332,7 @@ export default {
   "editor.commands.multiEdit.error.unknownOperation": "未知修改方式",
   "editor.commands.multiEdit.error.easingRange": "缓动编号须为 1–29",
   "editor.commands.multiEdit.error.targetLineMissing": "目标线 {index} 不存在",
+  "editor.commands.multiEdit.error.targetLineUneditable": "目标线 {index} 不接受音符",
   "editor.commands.multiEdit.error.noteType": "音符类型须为 1 Tap / 2 Hold / 3 Flick / 4 Drag",
   "editor.commands.multiEdit.error.aboveIsFake": "above 须为 0/1/2，isFake 须为 0/1",
   "editor.commands.multiEdit.error.endBeforeStart": "结束拍不能早于开始拍",

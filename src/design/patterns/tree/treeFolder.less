@@ -12,6 +12,16 @@
   background: var(--surface-muted);
 }
 
+// The list arrangement is the shared flat folder surface used by compact
+// editor trees. Its callers provide only folder data and row content; all
+// geometry, fills, and disclosure rhythm stay owned by this primitive.
+.redux-tree-folder--list {
+  --tree-folder-disclosure-size: 16px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+}
+
 .redux-tree-folder.is-selected {
   border-color: color-mix(in oklab, var(--accent) 42%, var(--edge-divider));
 }
@@ -39,6 +49,27 @@
   background: var(--panel-header);
 }
 
+.redux-tree-folder--list > .redux-tree-folder-header {
+  min-height: calc(30px * var(--ui-scale, 1));
+  padding: 0;
+  border-bottom: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  transition: background-color var(--design-dur-tint) ease;
+}
+
+.redux-tree-folder--list > .redux-tree-folder-header:hover {
+  background: var(--surface-hover);
+}
+
+.redux-tree-folder--list.is-selected > .redux-tree-folder-header {
+  background: var(--design-fill-selected);
+}
+
+.redux-tree-folder--list.is-selected > .redux-tree-folder-header:hover {
+  background: var(--design-fill-selected);
+}
+
 .redux-tree-folder-grip-spacer {
   flex: none;
   width: 16px;
@@ -58,6 +89,12 @@
   color: var(--foreground-muted);
   --icon-color: var(--foreground-muted);
   cursor: var(--app-cursor-pointer);
+  transform: rotate(0deg);
+  transform-origin: center;
+  transition:
+    background-color var(--design-dur-tint) var(--design-ease-move),
+    color var(--design-dur-tint) var(--design-ease-move),
+    transform var(--design-dur-disclosure) var(--design-ease-spring);
 
   &:hover {
     background: transparent;
@@ -75,11 +112,7 @@
     .focus-ring(-2px);
   }
 
-  .redux-icon {
-    transition: transform var(--design-dur-disclosure) var(--design-ease-spring);
-  }
-
-  &[aria-expanded="false"] .redux-icon {
+  &[aria-expanded="false"] {
     transform: rotate(-90deg);
   }
 }
@@ -159,6 +192,14 @@
     background: transparent;
     color: var(--foreground);
   }
+}
+
+.redux-tree-folder--list .redux-tree-folder-name {
+  min-height: 0;
+}
+
+.redux-tree-folder--list :is(.redux-tree-folder-disclosure, .redux-tree-folder-name):focus-visible {
+  border-radius: var(--radius-control);
 }
 
 .redux-tree-folder.is-selected .redux-tree-folder-name {
@@ -251,4 +292,10 @@
   padding: 2px 2px 2px var(--space-2);
   overflow: hidden;
   border-left: 1px solid var(--edge-divider);
+}
+
+.redux-tree-folder--list .redux-tree-folder-rows {
+  gap: var(--tree-folder-gap);
+  margin-left: calc(var(--tree-folder-disclosure-size) / 2 - 0.5px);
+  padding: var(--space-1) 0 var(--space-1) var(--space-2);
 }
