@@ -522,6 +522,9 @@ export function assertBlockAreaListStructure(
         t("model.validation.mustBeFiniteNumber", { target: `${areaPath}.bottomLeft.x` }),
       );
     }
+    if (Object.hasOwn(area, "notes")) {
+      throw new Error(`${areaPath}.notes is not allowed; noise areas do not own notes.`);
+    }
     assertBlockAreaPoint(area.bottomLeft, `${areaPath}.bottomLeft`);
     assertBlockAreaPoint(area.topRight, `${areaPath}.topRight`);
     if (!isBeat(area.appearTime)) {

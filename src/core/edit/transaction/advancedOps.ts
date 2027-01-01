@@ -21,6 +21,7 @@ import {
 } from "../../global/chart/noise/blockArea.ts";
 import {
   mediaElementValidationIssues,
+  syncMediaAssetAliases,
   type MediaElement,
 } from "../../global/chart/media/mediaElement.ts";
 import { blockAreaColor } from "../../global/chart/noise/blockAreaColor.ts";
@@ -59,6 +60,11 @@ export interface AdvancedTransactionHelpers {
     path: string,
     state: MutableTransactionState,
   ) => LocatedLine | null;
+  readonly assertNoteTarget: (
+    line: import("../../global/chart/chart.ts").JudgeLine | undefined,
+    path: string,
+    state: MutableTransactionState,
+  ) => boolean;
   readonly applyPatch: (
     target: Record<string, unknown>,
     patch: unknown,
@@ -157,17 +163,28 @@ function sanitizeBlockAreaPatch(
   objectId?: ChartObjectId,
 ): { readonly sanitized: Record<string, unknown>; readonly blocked: boolean } {
   const unsupported = Object.hasOwn(patch, "isSubtract");
+  const notesForbidden = Object.hasOwn(patch, "notes");
+  if (notesForbidden) {
+    state.issues.push(
+      issue(
+        "blockArea.notes.forbidden",
+        `${path}.notes`,
+        objectId,
+        "Noise areas do not own notes.",
+      ),
+    );
+  }
   if (unsupported) {
     state.issues.push(issue("blockArea.field.unsupported", `${path}.isSubtract`, objectId));
   }
   const forbiddenTop = checkForbiddenObjectKeys(patch, path, state, objectId);
   const forbiddenNested = checkNestedForbiddenKeys(patch, path, state, objectId);
-  if (!unsupported && !forbiddenTop && !forbiddenNested) {
+  if (!unsupported && !notesForbidden && !forbiddenTop && !forbiddenNested) {
     return { sanitized: patch, blocked: false };
   }
   const sanitized: Record<string, unknown> = {};
   for (const key of Object.keys(patch)) {
-    if (key === "isSubtract" || FORBIDDEN_OWN_KEY_SET.has(key)) {
+    if (key === "isSubtract" || key === "notes" || FORBIDDEN_OWN_KEY_SET.has(key)) {
       continue;
     }
     if (forbiddenNested && (key === "activeIntervals" || BLOCK_AREA_EVENT_TRACK_SET.has(key))) {
@@ -614,6 +631,16 @@ function validateBlockAreaFields(
   if (!options?.skipTopUnsupportedCheck && Object.hasOwn(area, "isSubtract")) {
     state.issues.push(issue("blockArea.field.unsupported", `${path}.isSubtract`, objectId));
   }
+  if (Object.hasOwn(area, "notes")) {
+    state.issues.push(
+      issue(
+        "blockArea.notes.forbidden",
+        `${path}.notes`,
+        objectId,
+        "Noise areas do not own notes.",
+      ),
+    );
+  }
   if (!options?.skipForbiddenCheck) {
     checkForbiddenObjectKeys(area, path, state, objectId);
   }
@@ -1051,7 +1078,13 @@ export function applyMediaElements(
     const current = readElements()[targetIndex];
     const next = structuredClone(current) as Record<string, unknown>;
     const beforeIssues = state.issues.length;
-    helpers.applyPatch(next, update.patch, ID_BLOCKLIST, `${path}.patch`, state.issues);
+    helpers.applyPatch(
+      next,
+      syncMediaAssetAliases(current, update.patch),
+      ID_BLOCKLIST,
+      `${path}.patch`,
+      state.issues,
+    );
     if (
       state.issues.length !== beforeIssues ||
       !validateMediaElement(next, `${path}.patch`, state, id)

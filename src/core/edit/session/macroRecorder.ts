@@ -30,6 +30,7 @@ import {
   type Beat,
 } from "../../global/chart/timing/beat.ts";
 import { remapShaderLines } from "../../global/chart/shader/shaderEvents.ts";
+import { lineAllowsNotes } from "../../global/chart/line/lineTraits.ts";
 import { extendFields } from "../../global/chart/extendFields.ts";
 import { parseEventKey } from "../events/eventTracks.ts";
 import { previewEventClone } from "../multiEdit/clone.ts";
@@ -943,7 +944,7 @@ function applyPayloadToReplay(
     case "notes.create": {
       const lineIndex = resolveLine(payload.lineIndex);
       const line = lines[lineIndex];
-      if (!line) {
+      if (!line || !lineAllowsNotes(line)) {
         return { applied: false };
       }
       const created: JudgeLineNote[] = [];
@@ -1051,7 +1052,7 @@ function applyPayloadToReplay(
         };
       }
       const targetLine = lines[targetIndex];
-      if (!targetLine) {
+      if (!targetLine || (targetIndex !== sourceIndex && !lineAllowsNotes(targetLine))) {
         return { applied: false };
       }
       const movedNotes: { index: number; note: JudgeLineNote }[] = [];

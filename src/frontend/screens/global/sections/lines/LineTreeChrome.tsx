@@ -20,9 +20,9 @@ interface LineTreeFooterProps {
   onAdd(anchor: HTMLElement): void;
   /** Disable creation while the matching optional editing capability is off. */
   addDisabled?: boolean;
-  /** Optional second action for the judge-line group model. */
-  groupLabel?: string;
-  onAddGroup?(): void;
+  /** Optional second action for adding a folder around the list contents. */
+  folderLabel?: string;
+  onAddFolder?(): void;
 }
 
 /** Section-specific create actions and multi-edit controls pinned under a list. */
@@ -32,33 +32,40 @@ export function LineTreeFooter({
   addLabel,
   onAdd,
   addDisabled = false,
-  groupLabel,
-  onAddGroup,
+  folderLabel,
+  onAddFolder,
 }: LineTreeFooterProps) {
   const multiEdit = multiEditLabel && onEditSelection;
   return (
-    <FooterBar variant="compact" className="line-tree-footer">
-      {multiEdit && (
-        <Button type="button" variant="solid" block onClick={onEditSelection}>
-          <Icon name="sliders" size={14} />
-          <span className="redux-button-label">{multiEditLabel}</span>
-        </Button>
-      )}
-      <FooterActions className="line-tree-footer-primary">
+    <FooterBar>
+      <FooterActions>
+        {folderLabel && onAddFolder && (
+          <Button
+            type="button"
+            variant="outlined"
+            aria-label={folderLabel}
+            tabIndex={0}
+            onClick={onAddFolder}
+          >
+            <Icon name="folder" size={14} />
+            <span className="redux-button-label">{folderLabel}</span>
+          </Button>
+        )}
         <Button
           type="button"
           variant={multiEdit ? "outlined" : "solid"}
           aria-label={addLabel}
+          tabIndex={0}
           disabled={addDisabled}
           onClick={(event) => onAdd(event.currentTarget)}
         >
           <Icon name="plus" size={14} />
           <span className="redux-button-label">{addLabel}</span>
         </Button>
-        {groupLabel && onAddGroup && (
-          <Button type="button" variant="outlined" aria-label={groupLabel} onClick={onAddGroup}>
-            <Icon name="plus" size={14} />
-            <span className="redux-button-label">{groupLabel}</span>
+        {multiEdit && (
+          <Button type="button" variant="solid" tabIndex={0} onClick={onEditSelection}>
+            <Icon name="sliders" size={14} />
+            <span className="redux-button-label">{multiEditLabel}</span>
           </Button>
         )}
       </FooterActions>

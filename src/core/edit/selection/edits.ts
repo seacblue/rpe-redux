@@ -10,6 +10,7 @@ import { t } from "../../../i18n/index.ts";
 import { assertChart, countScoringNotes } from "../../global/chart/chart.ts";
 import { isChartObjectId, type ChartObjectId } from "../../global/chart/identity.ts";
 import type { Chart, JudgeLine, JudgeLineEvent, JudgeLineNote } from "../../global/chart/chart.ts";
+import { lineAllowsNotes } from "../../global/chart/line/lineTraits.ts";
 import { macroNoteMatcher, type MacroActionPayload } from "../session/macroPayload.ts";
 import {
   addBeats,
@@ -71,6 +72,26 @@ export function editCapturedSelection(
   const sourceIndex = snapshot.lineIndex;
   const count = (snapshot.chart.judgeLineList ?? []).length;
   const targetIndex = (((sourceIndex + lineOffset) % count) + count) % count;
+  if (snapshot.notes.length > 0 && lineOffset !== 0 && count > 0) {
+    const targets = new Set(
+      snapshot.notes.map((entry) => {
+        const source = Number.isInteger(entry.lineIndex) ? entry.lineIndex : sourceIndex;
+        return (((source + lineOffset) % count) + count) % count;
+      }),
+    );
+    if ([...targets].some((index) => !lineAllowsNotes(snapshot.chart.judgeLineList?.[index]))) {
+      return {
+        chart: snapshot.chart,
+        lineIndex: sourceIndex,
+        eventLayer: snapshot.eventLayer,
+        focus: snapshot.focus,
+        selection: new Set(),
+        eventSelection: new Set(),
+        multiLineSelection: new Map(),
+        multiEventSelection: new Map(),
+      };
+    }
+  }
   let chart = snapshot.chart;
   const selection = new Set<number>();
   const eventSelection = new Set<string>();

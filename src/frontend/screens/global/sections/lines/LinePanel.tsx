@@ -12,11 +12,9 @@
  * values stay blank, and editing one field applies it to every selected line.
  * Folders edit only their name; native noise areas stay in their separate section.
  */
-import { useCallback, useId, useRef } from "react";
+import { useCallback, useRef } from "react";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
-import { Icon } from "../../../../../design/components/icon/Icon.tsx";
-import { AsyncImage } from "../../../../../design/components/image/AsyncImage.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Select } from "../../../../../design/components/select/Select.tsx";
 import { fallbackLabel } from "../../../../../design/patterns/fallbackLabel.ts";
@@ -27,6 +25,10 @@ import {
   type JudgeLine,
 } from "../../../../../core/global/chart/chart.ts";
 import { lineGroupIndex } from "../../../../../core/global/chart/line/lineGroups.ts";
+import {
+  elementGroupNames,
+  type ElementGroupKind,
+} from "../../../../../core/global/chart/elementGroups.ts";
 import { combineJudgeLineTraits } from "../../../../../core/global/chart/line/lineTraits.ts";
 import { lineGroupLabels } from "../../../editor/workspace/lineLabels.ts";
 import type { EditorSession } from "../../../../../core/edit/session/session.ts";
@@ -38,9 +40,8 @@ import {
 } from "../../../../../core/global/chart/optionalFeatures.ts";
 import { useEditingFeature } from "../../../settings/editingCapabilities.ts";
 import type { LinePanelTexture } from "./linePanelController.ts";
-import { shouldCommitTextFieldOnEnter, type LineField } from "./lineFieldEdits.ts";
 import { InspectorEmpty } from "../../../editor/inspector/InspectorEmpty.tsx";
-import { LineFolderPanel } from "./LineFolderPanel.tsx";
+import { shouldCommitTextFieldOnEnter, type LineField } from "./lineFieldEdits.ts";
 import { LineTree } from "./LineTree.tsx";
 import { LineTypeSection } from "./LineTypeSection.tsx";
 import { LinePanelDetailHeader } from "./LinePanelDetailHeader.tsx";
@@ -51,12 +52,11 @@ import {
   blockAreaSelectionKey,
   resolveBlockAreaIndex,
 } from "../../../../../core/edit/noise/blockAreaSelection.ts";
-import { NoiseAreaInspector } from "./NoiseAreaInspector.tsx";
 import type { ChartObjectId } from "../../../../../core/global/chart/identity.ts";
 import type { MediaElementPatch } from "../../../../../core/edit/media/mediaElementEdits.ts";
-import { MediaElementInspector } from "./MediaElementInspector.tsx";
 import { LinePanelElementLayout } from "./LinePanelElementLayout.tsx";
 import { MediaElementTreeFace, NoiseElementTreeFace } from "./LinePanelElementFaces.tsx";
+import { LinePanelPropertyFace } from "./LinePanelPropertyFace.tsx";
 
 /** The two mutually exclusive faces of the line inspector. */
 export type LineInspectorView = "lines" | "properties";
@@ -73,12 +73,14 @@ export interface LinePanelProps {
   onApplyField(field: LineField, form: HTMLFormElement, indices?: readonly number[]): void;
   /** Restore one line property to the value a new line starts with. */
   onResetField(field: LineField, indices?: readonly number[]): void;
-  onSetTexture(name: string, indices?: readonly number[]): void;
-  /** Renames one folder; false reports a rejected name so the field can roll back. */
+  /** Renames one judge-line folder; false reports a rejected name. */
   onRenameGroup(group: number, name: string): boolean;
-  onAddTexture(): Promise<string[]>;
-  onCreateNoiseArea(): void;
-  onCreateMediaElement(): void;
+  /** Renames one noise-area or media-element folder. */
+  onRenameElementFolder(kind: ElementGroupKind, group: number, name: string): boolean;
+  onCreateNoiseArea(group?: number): void;
+  onCreateMediaElement(group?: number): void;
+  onCreateNoiseFolder(): number | null;
+  onCreateMediaFolder(): number | null;
   onUpdateMediaElement(id: ChartObjectId, patch: MediaElementPatch): void;
   notify(message: string, kind?: string): void;
 }
@@ -92,11 +94,16 @@ export interface LinePanelViewProps extends LinePanelProps {
   selectedFolderGroup: number | null;
   /** The selected top-level noise area key, or null while lines or folders are selected. */
   selectedBlockAreaKey?: string | null;
+  /** The selected native noise/media folder, or null while an item is selected. */
+  selectedElementFolder: { kind: "noiseAreas" | "mediaElements"; group: number } | null;
   collapsedLineGroups: ReadonlySet<string>;
-  /** Whether the integrated noise-area folder is folded in the tree. */
-  noiseGroupFolded?: boolean;
+  /** Folder disclosure state for each noise-area folder. */
+  collapsedNoiseFolders: ReadonlySet<number>;
+  /** Folder disclosure state for each media-element folder. */
+  collapsedMediaFolders: ReadonlySet<number>;
   onToggleLineGroup(name: string): void;
-  onToggleNoiseGroup?(): void;
+  onToggleNoiseFolder(group: number): void;
+  onToggleMediaFolder(group: number): void;
   onLineSelectionChange(ids: ReadonlySet<string>): void;
   onSelectFolder(group: number | null): void;
   onSelectBlockArea?(areaKey: string): void;
@@ -105,6 +112,12 @@ export interface LinePanelViewProps extends LinePanelProps {
   onMediaBack(): void;
   elementKind: ChartElementKind;
   mediaElementsAvailable: boolean;
+  noiseFolderGroup: number;
+  mediaFolderGroup: number;
+  onSelectNoiseFolder(group: number): void;
+  onSelectMediaFolder(group: number): void;
+  onAddNoiseFolder(): void;
+  onAddMediaFolder(): void;
   onElementKindChange(kind: ChartElementKind): void;
   selectedMediaElementId: ChartObjectId | null;
   onSelectMediaElement(id: ChartObjectId): void;
@@ -113,8 +126,6 @@ export interface LinePanelViewProps extends LinePanelProps {
 
 /** A select value that cannot collide with a real group, mask, or binding. */
 const MIXED_VALUE = "__mixed__";
-/** Option value that opens the texture picker instead of selecting a texture. */
-const ADD_TEXTURE_VALUE = "__add_texture__";
 
 /** Groups may arrive from an imported chart with every line pointing outside them. */
 function clampGroup(index: number, count: number): number {
@@ -145,10 +156,13 @@ export function LinePanelView({
   selectedLineIds,
   selectedFolderGroup,
   selectedBlockAreaKey = null,
+  selectedElementFolder,
   collapsedLineGroups,
-  noiseGroupFolded = false,
+  collapsedNoiseFolders,
+  collapsedMediaFolders,
   onToggleLineGroup,
-  onToggleNoiseGroup,
+  onToggleNoiseFolder,
+  onToggleMediaFolder,
   onLineSelectionChange,
   onSelectFolder,
   onSelectBlockArea,
@@ -160,9 +174,8 @@ export function LinePanelView({
   onCommit,
   onApplyField,
   onResetField,
-  onSetTexture,
   onRenameGroup,
-  onAddTexture,
+  onRenameElementFolder,
   onCreateNoiseArea,
   onCreateMediaElement,
   onUpdateMediaElement,
@@ -173,9 +186,14 @@ export function LinePanelView({
   onElementKindChange,
   selectedMediaElementId,
   onSelectMediaElement,
+  noiseFolderGroup,
+  mediaFolderGroup,
+  onSelectNoiseFolder,
+  onSelectMediaFolder,
+  onAddNoiseFolder,
+  onAddMediaFolder,
 }: LinePanelViewProps) {
   const formRef = useRef<HTMLFormElement>(null);
-  const textureId = useId();
   const chart = session.chart;
   const lines = chart.judgeLineList ?? [];
   const labels = lineGroupLabels(chart);
@@ -190,6 +208,12 @@ export function LinePanelView({
       ? selectedFolderGroup
       : null;
   const folderLabel = folderGroup === null ? "" : (labels[folderGroup] ?? "");
+  const elementFolderKind = selectedElementFolder?.kind ?? null;
+  const elementFolderGroup = selectedElementFolder?.group ?? null;
+  const elementFolderLabel =
+    elementFolderKind !== null && elementFolderGroup !== null
+      ? (elementGroupNames(chart, elementFolderKind)[elementFolderGroup] ?? "")
+      : "";
   const parentLinesEnabled = useEditingFeature("parentLines");
   const lineExtendedEnabled = useEditingFeature("lineExtended");
   const lineBpmFactorEnabled = useEditingFeature("lineBpmFactor");
@@ -232,17 +256,21 @@ export function LinePanelView({
         ? t("editorPanels.linePanel.detailNoiseTitle", {
             index: selectedBlockAreaIndex,
           })
-        : folderGroup !== null
-          ? t("editorPanels.linePanel.detailFolderTitle", { name: folderLabel })
-          : singleIndex !== null
-            ? t("editorPanels.linePanel.detailLineTitle", {
-                index: singleIndex,
-              })
-            : multi
-              ? t("editorPanels.linePanel.detailSelectionTitle", {
-                  indices: fallbackSelection.join(", "),
-                })
-              : t("editorPanels.linePanel.title");
+        : elementFolderKind === "noiseAreas"
+          ? t("editorPanels.noiseArea.groupTitle")
+          : elementFolderKind === "mediaElements"
+            ? t("editorPanels.mediaElement.groupTitle")
+            : folderGroup !== null
+              ? t("editorPanels.linePanel.detailFolderTitle", { name: folderLabel })
+              : singleIndex !== null
+                ? t("editorPanels.linePanel.detailLineTitle", {
+                    index: singleIndex,
+                  })
+                : multi
+                  ? t("editorPanels.linePanel.detailSelectionTitle", {
+                      indices: fallbackSelection.join(", "),
+                    })
+                  : t("editorPanels.linePanel.title");
   // A mixed control is null; the form renders it as an empty numeric field or a
   // disabled "Mixed" option. Only the field that actually changed is committed.
   const sharedGroup = sharedValue(selectedLines.map((line) => lineGroupIndex(line)));
@@ -258,11 +286,6 @@ export function LinePanelView({
   const sharedBpmFactor = sharedValue(selectedLines.map((line) => Number(line.bpmfactor ?? 1)));
   const sharedAnchorX = sharedValue(selectedLines.map((line) => anchorValue(line, 0)));
   const sharedAnchorY = sharedValue(selectedLines.map((line) => anchorValue(line, 1)));
-  const sharedAttachUI = sharedValue(selectedLines.map((line) => line.attachUI ?? ""));
-  const sharedTexture = sharedValue(
-    selectedLines.map((line) => String(line.Texture ?? "").trim() || "line.png"),
-  );
-  const attachUI = sharedAttachUI ?? "";
   const traits = combineJudgeLineTraits(selectedLines);
   const hasNotes = selectedLines.some((line) => (line.notes?.length ?? 0) > 0);
   const hasCustomTexture = selectedLines.some((line) => {
@@ -273,10 +296,7 @@ export function LinePanelView({
   // imported chart never hides a field that already carries a non-default value.
   const showExtendedLineFields =
     lineExtendedEnabled ||
-    selectedLines.some(
-      (line) =>
-        Number(line.zOrder ?? 0) !== 0 || Number(line.isCover ?? 0) === 1 || Boolean(line.attachUI),
-    );
+    selectedLines.some((line) => Number(line.zOrder ?? 0) !== 0 || Number(line.isCover ?? 0) === 1);
   const showBpmFactor = lineBpmFactorEnabled || selectedLines.some(lineHasCustomBpmFactor);
   // The default line always draws around its centre, so a custom pivot only
   // matters for an image line. Masking notes only matters when notes exist.
@@ -285,20 +305,6 @@ export function LinePanelView({
     hasCustomTexture &&
     (traits.isTexture || lineAnchorEnabled || selectedLines.some(lineHasCustomAnchor));
   const showMask = showExtendedLineFields && traits.allowsMask && hasNotes;
-  const showTexture = traits.allowsTexture;
-  const selectedTexture =
-    sharedTexture === null ? undefined : textures.find((texture) => texture.name === sharedTexture);
-  const textureLeading = selectedTexture?.url ? (
-    <AsyncImage
-      src={selectedTexture.url}
-      className="redux-select-leading-image"
-      loading="lazy"
-      decoding="async"
-      fallback={<Icon name="image" size={16} />}
-    />
-  ) : (
-    <Icon name="image" size={16} />
-  );
   const showZOrder = showExtendedLineFields && traits.allowsZOrder;
   const selection = multi ? fallbackSelection : undefined;
   /** Apply just the field that blurred; mixed numeric blanks are ignored. */
@@ -307,11 +313,7 @@ export function LinePanelView({
       onApplyField(field, formRef.current, selection);
     }
   };
-  /** Writes the texture chosen in the picker to the selected lines. */
-  const commitTexture = (name: string) => {
-    onSetTexture(name, selection);
-  };
-  const resets = createLineResets(onResetField, onSetTexture, selection);
+  const resets = createLineResets(onResetField, selection);
   /** Renders the editable property fields for the current selection. */
   const renderLineProperties = () => {
     if (!selectedLine) {
@@ -349,16 +351,7 @@ export function LinePanelView({
             }
           />
         </FieldRows>
-        <LineTypeSection
-          selectedLine={selectedLine}
-          multi={multi}
-          attachUI={attachUI}
-          attachUIMixed={sharedAttachUI === null}
-          lineExtendedEnabled={lineExtendedEnabled}
-          resets={resets}
-          commitField={commitField}
-          onSetTexture={onSetTexture}
-        />
+        <LineTypeSection selectedLine={selectedLine} multi={multi} />
         <div className="line-panel-extended-fields">
           <FieldRows gap="compact">
             {showAnchor && (
@@ -470,57 +463,6 @@ export function LinePanelView({
                     }}
                     onChange={() => commitField("isCover")}
                   />
-                }
-              />
-            )}
-            {showTexture && (
-              <FieldRow
-                layout="inline"
-                density="compact"
-                htmlFor={textureId}
-                label={t("editorPanels.linePanel.texture")}
-                reset={resets.texture(sharedTexture !== "line.png")}
-                control={
-                  <Select
-                    id={textureId}
-                    value={sharedTexture ?? MIXED_VALUE}
-                    leading={textureLeading}
-                    onChange={(event) => {
-                      const texture = event.currentTarget.value;
-                      if (texture === ADD_TEXTURE_VALUE) {
-                        // The picker is an action, not a texture: restore the closed
-                        // control before the native change settles and open the picker.
-                        event.currentTarget.value = sharedTexture ?? MIXED_VALUE;
-                        void onAddTexture().then((added) => {
-                          if (added.length) {
-                            commitTexture(added[0]);
-                          }
-                        });
-                        return;
-                      }
-                      if (texture !== MIXED_VALUE) {
-                        commitTexture(texture);
-                      }
-                    }}
-                  >
-                    {sharedTexture === null && (
-                      <option value={MIXED_VALUE} disabled>
-                        {t("editorPanels.linePanel.mixed")}
-                      </option>
-                    )}
-                    {textures.map((texture) => (
-                      <option
-                        key={texture.name}
-                        value={texture.name}
-                        data-preview={texture.url || undefined}
-                      >
-                        {texture.name}
-                      </option>
-                    ))}
-                    <option value={ADD_TEXTURE_VALUE} data-select-icon="plus">
-                      {t("editorPanels.linePanel.addTexture")}
-                    </option>
-                  </Select>
                 }
               />
             )}
@@ -677,18 +619,13 @@ export function LinePanelView({
       showGroups={showGroups}
       selectedLineIds={selectedLineIds}
       folderGroup={folderGroup}
-      selectedBlockAreaKey={activeBlockAreaKey}
       collapsedGroups={collapsedLineGroups}
-      noiseGroupFolded={noiseGroupFolded}
-      showNoiseAreas={elementKind === "judgeLines"}
       onToggleGroup={onToggleLineGroup}
-      onToggleNoiseGroup={onToggleNoiseGroup}
       scrollTopRef={scrollTopRef}
       treeLayout={treeLayout}
       onSelectionChange={onLineSelectionChange}
       onSelectLine={onSelectLine}
       onSelectFolder={onSelectFolder}
-      onSelectBlockArea={onSelectBlockArea}
       onOpenDetail={openDetail}
       onCommit={onCommit}
     />
@@ -697,11 +634,14 @@ export function LinePanelView({
     <NoiseElementTreeFace
       chart={chart}
       selectedBlockAreaKey={activeBlockAreaKey}
-      folded={noiseGroupFolded}
-      onToggleFold={onToggleNoiseGroup ?? (() => {})}
+      foldedGroups={collapsedNoiseFolders}
+      onToggleGroup={onToggleNoiseFolder}
       onSelectBlockArea={onSelectBlockArea}
+      activeGroup={noiseFolderGroup}
+      onSelectGroup={onSelectNoiseFolder}
       onShowProperties={() => onLineViewChange("properties")}
-      onCreateNoiseArea={onCreateNoiseArea}
+      onCreateNoiseArea={() => onCreateNoiseArea(noiseFolderGroup)}
+      onCreateFolder={onAddNoiseFolder}
     />
   );
   const mediaTreeFace = (
@@ -709,72 +649,40 @@ export function LinePanelView({
       chart={chart}
       selectedMediaElementId={selectedMediaElementId}
       onSelectMediaElement={onSelectMediaElement}
+      activeGroup={mediaFolderGroup}
+      onSelectGroup={onSelectMediaFolder}
+      foldedGroups={collapsedMediaFolders}
+      onToggleGroup={onToggleMediaFolder}
       onShowProperties={() => onLineViewChange("properties")}
-      onCreateMediaElement={onCreateMediaElement}
+      onCreateMediaElement={() => onCreateMediaElement(mediaFolderGroup)}
+      onCreateFolder={onAddMediaFolder}
       canCreate={mediaElementsEnabled}
     />
   );
-  const propertyFace =
-    elementKind === "mediaElements" ? (
-      selectedMediaElement ? (
-        <section
-          className="line-panel-properties"
-          aria-label={t("editorPanels.mediaElement.inspectorTitle")}
-          key={`media-element:${selectedMediaElement.id}`}
-        >
-          <MediaElementInspector
-            element={selectedMediaElement}
-            resources={textures}
-            onUpdate={(patch) => {
-              if (selectedMediaElement.id) {
-                onUpdateMediaElement(selectedMediaElement.id, patch);
-              }
-            }}
-            onEditOnStage={() => notify(t("editorPanels.mediaElement.editOnStage"), "info")}
-          />
-        </section>
-      ) : (
-        <InspectorEmpty>{t("editorPanels.mediaElement.empty")}</InspectorEmpty>
-      )
-    ) : selectedBlockArea && activeBlockAreaKey !== null ? (
-      <section
-        className="line-panel-properties"
-        aria-label={t("editorPanels.noiseArea.inspectorTitle")}
-        key={`noise-area:${activeBlockAreaKey}`}
-      >
-        <NoiseAreaInspector
-          session={session}
-          area={selectedBlockArea}
-          areaIndex={selectedBlockAreaIndex}
-          areaKey={activeBlockAreaKey}
-          notify={notify}
-        />
-      </section>
-    ) : folderGroup !== null ? (
-      <section
-        className="line-panel-properties"
-        aria-label={t("editorPanels.linePanel.properties")}
-        key={`folder-properties:${folderGroup}:${folderLabel}`}
-      >
-        <LineFolderPanel
-          chart={chart}
-          group={folderGroup}
-          label={folderLabel}
-          onRename={(name) => onRenameGroup(folderGroup, name)}
-        />
-      </section>
-    ) : (
-      <>
-        <section
-          className="line-panel-properties"
-          aria-label={t("editorPanels.linePanel.properties")}
-          key={`properties:${selectionKey}:${session.lineIndex}`}
-        >
-          {renderLineProperties()}
-        </section>
-        {renderCombination()}
-      </>
-    );
+  const propertyFace = (
+    <LinePanelPropertyFace
+      elementKind={elementKind}
+      selectedMediaElement={selectedMediaElement}
+      textures={textures}
+      onUpdateMediaElement={onUpdateMediaElement}
+      notify={notify}
+      selectedBlockArea={selectedBlockArea}
+      activeBlockAreaKey={activeBlockAreaKey}
+      session={session}
+      selectedBlockAreaIndex={selectedBlockAreaIndex}
+      folderGroup={folderGroup}
+      folderLabel={folderLabel}
+      elementFolderKind={elementFolderKind}
+      elementFolderGroup={elementFolderGroup}
+      elementFolderLabel={elementFolderLabel}
+      chart={chart}
+      onRenameGroup={onRenameGroup}
+      onRenameElementFolder={onRenameElementFolder}
+      lineProperties={renderLineProperties()}
+      combination={renderCombination()}
+      selectionKey={selectionKey}
+    />
+  );
   const detailFace = (
     <div className="line-panel-detail">
       <LinePanelDetailHeader

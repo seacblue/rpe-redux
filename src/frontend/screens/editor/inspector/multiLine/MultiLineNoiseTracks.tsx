@@ -3,22 +3,18 @@
  *
  * Shown only while `session.multiLineMode === "noise"`. Provides three compact
  * visibility switches (active slot, pose X/Y/rotate, size scale X/Y) backed by
- * `editorMultiLineNoiseTracks`, plus a clean empty state with a direct create
- * button when the chart has no native noise areas yet.
+ * `editorMultiLineNoiseTracks`. The switches remain available when the folder
+ * is empty because they configure the multi-line surface, not folder contents.
  */
 import { useSyncExternalStore } from "react";
-import { createBlockArea } from "../../../../../core/edit/noise/blockAreaEdits.ts";
 import {
   NOISE_TIMELINE_TRACKS,
   type EditorSession,
   type NoiseTimelineTrackId,
 } from "../../../../../core/edit/session/session.ts";
 import { editorMultiLineNoiseTracks } from "../../../../../core/edit/state/publishedValues.ts";
-import { Button } from "../../../../../design/components/button/Button.tsx";
-import { EmptyState } from "../../../../../design/components/empty-state/EmptyState.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
-import { Icon } from "../../../../../design/components/icon/Icon.tsx";
 import { Input } from "../../../../../design/components/input/Input.tsx";
 import { Section } from "../../../../../design/components/section/Section.tsx";
 import { t } from "../../../../../i18n/index.ts";
@@ -51,7 +47,7 @@ function toggleNoiseTrackGroup(
   return NOISE_TIMELINE_TRACKS.filter((track) => active.has(track));
 }
 
-/** Renders the noise track group switches or an empty-chart creation prompt. */
+/** Renders the noise track group switches independently of folder contents. */
 export function MultiLineNoiseTracks({
   session,
   timeline,
@@ -65,32 +61,6 @@ export function MultiLineNoiseTracks({
 
   if (session.multiLineMode !== "noise") {
     return null;
-  }
-
-  const areas = session.chart.blockAreaList ?? [];
-  if (areas.length === 0) {
-    const handleCreate = () => {
-      const result = createBlockArea(session, {
-        label: t("editorPanels.noiseArea.undo.create"),
-        select: true,
-      });
-      if (!result.ok) {
-        return;
-      }
-      session.setMultiLineEnabled(true, "noise");
-      timeline?.cancelPlacement();
-      timeline?.changed();
-      renderSession();
-    };
-    return (
-      <div className="multi-line-noise-empty" data-multi-line-noise-empty="true">
-        <EmptyState variant="inline" title={t("editorPanels.multiLine.noiseEmpty")} />
-        <Button type="button" variant="outlined" size="sm" block onClick={handleCreate}>
-          <Icon name="plus" size={14} />
-          {t("editorPanels.noiseArea.add")}
-        </Button>
-      </div>
-    );
   }
 
   const activeSet = new Set(visibleTracks);

@@ -7,7 +7,10 @@
  */
 import { useState } from "react";
 import type { MediaElement } from "../../../../../core/global/chart/media/mediaElement.ts";
-import { mediaElementAssetName } from "../../../../../core/global/chart/media/mediaElement.ts";
+import {
+  MEDIA_ELEMENT_IMAGE_EXTENSIONS,
+  mediaElementAssetName,
+} from "../../../../../core/global/chart/media/mediaElement.ts";
 import { Button } from "../../../../../design/components/button/Button.tsx";
 import { FieldRow } from "../../../../../design/components/field/FieldRow.tsx";
 import { FieldRows } from "../../../../../design/components/field/FieldRows.tsx";
@@ -19,6 +22,7 @@ import { Section } from "../../../../../design/components/section/Section.tsx";
 import { fallbackLabel } from "../../../../../design/patterns/fallbackLabel.ts";
 import { t } from "../../../../../i18n/index.ts";
 import type { MediaElementResourceResolver } from "./MediaElementSection.tsx";
+import { GAME_UI_BINDING_LABELS } from "../../../editor/workspace/preview/drawing/gameUi.ts";
 
 /** One selectable chart image exposed by the resource field. */
 export interface MediaElementResourceOption {
@@ -172,11 +176,14 @@ export function MediaElementInspector({
   }
   const resource = mediaElementAssetName(element) ?? "";
   const availableResources = resources.length > 0 ? resources : (assets ?? []);
-  const options = availableResources.some((candidate) => candidate.name === resource)
-    ? availableResources
+  const supportedResources = availableResources.filter((candidate) =>
+    new RegExp(`\\.(${MEDIA_ELEMENT_IMAGE_EXTENSIONS.join("|")})$`, "iu").test(candidate.name),
+  );
+  const options = supportedResources.some((candidate) => candidate.name === resource)
+    ? supportedResources
     : resource
-      ? [{ name: resource }, ...availableResources]
-      : availableResources;
+      ? [{ name: resource }, ...supportedResources]
+      : supportedResources;
   const selectedOption = options.find((candidate) => candidate.name === resource);
   const commit = (patch: Partial<MediaElement>): void => onUpdate(patch);
   return (
@@ -217,7 +224,10 @@ export function MediaElementInspector({
               }
               onChange={(event) => {
                 if (event.currentTarget.value) {
-                  commit({ assetName: event.currentTarget.value });
+                  commit({
+                    assetName: event.currentTarget.value,
+                    Texture: event.currentTarget.value,
+                  });
                 }
               }}
             >
@@ -231,6 +241,32 @@ export function MediaElementInspector({
                   {option.label ?? option.name}
                 </option>
               ))}
+            </Select>
+          )}
+        />
+        <FieldRow
+          label={t("editorPanels.mediaElement.attachUi")}
+          layout="inline"
+          density="compact"
+          control={(id, describedBy) => (
+            <Select
+              id={id}
+              value={element.attachUI ?? ""}
+              aria-describedby={describedBy}
+              onChange={(event) => commit({ attachUI: event.currentTarget.value })}
+            >
+              <option value="">{t("editorPanels.linePanel.noBinding")}</option>
+              {GAME_UI_BINDING_LABELS.map(([key, label]) => (
+                <option value={key} key={key}>
+                  {t(label)}
+                </option>
+              ))}
+              {element.attachUI &&
+              !GAME_UI_BINDING_LABELS.some(([key]) => key === element.attachUI) ? (
+                <option value={element.attachUI}>
+                  {t("editorPanels.linePanel.retained", { name: element.attachUI })}
+                </option>
+              ) : null}
             </Select>
           )}
         />

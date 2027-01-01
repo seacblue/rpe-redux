@@ -222,6 +222,9 @@ export function applyCurveNotes(
     if (!located) {
       continue;
     }
+    if (!helpers.assertNoteTarget(located.line, path, state)) {
+      continue;
+    }
     if (!isBeat(entry.startTime)) {
       state.issues.push(issue("curveNotes.beat.invalid", `${path}.startTime`));
       continue;

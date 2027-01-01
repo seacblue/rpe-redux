@@ -311,7 +311,7 @@ async function addAndEditLine(runner) {
   await openLineList(runner);
   await clickExpression(
     runner,
-    `document.querySelector(".line-tree-footer button")`,
+    `[...document.querySelectorAll('#inspector [data-panel="lines"]:not([hidden]) .redux-footer-actions button')].find((button) => /^(Add line|新增判定线)$/u.test(button.getAttribute('aria-label') ?? ''))`,
     `Boolean(document.querySelector('.line-tree-add-menu[popover]:popover-open'))`,
   );
   await clickExpression(

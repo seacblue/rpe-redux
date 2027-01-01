@@ -113,3 +113,21 @@ test("a note batch that sets Line moves the notes to that line", () => {
     ],
   );
 });
+
+test("multi-edit skips a note target that does not accept notes", () => {
+  const session = multiLineNoteSession();
+  session.chart.judgeLineList[1].Texture = "cover.png";
+  const before = session.chart.judgeLineList.map((line) => line.notes.map((note) => note.id));
+  session.multiLineSelection = new Map([[0, new Set([0])]]);
+  const result = previewMultiEdit(captureSelection(session), "notes", {
+    field: "line",
+    operation: "To",
+    lower: "1",
+    upper: "1",
+  });
+  assert.equal(result.skipped, 1);
+  assert.deepEqual(
+    result.chart.judgeLineList.map((line) => line.notes.map((note) => note.id)),
+    before,
+  );
+});

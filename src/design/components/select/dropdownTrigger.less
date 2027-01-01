@@ -1,0 +1,56 @@
+// Shared arrow geometry for native selects and custom dropdown triggers.
+
+.redux-app-root .redux-dropdown-chevron {
+  display: block;
+  flex: none;
+  width: calc(14px * var(--ui-scale, 1));
+  height: calc(14px * var(--ui-scale, 1));
+  color: var(--field-ink);
+  --icon-color: var(--field-ink);
+  --dropdown-chevron-position: translateY(0);
+  --dropdown-chevron-rotation: rotate(0deg);
+  pointer-events: none;
+  transition: transform var(--design-dur-tint) var(--design-ease-spring);
+  transform: var(--dropdown-chevron-position) var(--dropdown-chevron-rotation);
+}
+
+.redux-app-root .redux-dropdown-chevron.is-expanded {
+  --dropdown-chevron-rotation: rotate(180deg);
+}
+
+.redux-app-root .redux-dropdown-trigger {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--design-control-height-compact);
+  height: var(--design-control-height-compact);
+  min-width: var(--design-control-height-compact);
+  min-height: var(--design-control-height-compact);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--field-ink);
+  --icon-color: var(--field-ink);
+  cursor: var(--app-cursor-pointer);
+  transition: var(--design-action-transition);
+}
+
+.redux-app-root .redux-dropdown-trigger:hover:not(:disabled),
+.redux-app-root .redux-dropdown-trigger[aria-expanded="true"]:not(:disabled) {
+  background: var(--design-fill-hover);
+  color: var(--field-ink);
+  --icon-color: var(--field-ink);
+}
+
+.redux-app-root .redux-dropdown-trigger:active:not(:disabled) {
+  background: var(--design-fill-pressed);
+}
+
+.redux-app-root .redux-dropdown-trigger:disabled {
+  background: var(--field-surface-disabled);
+  color: var(--field-ink-disabled);
+  --icon-color: var(--field-ink-disabled);
+  cursor: var(--app-cursor-disabled);
+}

@@ -44,7 +44,6 @@ import { LineTreeFooter, LineTreeMarqueeBox } from "./LineTreeChrome.tsx";
 import { useLineTreeMarquee } from "./useLineTreeMarquee.ts";
 import { useLineTreeReveal, type LineTreeReveal } from "./useLineTreeReveal.ts";
 import { LineFolderSection, LineRow, LineTreeGrid } from "./LineTreeRows.tsx";
-import { NoiseAreaSection } from "./NoiseAreaSection.tsx";
 import type { GlobalView } from "../../globalView.ts";
 /** Props supplied by the mounted line panel; selection ids stay stable across edits. */
 interface LineTreeProps {
@@ -56,21 +55,13 @@ interface LineTreeProps {
   selectedLineIds: ReadonlySet<string>;
   /** The folder selected in folder mode, or null while a line is selected. */
   folderGroup: number | null;
-  /** The selected top-level noise area key, or null while lines or folders are selected. */
-  selectedBlockAreaKey?: string | null;
   collapsedGroups: ReadonlySet<string>;
-  /** Whether the integrated noise-area folder is collapsed. */
-  noiseGroupFolded?: boolean;
-  /** Whether this tree includes the noise-area section below judge lines. */
-  showNoiseAreas?: boolean;
   scrollTopRef: { current: number | null };
   treeLayout: GlobalView;
   onToggleGroup(name: string): void;
-  onToggleNoiseGroup?(): void;
   onSelectionChange(ids: ReadonlySet<string>): void;
   onSelectLine(index: number, scrollTop: number): void;
   onSelectFolder(group: number | null): void;
-  onSelectBlockArea?(areaKey: string): void;
   /** Opens the detail page after a gesture that chooses a line, folder, or multi-edit. */
   onOpenDetail?(): void;
   onCommit(label: string, chart: Chart, index?: number): void;
@@ -84,18 +75,13 @@ export const LineTree = memo(function LineTree({
   showGroups,
   selectedLineIds,
   folderGroup,
-  selectedBlockAreaKey = null,
   collapsedGroups,
-  noiseGroupFolded = false,
-  showNoiseAreas = true,
   scrollTopRef,
   treeLayout,
   onToggleGroup,
-  onToggleNoiseGroup,
   onSelectionChange,
   onSelectLine,
   onSelectFolder,
-  onSelectBlockArea,
   onOpenDetail,
   onCommit,
 }: LineTreeProps) {
@@ -395,9 +381,8 @@ export const LineTree = memo(function LineTree({
       setCreatePrompt({ kind, group: activeGroup, anchor, value: "1" });
     }
   };
-  const noiseSelected = selectedBlockAreaKey !== null;
   const multiEditLabel =
-    !noiseSelected && !folderSelected && selected.size > 1
+    !folderSelected && selected.size > 1
       ? t("editorPanels.linePanel.editSelected", { count: selected.size })
       : undefined;
 
@@ -416,8 +401,8 @@ export const LineTree = memo(function LineTree({
         line={line}
         index={index}
         group={group}
-        active={!noiseSelected && index === session.lineIndex}
-        selected={!noiseSelected && (marquee?.hits.has(key) ?? selectedIndices.has(index))}
+        active={index === session.lineIndex}
+        selected={marquee?.hits.has(key) ?? selectedIndices.has(index)}
         rowRef={(row) => {
           if (row) {
             rowRefs.current.set(index, row);
@@ -431,17 +416,6 @@ export const LineTree = memo(function LineTree({
     );
   };
 
-  const noiseSection =
-    showNoiseAreas && onToggleNoiseGroup && onSelectBlockArea ? (
-      <NoiseAreaSection
-        chart={chart}
-        selectedBlockAreaKey={selectedBlockAreaKey}
-        folded={noiseGroupFolded}
-        onToggleFold={onToggleNoiseGroup}
-        onSelectArea={onSelectBlockArea}
-      />
-    ) : null;
-
   return (
     <>
       {/* The tree itself is the list surface; rows remain available to native
@@ -449,11 +423,7 @@ export const LineTree = memo(function LineTree({
       <div
         ref={listRef}
         className="line-tree"
-        data-empty={
-          !lines.length && !labels.length && !(chart.blockAreaList?.length ?? 0)
-            ? "true"
-            : undefined
-        }
+        data-empty={!lines.length && !labels.length ? "true" : undefined}
         data-layout={treeLayout}
         data-marquee={marquee ? "true" : undefined}
         style={{ "--line-selection-index-width": indexColumn } as CSSProperties}
@@ -471,7 +441,7 @@ export const LineTree = memo(function LineTree({
           // would suppress the follow-up click.
           if (
             target.closest(
-              ".noise-area-folder, .line-folder-header, button, input, select, textarea, a, [contenteditable='true']",
+              ".redux-tree-folder-header, button, input, select, textarea, a, [contenteditable='true']",
             )
           ) {
             return;
@@ -485,14 +455,11 @@ export const LineTree = memo(function LineTree({
         }}
       >
         {!lines.length && !labels.length ? (
-          <>
-            <EmptyState
-              icon="grid"
-              title={t("editorPanels.linePanel.emptyState.title")}
-              description={t("editorPanels.linePanel.emptyState.description")}
-            />
-            {noiseSection}
-          </>
+          <EmptyState
+            icon="grid"
+            title={t("editorPanels.linePanel.emptyState.title")}
+            description={t("editorPanels.linePanel.emptyState.description")}
+          />
         ) : treeLayout === "grid" ? (
           <LineTreeGrid
             chart={chart}
@@ -502,7 +469,6 @@ export const LineTree = memo(function LineTree({
             activeLineIndex={session.lineIndex}
             activeGroup={activeGroup}
             folderSelected={folderSelected}
-            noiseSelected={noiseSelected}
             selectedIndices={selectedIndices}
             marqueeHits={marquee?.hits ?? null}
             largeTree={largeTree}
@@ -518,7 +484,6 @@ export const LineTree = memo(function LineTree({
             onPointerDown={beginMarquee}
             onSelectLine={selectRow}
             onSelectGroup={selectGroup}
-            noiseSection={noiseSection}
           />
         ) : (
           <>
@@ -529,7 +494,7 @@ export const LineTree = memo(function LineTree({
                   key={`${group}:${label}`}
                   group={group}
                   label={label}
-                  selected={!noiseSelected && folderSelected && group === activeGroup}
+                  selected={folderSelected && group === activeGroup}
                   folded={folded}
                   name={
                     <Button
@@ -547,9 +512,7 @@ export const LineTree = memo(function LineTree({
                       {label}
                     </Button>
                   }
-                  count={t("editorPanels.linePanel.count", {
-                    count: buckets[group]?.length ?? 0,
-                  })}
+                  count={buckets[group]?.length ?? 0}
                   onToggle={() => onToggleGroup(label)}
                   onFolderClick={() => onToggleGroup(label)}
                   onSelectName={() => selectGroup(group)}
@@ -576,7 +539,6 @@ export const LineTree = memo(function LineTree({
                 </LineFolderSection>
               );
             })}
-            {noiseSection}
           </>
         )}
       </div>
@@ -585,8 +547,8 @@ export const LineTree = memo(function LineTree({
         onEditSelection={() => onOpenDetail?.()}
         addLabel={t("editorPanels.linePanel.addLine")}
         onAdd={(anchor) => requestCreate("line", anchor)}
-        groupLabel={showGroups ? t("editorPanels.linePanel.addGroup") : undefined}
-        onAddGroup={showGroups ? () => requestCreate("group") : undefined}
+        folderLabel={showGroups ? t("editorPanels.linePanel.addFolder") : undefined}
+        onAddFolder={showGroups ? () => requestCreate("group") : undefined}
       />
       <LineTreeMarqueeBox box={marquee} />
       <LineTreeCreatePrompt

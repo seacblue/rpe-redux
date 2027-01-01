@@ -146,6 +146,58 @@ test("the location index follows inserts, updates, deletes and reorders", () => 
   assert.equal(findNote(state.chart, firstLine.notes[0].id)?.line.index, 0);
 });
 
+test("transactions reject note inserts, moves, and curve generation on non-note lines", () => {
+  const chart = makeChart(2, 1);
+  chart.judgeLineList[1].Texture = "cover.png";
+  ensureChartLocations(chart);
+  const target = chart.judgeLineList[1];
+  const beforeCount = target.notes.length;
+
+  const inserted = stateFor(chart);
+  applyRequest(inserted, {
+    notes: {
+      insert: [
+        {
+          lineIndex: 1,
+          note: {
+            type: 1,
+            startTime: [2, 0, 1],
+            endTime: [2, 0, 1],
+            positionX: 0,
+          },
+        },
+      ],
+    },
+  });
+  assert.ok(inserted.issues.some((entry) => entry.code === "note.line.uneditable"));
+  assert.equal(inserted.chart.judgeLineList[1].notes.length, beforeCount);
+
+  const moved = stateFor(chart);
+  const sourceNote = chart.judgeLineList[0].notes[0];
+  applyRequest(moved, {
+    notes: { move: [{ id: sourceNote.id, lineIndex: 1 }] },
+  });
+  assert.ok(moved.issues.some((entry) => entry.code === "note.line.uneditable"));
+  assert.equal(moved.chart.judgeLineList[0].notes.length, 1);
+  assert.equal(moved.chart.judgeLineList[1].notes.length, beforeCount);
+
+  const curved = stateFor(chart);
+  applyRequest(curved, {
+    curveNotes: [
+      {
+        lineIndex: 1,
+        startTime: [3, 0, 1],
+        endTime: [4, 0, 1],
+        startX: -100,
+        endX: 100,
+        division: 2,
+      },
+    ],
+  });
+  assert.ok(curved.issues.some((entry) => entry.code === "note.line.uneditable"));
+  assert.equal(curved.chart.judgeLineList[1].notes.length, beforeCount);
+});
+
 test("transaction apply keeps the source chart and its objects unchanged", () => {
   const chart = makeChart(2, 3);
   const before = JSON.stringify(chart);

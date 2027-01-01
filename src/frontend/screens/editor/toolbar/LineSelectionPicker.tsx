@@ -18,7 +18,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { IconButton } from "../../../../design/components/button/IconButton.tsx";
+import { DropdownTrigger } from "../../../../design/components/select/DropdownTrigger.tsx";
 import { ListRow } from "../../../../design/components/list/ListRow.tsx";
 import { Segmented } from "../../../../design/components/segmented/Segmented.tsx";
 import { useAnchoredPopover } from "../../../../design/patterns/useAnchoredPopover.ts";
@@ -576,12 +576,10 @@ export function LineSelectionPicker({
 
   return (
     <>
-      <IconButton
+      <DropdownTrigger
         ref={button}
-        icon="chevronDown"
-        size={20}
-        variant="plain"
         className="line-picker-toggle"
+        expanded={open}
         label={t("chrome.toolbar.lineSelection")}
         data-tip-desc={t("chrome.toolbar.lineSelectionHint")}
         aria-haspopup="dialog"
@@ -660,7 +658,7 @@ export function LineSelectionPicker({
                   (!target.closest("[data-line-index]") &&
                     !target.closest("[data-noise-index]") &&
                     !target.closest("[data-media-element-id]") &&
-                    !target.closest(".line-folder-header"))
+                    !target.closest(".redux-tree-folder-header"))
                 ) {
                   if (activeSelectionTarget === "lines") {
                     beginMarquee(event, -1);

@@ -11,6 +11,9 @@ import { useTranslation } from "../../../i18n/react.ts";
 import { Button } from "../../components/button/Button.tsx";
 import { Icon, type IconName } from "../../components/icon/Icon.tsx";
 
+/** Shared visual arrangements for folder surfaces. */
+export type TreeFolderVariant = "default" | "list";
+
 export interface TreeFolderProps extends Omit<
   HTMLAttributes<HTMLElement>,
   "children" | "onSelect"
@@ -23,6 +26,8 @@ export interface TreeFolderProps extends Omit<
   dragging?: boolean;
   /** A compatible drag is hovering this folder. */
   dropTarget?: boolean;
+  /** Shared visual arrangement; list folders use the compact flat tree surface. */
+  variant?: TreeFolderVariant;
   /** The body is collapsed; the body stays mounted for the fold animation. */
   folded?: boolean;
   rootRef?: Ref<HTMLElement>;
@@ -35,6 +40,8 @@ export interface TreeFolderProps extends Omit<
   /** Whether a non-draggable tree should keep the old grip column. */
   reserveDragSpace?: boolean;
   icon?: IconName;
+  /** Authored icon size in pixels; compact trees may use 14 instead of the default 16. */
+  iconSize?: number;
   iconClassName?: string;
   /** Custom name control, for example the inline rename field. */
   name?: ReactNode;
@@ -64,14 +71,16 @@ export function TreeFolder({
   dragging = false,
   dropTarget = false,
   folded = false,
+  variant = "default",
   rootRef,
   headerRef,
   headerClassName = "",
   bodyClassName = "",
   rowsClassName = "",
   dragHandle,
-  reserveDragSpace = true,
+  reserveDragSpace,
   icon = "folder",
+  iconSize,
   iconClassName = "",
   name,
   count,
@@ -89,8 +98,11 @@ export function TreeFolder({
   ...rest
 }: TreeFolderProps): React.JSX.Element {
   const { t } = useTranslation();
+  const resolvedReserveDragSpace = reserveDragSpace ?? variant !== "list";
+  const resolvedIconSize = iconSize ?? (variant === "list" ? 14 : 16);
   const rootClass = [
     "redux-tree-folder",
+    variant === "list" ? "redux-tree-folder--list" : "",
     selected ? "is-selected" : "",
     dragging ? "is-dragging" : "",
     dropTarget ? "drop-target" : "",
@@ -112,7 +124,7 @@ export function TreeFolder({
         }}
       >
         {dragHandle ??
-          (reserveDragSpace ? (
+          (resolvedReserveDragSpace ? (
             <span className="redux-tree-folder-grip-spacer" aria-hidden="true" />
           ) : null)}
         <Button
@@ -126,7 +138,7 @@ export function TreeFolder({
         >
           <Icon name="chevronDown" size={14} />
         </Button>
-        <Icon name={icon} size={16} className={iconClass} />
+        <Icon name={icon} size={resolvedIconSize} className={iconClass} />
         <span
           className="redux-tree-folder-heading"
           onClick={(event) => {

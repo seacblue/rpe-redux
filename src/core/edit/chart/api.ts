@@ -529,11 +529,9 @@ function readPageFromSource(
     return Object.freeze(page);
   }
   if (collection === "mediaElements") {
-    const elements = filter
-      ? (source.mediaElementList ?? []).filter((element) =>
-          matchesBeatWindow(element.appear, element.disappear, filter),
-        )
-      : (source.mediaElementList ?? []);
+    // Media elements are stage objects, not beat-windowed noise areas. A chart
+    // read filter may narrow timing collections, but it never changes this list.
+    const elements = source.mediaElementList ?? [];
     const page = elements.slice(offset, offset + size).map(detachedMediaElement);
     return Object.freeze(page);
   }
@@ -639,11 +637,7 @@ function collectionTotal(
       : (source.blockAreaList?.length ?? 0);
   }
   if (collection === "mediaElements") {
-    return filter
-      ? (source.mediaElementList ?? []).filter((element) =>
-          matchesBeatWindow(element.appear, element.disappear, filter),
-        ).length
-      : (source.mediaElementList?.length ?? 0);
+    return source.mediaElementList?.length ?? 0;
   }
   if (filter) {
     return countSourceItems(source, collection, filter);

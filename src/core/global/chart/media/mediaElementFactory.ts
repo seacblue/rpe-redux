@@ -5,11 +5,11 @@
  * session/transaction concern owned by the editor layer.
  */
 import { createChartObjectId, type ChartObjectId } from "../identity.ts";
-import { toBeat, type Beat } from "../timing/beat.ts";
 import {
   assertMediaElementStructure,
   mediaElementAssetName,
   normalizeMediaAssetName,
+  syncMediaAssetAliases,
   type MediaElement,
   type MediaElementPosition,
   type MediaElementScale,
@@ -21,12 +21,13 @@ export interface CreateMediaElementOptions {
   readonly name?: string;
   readonly assetName?: string;
   readonly source?: string;
+  readonly Texture?: string;
+  readonly attachUI?: string;
   readonly position?: Partial<MediaElementPosition>;
   readonly rotation?: number;
   readonly scale?: Partial<MediaElementScale>;
-  readonly appear?: number | readonly number[];
-  readonly disappear?: number | readonly number[];
-  readonly lifetime?: number;
+  /** Redux-owned folder index for the created element. */
+  readonly group?: number;
 }
 
 /** Options for replacing one element in a detached list. */
@@ -39,29 +40,19 @@ function finiteOr(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-function beatOrUndefined(
-  value: number | readonly number[] | undefined,
-  label: string,
-): Beat | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  try {
-    return toBeat(value);
-  } catch {
-    throw new Error(`Invalid media element ${label}: expected a finite beat value or tuple.`);
-  }
-}
-
 /** Create one valid detached media element with a fresh identity by default. */
 export function createMediaElement(options: CreateMediaElementOptions): MediaElement {
-  const assetName = normalizeMediaAssetName(options.assetName ?? options.source);
+  const assetName = normalizeMediaAssetName(options.assetName ?? options.source ?? options.Texture);
   if (!assetName) {
     throw new Error(
       "Media element assetName/source must be a chart-relative png, jpg, jpeg, or gif resource.",
     );
   }
-  if (options.assetName !== undefined && options.source !== undefined) {
+  if (
+    options.assetName !== undefined ||
+    options.source !== undefined ||
+    options.Texture !== undefined
+  ) {
     const aliases = mediaElementAssetName(options);
     if (!aliases) {
       throw new Error("Media element assetName and source must identify the same resource.");
@@ -85,19 +76,17 @@ export function createMediaElement(options: CreateMediaElementOptions): MediaEle
     rotation: finiteOr(options.rotation, 0),
     scale,
   };
+  if (options.Texture !== undefined) {
+    element.Texture = assetName;
+  }
+  if (options.attachUI !== undefined) {
+    element.attachUI = options.attachUI;
+  }
+  if (Number.isInteger(options.group) && (options.group as number) >= 0) {
+    element.Group = options.group;
+  }
   if (options.source !== undefined) {
     element.source = assetName;
-  }
-  const appear = beatOrUndefined(options.appear, "appear");
-  const disappear = beatOrUndefined(options.disappear, "disappear");
-  if (appear !== undefined) {
-    element.appear = appear;
-  }
-  if (disappear !== undefined) {
-    element.disappear = disappear;
-  }
-  if (options.lifetime !== undefined) {
-    element.lifetime = options.lifetime;
   }
   assertMediaElementStructure(element);
   return element;
@@ -133,9 +122,14 @@ export function updateMediaElement(
   if (Object.hasOwn(options.patch, "notes")) {
     throw new Error("Media elements do not own notes.");
   }
+  const current = elements?.[index];
+  const patch = syncMediaAssetAliases(
+    current ?? {},
+    structuredClone(options.patch) as Record<string, unknown>,
+  );
   const next = (elements ?? []).map((element, entryIndex) =>
     entryIndex === index
-      ? ({ ...structuredClone(element), ...structuredClone(options.patch) } as MediaElement)
+      ? ({ ...structuredClone(element), ...patch } as MediaElement)
       : structuredClone(element),
   );
   assertMediaElementStructure(next[index]);

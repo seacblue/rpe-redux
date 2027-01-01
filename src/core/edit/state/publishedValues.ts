@@ -255,6 +255,8 @@ export const editorMultiLineNoiseIndices = defineValue<readonly number[]>({
 export interface EditorMediaElementOption {
   readonly id: ChartObjectId;
   readonly index: number;
+  /** Zero-based index into `editorMediaElementGroups`. */
+  readonly group: number;
   readonly label: string;
   readonly name: string;
 }
@@ -262,6 +264,12 @@ export interface EditorMediaElementOption {
 /** Placed media elements published for the toolbar selector. */
 export const editorMediaElementOptions = defineValue<readonly EditorMediaElementOption[]>({
   id: "editor.mediaElementOptions",
+  initial: [],
+});
+
+/** Every media-element folder in chart order, including folders without rows. */
+export const editorMediaElementGroups = defineValue<readonly string[]>({
+  id: "editor.mediaElementGroups",
   initial: [],
 });
 

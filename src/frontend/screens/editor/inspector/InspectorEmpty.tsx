@@ -7,7 +7,19 @@
  */
 import type { ReactNode } from "react";
 
-/** Renders the pane's short empty-state hint. */
-export function InspectorEmpty({ children }: { children: ReactNode }) {
-  return <p className="inspector-empty-hint">{children}</p>;
+/** Renders the pane's short empty-state hint. Inline hints stay inside a folder row. */
+export function InspectorEmpty({
+  children,
+  variant = "pane",
+}: {
+  children: ReactNode;
+  variant?: "pane" | "inline";
+}) {
+  return (
+    <p
+      className={`inspector-empty-hint${variant === "inline" ? " inspector-empty-hint-inline" : ""}`}
+    >
+      {children}
+    </p>
+  );
 }

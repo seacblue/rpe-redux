@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- the public chart and transaction schema stay versioned together. */
 /**
  * Machine-readable chart schema for agents and host tooling.
  *
@@ -250,6 +251,10 @@ const BLOCK_AREA_SCHEMA = Object.freeze({
   required: ["bottomLeft", "topRight", "appearTime", "disappearTime"],
   properties: {
     id: { type: "string", description: "Optional; the editor assigns an id when omitted." },
+    Group: {
+      oneOf: [{ type: "number" }, { type: "string" }],
+      description: "Redux-owned flat folder index for editor organization.",
+    },
     Name: { type: "string" },
     color: {
       description:
@@ -311,6 +316,47 @@ const BLOCK_AREA_PATCH_SCHEMA = Object.freeze({
     "Partial noise block area fields to update; id stays immutable and unknown fields are kept. Use isInvert (never isSubtract).",
 });
 
+const MEDIA_ELEMENT_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: true,
+  required: ["position", "rotation", "scale"],
+  properties: {
+    id: { type: "string", description: "Optional; the editor assigns an id when omitted." },
+    Group: {
+      oneOf: [{ type: "number" }, { type: "string" }],
+      description: "Redux-owned flat folder index for editor organization.",
+    },
+    Name: { type: "string" },
+    assetName: { type: "string", description: "Chart-relative png, jpg, jpeg, or gif resource." },
+    source: { type: "string", description: "Compatibility alias for assetName." },
+    Texture: { type: "string", description: "Media texture alias kept in sync with assetName." },
+    attachUI: { type: "string", description: "Optional game-UI binding." },
+    position: {
+      type: "object",
+      required: ["x", "y"],
+      additionalProperties: true,
+      properties: { x: { type: "number" }, y: { type: "number" }, z: { type: "number" } },
+    },
+    rotation: { type: "number" },
+    scale: {
+      type: "object",
+      required: ["x", "y"],
+      additionalProperties: true,
+      properties: { x: { type: "number" }, y: { type: "number" } },
+    },
+  },
+  description:
+    "Placed image/media content stored in chart.mediaElementList; media elements do not own notes or noise-area timing windows.",
+});
+
+const MEDIA_ELEMENT_PATCH_SCHEMA = Object.freeze({
+  type: "object",
+  additionalProperties: true,
+  properties: MEDIA_ELEMENT_SCHEMA.properties,
+  description:
+    "Partial media-element fields to update; id stays immutable and notes are forbidden.",
+});
+
 const CHART_SCHEMA = Object.freeze({
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://rpe-redux.local/schema/chart@1",
@@ -323,12 +369,27 @@ const CHART_SCHEMA = Object.freeze({
     BPMList: { type: "array", items: { $ref: "#/$defs/BpmEntry" } },
     chartTime: { type: "number" },
     judgeLineGroup: { type: "array", items: { type: "string" } },
+    reduxNoiseAreaGroups: {
+      type: "array",
+      items: { type: "string" },
+      description: "Redux-owned flat folder names for noise areas.",
+    },
+    reduxMediaElementGroups: {
+      type: "array",
+      items: { type: "string" },
+      description: "Redux-owned flat folder names for media elements.",
+    },
     multiLineString: { type: "string" },
     judgeLineList: { type: "array", items: { $ref: "#/$defs/JudgeLine" } },
     blockAreaList: {
       type: "array",
       items: { $ref: "#/$defs/BlockArea" },
       description: "Native noise block areas; legacy noise lines migrate into this list on open.",
+    },
+    mediaElementList: {
+      type: "array",
+      items: { $ref: "#/$defs/MediaElement" },
+      description: "Placed media content; media elements do not own notes.",
     },
   },
   $defs: {
@@ -337,6 +398,7 @@ const CHART_SCHEMA = Object.freeze({
     BlockAreaInterval: BLOCK_AREA_INTERVAL_SCHEMA,
     BlockAreaEvent: BLOCK_AREA_EVENT_SCHEMA,
     BlockArea: BLOCK_AREA_SCHEMA,
+    MediaElement: MEDIA_ELEMENT_SCHEMA,
     ChartMeta: {
       type: "object",
       additionalProperties: true,
@@ -490,6 +552,8 @@ const TRANSACTION_SCHEMA = Object.freeze({
     BlockAreaEvent: BLOCK_AREA_EVENT_SCHEMA,
     BlockArea: BLOCK_AREA_SCHEMA,
     BlockAreaPatch: BLOCK_AREA_PATCH_SCHEMA,
+    MediaElement: MEDIA_ELEMENT_SCHEMA,
+    MediaElementPatch: MEDIA_ELEMENT_PATCH_SCHEMA,
     EventValue: EVENT_VALUE_SCHEMA,
     EventInsert: EVENT_INSERT_SCHEMA,
     NoteInsert: NOTE_INSERT_SCHEMA,
@@ -608,6 +672,35 @@ const TRANSACTION_SCHEMA = Object.freeze({
           type: "array",
           items: { oneOf: [{ type: "string" }, { type: "integer", minimum: 0 }] },
         },
+      },
+    },
+    mediaElements: {
+      type: "object",
+      additionalProperties: true,
+      description: "Atomic insert/update/delete operations on chart.mediaElementList.",
+      properties: {
+        insert: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["mediaElement"],
+            properties: { mediaElement: { $ref: "#/$defs/MediaElement" } },
+          },
+        },
+        update: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["id", "patch"],
+            properties: {
+              id: { type: "string" },
+              patch: { $ref: "#/$defs/MediaElementPatch" },
+            },
+          },
+        },
+        delete: { type: "array", items: { type: "string" } },
       },
     },
     markers: {

@@ -58,6 +58,29 @@ test("text lines are labels, not texture or note surfaces", () => {
   assert.equal(traits.allowsZOrder, true);
 });
 
+test("legacy text-event lines that already own notes remain writable", () => {
+  const traits = judgeLineTraits({
+    Name: "Legacy mixed line",
+    notes: [{ type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1] }],
+    eventLayers: [],
+    extended: {
+      textEvents: [{ startTime: [0, 0, 1], endTime: [1, 0, 1], start: "Hi", end: "Hi" }],
+    },
+  });
+  assert.equal(traits.purpose, "standard");
+  assert.equal(
+    lineAllowsNotes({
+      Name: "Legacy mixed line",
+      notes: [{ type: 1, startTime: [0, 0, 1], endTime: [0, 0, 1] }],
+      eventLayers: [],
+      extended: {
+        textEvents: [{ startTime: [0, 0, 1], endTime: [1, 0, 1], start: "Hi", end: "Hi" }],
+      },
+    }),
+    true,
+  );
+});
+
 test("batch traits show a field only when every selected line keeps it", () => {
   const uiLine = { Name: "Score", attachUI: "score", notes: [], eventLayers: [] };
   const traits = combineJudgeLineTraits([{ Name: "Line", notes: [], eventLayers: [] }, uiLine]);

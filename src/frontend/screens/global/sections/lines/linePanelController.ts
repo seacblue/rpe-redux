@@ -4,6 +4,12 @@
  */
 import { flushSync } from "react-dom";
 import { type Chart } from "../../../../../core/global/chart/chart.ts";
+import {
+  addElementGroup,
+  elementGroupNames,
+  renameElementGroup,
+  type ElementGroupKind,
+} from "../../../../../core/global/chart/elementGroups.ts";
 import { groupNames } from "../../../../../core/global/chart/line/lineGroups.ts";
 import {
   renameLineGroup,
@@ -16,6 +22,7 @@ import {
   updateMediaElement,
   type MediaElementPatch,
 } from "../../../../../core/edit/media/mediaElementEdits.ts";
+import { mediaElementAssetName } from "../../../../../core/global/chart/media/mediaElement.ts";
 import { t } from "../../../../../i18n/index.ts";
 import { DEFAULT_BUNDLED_LINE_TEXTURE_URL } from "../../../../platform/noteSkinBridge.ts";
 import { editLineField, type LineField } from "./lineFieldEdits.ts";
@@ -74,7 +81,6 @@ export class LinePanel {
   private readonly notify: (message: string, kind?: string) => void;
   private readonly getAssets: () => LinePanelAsset[];
   private readonly afterTexture: () => void;
-  private readonly onAddTexture: () => Promise<string[]>;
   private readonly textureUrls: string[] = [];
   private textureCache: LinePanelTexture[] = [];
   private textureSignature = "";
@@ -85,20 +91,13 @@ export class LinePanel {
   /** Stores the dependency callbacks and starts with an empty texture cache. */
   constructor(
     getSession: () => EditorSession,
-    {
-      state,
-      notify = () => {},
-      getAssets = () => [],
-      afterTexture = () => {},
-      onAddTexture = async () => [],
-    }: LinePanelOptions,
+    { state, notify = () => {}, getAssets = () => [], afterTexture = () => {} }: LinePanelOptions,
   ) {
     this.state = state;
     this.getSession = getSession;
     this.notify = notify;
     this.getAssets = getAssets;
     this.afterTexture = afterTexture;
-    this.onAddTexture = onAddTexture;
   }
 
   /** Releases every object URL created for the current texture cache. */
@@ -138,6 +137,12 @@ export class LinePanel {
     }
     for (const line of this.getSession().chart.judgeLineList ?? []) {
       const name = String(line.Texture ?? "").trim();
+      if (name && !found.has(name)) {
+        found.set(name, { name, url: "" });
+      }
+    }
+    for (const element of this.getSession().chart.mediaElementList ?? []) {
+      const name = mediaElementAssetName(element);
       if (name && !found.has(name)) {
         found.set(name, { name, url: "" });
       }
@@ -191,9 +196,9 @@ export class LinePanel {
     chart: Chart,
     index = this.getSession().lineIndex,
     normalized = false,
-  ): void {
+  ): boolean {
     const session = this.getSession();
-    session.commitLineChart(label, chart, index, { normalized });
+    return session.commitLineChart(label, chart, index, { normalized });
   }
 
   /**
@@ -317,8 +322,23 @@ export class LinePanel {
     }
   }
 
+  /** Rename one noise-area or media-element folder and publish the chart update. */
+  renameElementFolder(kind: ElementGroupKind, group: number, name: string): boolean {
+    const session = this.getSession();
+    try {
+      const next = renameElementGroup(session.chart, kind, group, name);
+      if (next === session.chart) {
+        return true;
+      }
+      return this.commit(t("editorPanels.linePanel.renameGroupLabel"), next, session.lineIndex);
+    } catch (error) {
+      this.notify(errorMessage(error), "warning");
+      return false;
+    }
+  }
+
   /** Add one image-backed media element using the first available image asset. */
-  createMediaElement(): void {
+  createMediaElement(group = 0): void {
     const asset = this.textures(this.getAssets()).find((candidate) =>
       /\.(?:png|jpe?g|gif)$/iu.test(candidate.name),
     );
@@ -329,6 +349,7 @@ export class LinePanel {
     const result = createMediaElement(this.getSession(), {
       name: t("editorPanels.mediaElement.inspectorTitle"),
       assetName: asset.name,
+      group,
       label: t("editorPanels.mediaElement.undo.create"),
     });
     if (!result.ok) {
@@ -337,13 +358,31 @@ export class LinePanel {
   }
 
   /** Add one native noise area and select it in the chart-element panel. */
-  createNoiseArea(): void {
+  createNoiseArea(group = 0): void {
     const result = createBlockArea(this.getSession(), {
+      group,
       label: t("editorPanels.noiseArea.undo.create"),
     });
     if (!result.ok) {
       this.notify(result.error ?? t("editorPanels.noiseArea.add"), "error");
     }
+  }
+
+  /** Append one editor-owned folder for noise areas or media elements. */
+  createElementFolder(kind: ElementGroupKind): number | null {
+    const session = this.getSession();
+    const names = elementGroupNames(session.chart, kind);
+    const next = addElementGroup(
+      session.chart,
+      kind,
+      t("editorPanels.linePanel.newFolderName", { index: names.length + 1 }),
+    );
+    const committed = this.commit(
+      t("editorPanels.linePanel.addFolderLabel"),
+      next,
+      session.lineIndex,
+    );
+    return committed ? names.length : null;
   }
 
   /** Commit one inspector patch while preserving the other transform axis. */
@@ -368,6 +407,13 @@ export class LinePanel {
     const assets = this.getAssets();
     const chartTextures = (session.chart.judgeLineList ?? [])
       .map((line) => String(line.Texture ?? "").trim())
+      .concat(
+        (session.chart.mediaElementList ?? []).map((element) =>
+          [element.assetName, element.source, element.Texture]
+            .map((value) => String(value ?? ""))
+            .join("\u0002"),
+        ),
+      )
       .join("\u0000");
     // Rebuilding object URLs for every image on every selection made the tree
     // look like it reloaded: thumbnails restarted and the picker blinked. The
@@ -404,11 +450,12 @@ export class LinePanel {
             this.notify(errorMessage(error), "error");
           }
         },
-        onSetTexture: (name, indices) => this.setTexture(name, indices),
         onRenameGroup: (group, name) => this.renameGroup(group, name),
-        onAddTexture: this.onAddTexture,
-        onCreateMediaElement: () => this.createMediaElement(),
-        onCreateNoiseArea: () => this.createNoiseArea(),
+        onRenameElementFolder: (kind, group, name) => this.renameElementFolder(kind, group, name),
+        onCreateMediaElement: (group) => this.createMediaElement(group),
+        onCreateNoiseArea: (group) => this.createNoiseArea(group),
+        onCreateMediaFolder: () => this.createElementFolder("mediaElements"),
+        onCreateNoiseFolder: () => this.createElementFolder("noiseAreas"),
         onUpdateMediaElement: (id, patch) => this.updateMediaElement(id, patch),
         notify: this.notify,
       },

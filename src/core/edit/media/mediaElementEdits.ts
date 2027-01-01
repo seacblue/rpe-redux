@@ -60,14 +60,13 @@ export interface DeleteMediaElementOptions extends MediaElementEditLabelOptions 
 export interface MediaElementPatch {
   readonly Name?: string;
   readonly name?: string;
+  readonly Texture?: string;
+  readonly attachUI?: string;
   readonly assetName?: string;
   readonly source?: string;
   readonly position?: Partial<MediaElementPosition>;
   readonly rotation?: number;
   readonly scale?: Partial<MediaElementScale>;
-  readonly appear?: MediaElement["appear"];
-  readonly disappear?: MediaElement["disappear"];
-  readonly lifetime?: number;
   readonly [extra: string]: unknown;
 }
 

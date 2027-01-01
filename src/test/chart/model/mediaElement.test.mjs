@@ -22,9 +22,6 @@ test("media element factory creates a detached image element without notes", () 
     position: { x: 10, y: -4 },
     rotation: 12,
     scale: { x: 2, y: 0.5 },
-    appear: [2, 0, 1],
-    disappear: [8, 0, 1],
-    lifetime: 4,
   });
   assert.equal(element.Name, "Backdrop");
   assert.equal(element.assetName, "images/backdrop.PNG");
@@ -64,6 +61,20 @@ test("media element CRUD helpers clone values and preserve the no-notes invarian
     () => updateMediaElement(updated, { id: first.id, patch: { notes: [] } }),
     /do not own notes/,
   );
+});
+
+test("Texture-only media elements retain a synchronized asset alias and UI binding", () => {
+  const created = createMediaElement({ Texture: "a.png", attachUI: "score" });
+  assert.equal(created.assetName, "a.png");
+  assert.equal(created.Texture, "a.png");
+  assert.equal(created.attachUI, "score");
+  const updated = updateMediaElement([created], {
+    id: created.id,
+    patch: { assetName: "b.png" },
+  });
+  assert.equal(updated[0].assetName, "b.png");
+  assert.equal(updated[0].Texture, "b.png");
+  assert.doesNotThrow(() => assertMediaElementStructure(updated[0]));
 });
 
 test("media validator rejects a notes field and mismatched asset aliases", () => {

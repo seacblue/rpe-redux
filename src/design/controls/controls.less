@@ -419,19 +419,12 @@
   color: var(--field-ink);
 }
 
-.redux-app-root .redux-select-chevron {
+.redux-app-root .redux-select-chevron.redux-dropdown-chevron {
   position: absolute;
   inset-inline-end: var(--space-2);
   top: 50%;
-  width: calc(14px * var(--ui-scale, 1));
-  height: calc(14px * var(--ui-scale, 1));
-  color: var(--field-ink);
   pointer-events: none;
-  transform: translateY(-50%);
-}
-
-.redux-app-root .redux-select-chevron.redux-icon {
-  --icon-color: var(--field-ink);
+  --dropdown-chevron-position: translateY(-50%);
 }
 
 .redux-app-root select:disabled + .redux-select-chevron {

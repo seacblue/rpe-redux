@@ -20,6 +20,7 @@ import {
   type LineEventValue,
 } from "../../global/chart/chart.ts";
 import { validEventValue } from "../../global/chart/chartValidation.ts";
+import { lineAllowsNotes } from "../../global/chart/line/lineTraits.ts";
 import {
   createChartObjectId,
   isChartObjectId,
@@ -618,6 +619,19 @@ function findLine(
   return byId ?? byIndex;
 }
 
+/** Reject a new note target when the judge-line purpose does not own notes. */
+function assertNoteTargetLine(
+  line: JudgeLine | undefined,
+  path: string,
+  state: MutableTransactionState,
+): boolean {
+  if (lineAllowsNotes(line)) {
+    return true;
+  }
+  state.issues.push(issue("note.line.uneditable", path));
+  return false;
+}
+
 /** Rejects an update/delete id that is not a chart object id. */
 function validateObjectId(
   value: unknown,
@@ -697,6 +711,9 @@ function insertNote(
     if (!isRecord(entry.note)) {
       state.issues.push(issue("note.insert.note.required", `notes.insert[${index}].note`));
     }
+    return;
+  }
+  if (!assertNoteTargetLine(located.line, `notes.insert[${index}]`, state)) {
     return;
   }
   const line = mutableLine(state, located);
@@ -946,6 +963,9 @@ function updateNotes(
       }
       addAffected(state, id);
       addAffected(state, line.id);
+      continue;
+    }
+    if (!assertNoteTargetLine(targetLine.line, `notes.move[${index}]`, state)) {
       continue;
     }
     const movedNote: JudgeLineNote = { ...located.note, id };
@@ -1882,6 +1902,8 @@ export function applyRequest(
     nextId,
     addAffected,
     findLine,
+    assertNoteTarget: (line: JudgeLine | undefined, path: string, state: MutableTransactionState) =>
+      assertNoteTargetLine(line, path, state),
     applyPatch,
     markNoteChange,
   };

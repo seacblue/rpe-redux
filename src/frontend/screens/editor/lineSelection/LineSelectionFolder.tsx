@@ -44,14 +44,11 @@ export function LineSelectionFolder({
   return (
     <TreeFolder
       label={name}
-      className="line-folder line-selection-folder"
+      variant="list"
+      className="line-selection-folder"
       selected={all}
       folded={folded}
-      headerClassName="line-folder-header"
-      bodyClassName="line-folder-body"
-      rowsClassName="line-folder-rows line-selection-children"
-      reserveDragSpace={false}
-      icon="folder"
+      rowsClassName="line-selection-children"
       name={
         <Button
           type="button"
