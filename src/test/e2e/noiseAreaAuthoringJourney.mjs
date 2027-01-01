@@ -4,6 +4,7 @@ import { createCanonical } from "./journeySupport.mjs";
 import {
   boundsOf,
   clickPoint,
+  clickExpression,
   clickSelector,
   dragPoint,
   openLineList,
@@ -46,9 +47,9 @@ async function addNoiseArea(runner) {
     '.line-panel-element-kind [role="radio"]:nth-of-type(2)',
     `Boolean(document.querySelector('.line-element-tree--noise'))`,
   );
-  await clickSelector(
+  await clickExpression(
     runner,
-    ".line-element-tree--noise .line-tree-footer button",
+    `[...document.querySelectorAll('.line-element-tree--noise .redux-footer-actions button')].find((button) => /^(Add noise area|新增噪域)$/u.test(button.getAttribute('aria-label') ?? ''))`,
     `Boolean(document.querySelector('.noise-area-row[data-noise-area-key]'))`,
   );
   await runner.waitFor(
